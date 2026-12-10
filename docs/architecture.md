@@ -186,9 +186,9 @@ day_plan_entry
 See [ADR 0004](./adr/0004-polling-first-sync.md).
 
 1. **List endpoints read D1 only.** They are fast and cost very little CPU.
-2. **The client drives freshness.** When the window gains focus, and then every 60 s while it is visible, the client calls `POST /connections/:id/sync`. Each Connection gets its own request, staggered by a few hundred ms. One request handles one Connection, which keeps each invocation under the 10 ms CPU and 50 subrequest limits.
-3. **Pulls are incremental.** Each Provider pulls only Issues updated since `sync_cursor`, with a 2-minute overlap. Only rows whose `external_updated_at` changed get an upsert.
-4. **Scope:** assigned to me, plus Followed Sources. Issues that leave the scope (reassigned, closed long ago) are marked `removed`.
+2. **The client drives freshness.** When the app opens, when the window gains focus, and then every 60 s while it is visible, the client calls `POST /api/connections/:id/sync`. Each Connection gets its own request, one after another. One request handles one Connection, which keeps each invocation under the 10 ms CPU and 50 subrequest limits.
+3. **Pulls are incremental.** Each Provider pulls only Issues updated since `sync_cursor`, with a 2-minute overlap, oldest first. One request reads at most 3 pages of 50; the cursor moves to the newest Issue read, and the next poll continues from there. Only rows whose `external_updated_at` changed get an upsert. The first pull of a Connection skips finished Issues.
+4. **Scope:** assigned to me, plus Followed Sources (M2). Each pull also asks for the open Issues D1 holds as "mine" (up to 90, under D1's 100 bound parameters), so a reassigned Issue comes back once and is marked `removed`. Archived or deleted Issues are marked `removed` too.
 5. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
 6. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue.
 

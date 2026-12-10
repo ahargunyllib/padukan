@@ -24,5 +24,7 @@ export const shortcuts = {
   help: { keys: ["?"], label: "Shortcut help" },
   goToMyIssues: { keys: ["g", "i"], label: "Go to My Issues" },
   goToConnections: { keys: ["g", "c"], label: "Go to Connections" },
+  move: { keys: ["j", "/", "k"], label: "Move focus down or up" },
+  open: { keys: ["o"], label: "Open in Provider (new tab)" },
   close: { keys: ["Esc"], label: "Close the panel or menu" },
 } as const satisfies Record<string, Shortcut>;

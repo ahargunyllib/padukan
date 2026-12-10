@@ -14,6 +14,7 @@ import * as Api from "./api";
 import * as Auth from "./modules/auth/auth";
 import * as Connections from "./modules/connections/connections";
 import * as Providers from "./modules/connections/providers";
+import * as Issues from "./modules/issues/issues";
 
 export const Database = Cloudflare.D1.Database("Database", {
   name: "padukan",
@@ -75,6 +76,7 @@ export default Cloudflare.Worker(
           Providers.fakeRoutes(connectionsOptions.providers)
         ).pipe(
           Layer.provide(Auth.layerWithOptions(authOptions)),
+          Layer.provide(Issues.layer),
           Layer.provide(Connections.layerWithOptions(connectionsOptions)),
           Layer.provide([
             HttpPlatform.layer,

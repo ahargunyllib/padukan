@@ -15,8 +15,8 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 - ~~Linear OAuth with PKCE and refresh-token rotation (compare-and-swap). Several workspaces, each one a Connection with a label.~~ Done, against the fake Linear until the OAuth app exists ([ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md)).
 - ~~Identity saved when a Connection is created.~~ Done.
-- Sync on focus plus a 60 s poll, incremental by `updatedAt`.
-- My Issues view, grouped by Status Category and labelled by Connection.
+- ~~Sync on focus plus a 60 s poll, incremental by `updatedAt`.~~ Done.
+- ~~My Issues view, grouped by Status Category and labelled by Connection.~~ Done.
 - Actions: change Status, Comment (read and add), create Issue.
 - Keyboard shell: palette, `j`/`k`, `s`, `m`, `c`, `o`, `Enter`, `Esc`, focus restoration, optimistic updates with revert.
 - Measure CPU time per sync request against the 10 ms limit.

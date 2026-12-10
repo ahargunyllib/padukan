@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as AuthHandler from "./modules/auth/http/handler";
 import * as RequireAuth from "./modules/auth/http/require-auth";
 import * as ConnectionsHandler from "./modules/connections/http/handler";
+import * as IssuesHandler from "./modules/issues/http/handler";
 import * as RequestValidation from "./request-validation";
 
 const SystemApiGroupHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
@@ -19,6 +20,7 @@ export const layer = HttpApiBuilder.layer(Api).pipe(
     SystemApiGroupHandlers,
     AuthHandler.layer,
     ConnectionsHandler.layer,
+    IssuesHandler.layer,
   ]),
   Layer.provide([RequireAuth.layer, RequestValidation.layer])
 );

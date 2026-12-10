@@ -362,6 +362,107 @@ kbd {
   color: var(--danger);
 }
 
+/* My Issues */
+
+.view-note {
+  margin: 8px 16px;
+}
+
+.sync-status {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.issue-group + .issue-group {
+  margin-top: 12px;
+}
+
+.issue-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sunken);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.count {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.issue-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issue-row {
+  display: grid;
+  grid-template-columns: 10px 72px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  height: var(--row-height);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  cursor: default;
+}
+
+.issue-row[aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cat-todo);
+}
+
+[data-category="backlog"] .status-dot {
+  background: var(--cat-backlog);
+}
+
+[data-category="in_progress"] .status-dot {
+  background: var(--cat-progress);
+}
+
+.issue-key,
+.issue-status,
+.issue-connection {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.issue-key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.issue-title {
+  overflow: hidden;
+  color: var(--text);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issue-title:hover {
+  text-decoration: underline;
+}
+
+.issue-connection {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
 /* Overlays: palette, menus, help */
 
 .overlay {
@@ -482,6 +583,15 @@ kbd {
 }
 
 @media (max-width: 640px) {
+  .issue-row {
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+  }
+
+  .issue-key,
+  .issue-status {
+    display: none;
+  }
+
   .user,
   .palette-button kbd {
     display: none;
