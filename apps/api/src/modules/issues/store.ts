@@ -1,10 +1,13 @@
 import { D1Client } from "@effect/sql-d1";
-import type { ConnectionId, UserId } from "@padukan/domain";
+import type { UserId, Source } from "@padukan/domain";
 import {
+  ConnectionId,
   Issue,
   IssueId,
+  IssueNotFound,
   PersistenceError,
   SourceId,
+  SourceNotFound,
   StatusCategory,
   Timestamp,
 } from "@padukan/domain";
@@ -67,11 +70,49 @@ export interface SyncState {
   readonly since: Option.Option<DateTime.Utc>;
 }
 
+/** Where an Issue or a Source lives in its Provider. */
+export interface ExternalRef {
+  readonly connectionId: ConnectionId;
+  readonly externalId: string;
+}
+
+const ExternalRefRow = Schema.Struct({
+  connectionId: ConnectionId,
+  externalId: Schema.String,
+});
+
+const SourceRow = Schema.Struct({
+  id: SourceId,
+  connectionId: ConnectionId,
+  name: Schema.String,
+  key: Schema.NullOr(Schema.String),
+});
+
+const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
+  i.title, i.url, i.status_external_id, i.status_name, i.status_category,
+  i.status_position, i.priority, i.due_on, i.external_updated_at`;
+
 export interface StoreShape {
   /** Open Issues assigned to the User's Identity, across every Connection. */
   readonly mine: (input: {
     readonly userId: UserId;
   }) => Effect.Effect<readonly Issue[]>;
+  /** One Issue, if its Connection belongs to the User. */
+  readonly issueRef: (input: {
+    readonly userId: UserId;
+    readonly id: IssueId;
+  }) => Effect.Effect<ExternalRef, IssueNotFound>;
+  readonly byExternalId: (
+    ref: ExternalRef
+  ) => Effect.Effect<Issue, IssueNotFound>;
+  /** Every Source of the User's Connections, by Connection then name. */
+  readonly listSources: (input: {
+    readonly userId: UserId;
+  }) => Effect.Effect<readonly Source[]>;
+  readonly sourceRef: (input: {
+    readonly userId: UserId;
+    readonly id: SourceId;
+  }) => Effect.Effect<ExternalRef, SourceNotFound>;
   readonly syncState: (input: {
     readonly connectionId: ConnectionId;
   }) => Effect.Effect<SyncState>;
@@ -118,15 +159,15 @@ export const make = Effect.gen(function* () {
   const d1 = yield* D1Client.D1Client;
   const random = yield* SecureRandom.SecureRandom;
   const decodeRows = Schema.decodeUnknownEffect(Schema.Array(IssueRow));
+  const decodeRefs = Schema.decodeUnknownEffect(Schema.Array(ExternalRefRow));
+  const decodeSources = Schema.decodeUnknownEffect(Schema.Array(SourceRow));
   const decodeState = Schema.decodeUnknownEffect(Schema.Array(SyncStateRow));
   const decodeCursor = Schema.decodeUnknownOption(SyncCursor);
   const encodeCursor = Schema.encodeSync(SyncCursor);
 
   return Store.of({
     mine: ({ userId }) =>
-      d1`SELECT i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
-            i.title, i.url, i.status_external_id, i.status_name, i.status_category,
-            i.status_position, i.priority, i.due_on, i.external_updated_at
+      d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
           FROM issue i
           JOIN connection c ON c.id = i.connection_id
           JOIN source s ON s.id = i.source_id
@@ -139,6 +180,75 @@ export const make = Effect.gen(function* () {
           SqlError: persistenceDefect("issues.store.mine"),
           SchemaError: persistenceDefect("issues.store.mine"),
         })
+      ),
+
+    issueRef: ({ userId, id }) =>
+      d1`SELECT i.connection_id, i.external_id FROM issue i
+          JOIN connection c ON c.id = i.connection_id
+          WHERE i.id = ${id} AND c.user_id = ${userId}`.pipe(
+        Effect.flatMap(decodeRefs),
+        Effect.catchTags({
+          SqlError: persistenceDefect("issues.store.issueRef"),
+          SchemaError: persistenceDefect("issues.store.issueRef"),
+        }),
+        Effect.flatMap(([row]) =>
+          row === undefined
+            ? Effect.fail(new IssueNotFound())
+            : Effect.succeed(row)
+        )
+      ),
+
+    byExternalId: ({ connectionId, externalId }) =>
+      d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
+          FROM issue i
+          JOIN source s ON s.id = i.source_id
+          WHERE i.connection_id = ${connectionId} AND i.external_id = ${externalId}`.pipe(
+        Effect.flatMap(decodeRows),
+        Effect.catchTags({
+          SqlError: persistenceDefect("issues.store.byExternalId"),
+          SchemaError: persistenceDefect("issues.store.byExternalId"),
+        }),
+        Effect.flatMap(([row]) =>
+          row === undefined
+            ? Effect.fail(new IssueNotFound())
+            : toIssue(row).pipe(
+                Effect.catchTag(
+                  "SchemaError",
+                  persistenceDefect("issues.store.byExternalId")
+                )
+              )
+        )
+      ),
+
+    listSources: ({ userId }) =>
+      d1`SELECT s.id, s.connection_id, s.name, s.key FROM source s
+          JOIN connection c ON c.id = s.connection_id
+          WHERE c.user_id = ${userId}
+          ORDER BY c.created_at, s.name`.pipe(
+        Effect.flatMap(decodeSources),
+        Effect.map((rows) =>
+          rows.map((row) => ({ ...row, key: Option.fromNullOr(row.key) }))
+        ),
+        Effect.catchTags({
+          SqlError: persistenceDefect("issues.store.listSources"),
+          SchemaError: persistenceDefect("issues.store.listSources"),
+        })
+      ),
+
+    sourceRef: ({ userId, id }) =>
+      d1`SELECT s.connection_id, s.external_id FROM source s
+          JOIN connection c ON c.id = s.connection_id
+          WHERE s.id = ${id} AND c.user_id = ${userId}`.pipe(
+        Effect.flatMap(decodeRefs),
+        Effect.catchTags({
+          SqlError: persistenceDefect("issues.store.sourceRef"),
+          SchemaError: persistenceDefect("issues.store.sourceRef"),
+        }),
+        Effect.flatMap(([row]) =>
+          row === undefined
+            ? Effect.fail(new SourceNotFound())
+            : Effect.succeed(row)
+        )
       ),
 
     syncState: ({ connectionId }) =>

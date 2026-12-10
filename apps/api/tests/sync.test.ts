@@ -82,6 +82,10 @@ const run = async (world: World) => {
 
   const issueStore: IssueStore.StoreShape = {
     mine: unused,
+    issueRef: unused,
+    byExternalId: unused,
+    listSources: unused,
+    sourceRef: unused,
     syncState: () =>
       Effect.succeed({ lastSyncedAt: world.lastSyncedAt, since: world.since }),
     markSynced: ({ since }) =>

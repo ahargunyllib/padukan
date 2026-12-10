@@ -463,6 +463,206 @@ kbd {
   font-size: 12px;
 }
 
+/* Detail panel */
+
+.issue-layout[data-panel="open"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 40%);
+  align-items: start;
+}
+
+.issue-panel {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 24px;
+  border-left: 1px solid var(--line);
+  background: var(--bg-raised);
+}
+
+.issue-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.issue-panel-header .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.issue-panel-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.issue-panel-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+.issue-panel-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.issue-panel-title a:hover {
+  text-decoration: underline;
+}
+
+.issue-description,
+.comment-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.issue-panel-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment {
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+}
+
+.comment-meta {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.comment-meta span {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.comment-form,
+.create-issue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+textarea.input {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+select.input {
+  padding-right: 6px;
+}
+
+.comment-actions,
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.comment-actions .muted,
+.dialog-actions .muted {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Create Issue */
+
+.dialog {
+  width: min(560px, 100%);
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+}
+
+.dialog h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Undo and retry */
+
+.toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+.toast[data-kind="failed"] {
+  border-color: var(--danger);
+}
+
 /* Overlays: palette, menus, help */
 
 .overlay {
@@ -599,5 +799,17 @@ kbd {
 
   .overlay {
     padding-top: 8vh;
+  }
+
+  .issue-layout[data-panel="open"] {
+    display: block;
+  }
+
+  .issue-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    max-height: none;
+    border-left: 0;
   }
 }

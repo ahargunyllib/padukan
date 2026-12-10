@@ -2,6 +2,7 @@ import { Api, CurrentUser } from "@padukan/api";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
+import * as Actions from "../actions";
 import * as Store from "../store";
 import * as Sync from "../sync";
 
@@ -11,6 +12,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const store = yield* Store.Store;
     const sync = yield* Sync.Sync;
+    const actions = yield* Actions.Actions;
 
     return handlers.handleAll({
       mine: Effect.fn("api.issues.mine")(function* () {
@@ -22,6 +24,50 @@ export const layer = HttpApiBuilder.group(
         const { user } = yield* CurrentUser;
 
         return yield* sync.sync({ userId: user.id, connectionId: params.id });
+      }),
+      sources: Effect.fn("api.issues.sources")(function* () {
+        const { user } = yield* CurrentUser;
+
+        return yield* store.listSources({ userId: user.id });
+      }),
+      statuses: Effect.fn("api.issues.statuses")(function* ({ params }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* actions.statuses({ userId: user.id, id: params.id });
+      }),
+      detail: Effect.fn("api.issues.detail")(function* ({ params }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* actions.detail({ userId: user.id, id: params.id });
+      }),
+      setStatus: Effect.fn("api.issues.setStatus")(function* ({
+        params,
+        payload,
+      }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* actions.setStatus({
+          userId: user.id,
+          id: params.id,
+          status: payload.status,
+        });
+      }),
+      addComment: Effect.fn("api.issues.addComment")(function* ({
+        params,
+        payload,
+      }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* actions.addComment({
+          userId: user.id,
+          id: params.id,
+          body: payload.body,
+        });
+      }),
+      create: Effect.fn("api.issues.create")(function* ({ payload }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* actions.create({ userId: user.id, payload });
       }),
     });
   })

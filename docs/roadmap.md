@@ -17,8 +17,8 @@ Each milestone ends with something usable every day. Don't start the next one un
 - ~~Identity saved when a Connection is created.~~ Done.
 - ~~Sync on focus plus a 60 s poll, incremental by `updatedAt`.~~ Done.
 - ~~My Issues view, grouped by Status Category and labelled by Connection.~~ Done.
-- Actions: change Status, Comment (read and add), create Issue.
-- Keyboard shell: palette, `j`/`k`, `s`, `m`, `c`, `o`, `Enter`, `Esc`, focus restoration, optimistic updates with revert.
+- ~~Actions: change Status, Comment (read and add), create Issue.~~ Done.
+- ~~Keyboard shell: palette, `j`/`k`, `s`, `m`, `c`, `o`, `Enter`, `Esc`, focus restoration, optimistic updates with revert.~~ Done. `⌘C` and `r` are not built yet ([#12](https://github.com/ahargunyllib/padukan/issues/12)).
 - Measure CPU time per sync request against the 10 ms limit.
 - **Exit:** for one week, I use it instead of opening Linear to find and update my work, across 2+ workspaces.
 

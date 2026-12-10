@@ -67,3 +67,13 @@ export class IssueNotFound extends Schema.TaggedError<IssueNotFound>()(
   {},
   { httpApiStatus: 404 }
 ) {}
+
+/** A new Issue's title: what the Provider shows in its list. */
+export const IssueTitle = Schema.Trimmed.pipe(
+  Schema.check(Schema.isNonEmpty(), Schema.isMaxLength(255))
+);
+
+/** A Comment's text, as typed. Markdown in Providers that render it. */
+export const CommentBody = Schema.Trimmed.pipe(
+  Schema.check(Schema.isNonEmpty(), Schema.isMaxLength(10_000))
+);

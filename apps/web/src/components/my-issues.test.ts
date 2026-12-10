@@ -8,7 +8,7 @@ import {
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupIssues } from "./my-issues.ts";
+import { focusAfterLeaving, groupIssues } from "./my-issues.ts";
 
 const work = ConnectionId.make("00000000-0000-4000-8000-000000000001");
 const side = ConnectionId.make("00000000-0000-4000-8000-000000000002");
@@ -65,5 +65,25 @@ describe(groupIssues, () => {
       ["Todo", "ENG-5 ENG-3 ENG-1"],
       ["Backlog", "ENG-2"],
     ]);
+  });
+});
+
+describe(focusAfterLeaving, () => {
+  const rows = [
+    issue(1, work, "todo", 1),
+    issue(2, work, "todo", 2),
+    issue(3, work, "todo", 3),
+  ];
+
+  it("moves to the next row when the focused one leaves", () => {
+    expect(focusAfterLeaving(rows, rows[1].id)).toBe(rows[2].id);
+  });
+
+  it("moves to the previous row at the end of the list", () => {
+    expect(focusAfterLeaving(rows, rows[2].id)).toBe(rows[1].id);
+  });
+
+  it("has nothing to focus when the last row leaves", () => {
+    expect(focusAfterLeaving([rows[0]], rows[0].id)).toBeNull();
   });
 });

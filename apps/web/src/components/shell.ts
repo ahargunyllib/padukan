@@ -1,21 +1,20 @@
-import { User } from "@padukan/domain";
+import { Issue, User } from "@padukan/domain";
 import { Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
 import { ConnectionsPage } from "#components/connections-page";
-import { MyIssues } from "#components/my-issues";
+import { CreateIssueDialog } from "#components/create-issue-dialog";
+import { IssueAction, IssueRequest, MyIssues } from "#components/my-issues";
 import { SyncDriver } from "#components/sync-driver";
-import { formatKeys, shortcuts } from "#domain/shortcut";
+import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
 import type { Shortcut } from "#domain/shortcut";
 import { FilterMenu } from "#kit/filter-menu";
 import type { FilterMenuItem } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 
-const ModKey = Schema.Literals(["⌘", "Ctrl"]);
-
-const Overlay = Schema.Literals(["none", "palette", "help"]);
+const Overlay = Schema.Literals(["none", "palette", "help", "create"]);
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -25,6 +24,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedClose: {},
   PressedGoToMyIssues: {},
   PressedGoToConnections: {},
+  PressedCreate: {},
+  CreatedIssue: { issue: Issue, sourceId: Schema.String },
   PickedPaletteCommand: { value: Schema.String },
   ClosedPalette: {},
   ClickedSignOut: {},
@@ -32,6 +33,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
 });
 
 const PaletteCommand = Schema.Literals([
+  "createIssue",
+  "detail",
+  "status",
+  "comment",
+  "open",
   "goToMyIssues",
   "goToConnections",
   "help",
@@ -47,6 +53,27 @@ const paletteCommands: readonly {
   readonly label: string;
   readonly shortcut: Shortcut | undefined;
 }[] = [
+  {
+    value: "createIssue",
+    label: shortcuts.create.label,
+    shortcut: shortcuts.create,
+  },
+  {
+    value: "status",
+    label: shortcuts.changeStatus.label,
+    shortcut: shortcuts.changeStatus,
+  },
+  {
+    value: "comment",
+    label: shortcuts.comment.label,
+    shortcut: shortcuts.comment,
+  },
+  {
+    value: "detail",
+    label: shortcuts.detail.label,
+    shortcut: shortcuts.detail,
+  },
+  { value: "open", label: shortcuts.open.label, shortcut: shortcuts.open },
   {
     value: "goToMyIssues",
     label: shortcuts.goToMyIssues.label,
@@ -68,6 +95,8 @@ const paletteItems = (mod: typeof ModKey.Type): readonly FilterMenuItem[] =>
       : { value, label, hint: formatKeys(shortcut.keys, mod) }
   );
 
+const isIssueAction = Schema.is(IssueAction);
+
 const signOut = SignOut.make({}).pipe(
   Command.match({
     onSuccess: () => ShellMessage.PressedClose(),
@@ -86,12 +115,31 @@ export const Shell = Html.component({
   model: Schema.Struct({
     overlay: Overlay,
     notice: Schema.NullOr(Schema.String),
+    /** A success to confirm, such as a created Issue. */
+    flash: Schema.NullOr(Schema.String),
+    /** Where the last Issue was created, so the next one starts there. */
+    lastSourceId: Schema.NullOr(Schema.String),
+    /** The last palette pick that acts on the focused Issue. */
+    request: Schema.NullOr(IssueRequest),
   }),
   message: ShellMessage,
 }).make({
-  init: () => ({ overlay: "none" as const, notice: null }),
+  init: () => ({
+    overlay: "none" as const,
+    notice: null,
+    flash: null,
+    lastSourceId: null,
+    request: null,
+  }),
   update: {
-    PressedOpenPalette: ($) => $.evolve({ overlay: "palette" }),
+    PressedOpenPalette: ($) => $.evolve({ overlay: "palette", flash: null }),
+    PressedCreate: ($) => $.evolve({ overlay: "create", flash: null }),
+    CreatedIssue: ($, { issue, sourceId }) =>
+      $.evolve({
+        overlay: "none",
+        lastSourceId: sourceId,
+        flash: `Created ${issue.key}: ${issue.title}`,
+      }).run(AppNavigation.MyIssues.push({}).pipe(Command.asNoop)),
     PressedOpenHelp: ($) => $.evolve({ overlay: "help" }),
     PressedClose: ($) => $.evolve({ overlay: "none" }),
     PressedGoToMyIssues: ($) =>
@@ -110,7 +158,22 @@ export const Shell = Html.component({
         return closed;
       }
 
+      if (isIssueAction(value)) {
+        const request = {
+          action: value,
+          seq: ($.model.request?.seq ?? 0) + 1,
+        };
+
+        return $.props.route._tag === "MyIssues"
+          ? closed.evolve({ request })
+          : closed;
+      }
+
       switch (value) {
+        case "createIssue": {
+          return $.evolve({ overlay: "create" });
+        }
+
         case "goToMyIssues": {
           return closed.run(
             AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
@@ -155,6 +218,7 @@ export const Shell = Html.component({
         ? [
             { key: "?", shift: true, message: ShellMessage.PressedOpenHelp() },
             { key: "?", message: ShellMessage.PressedOpenHelp() },
+            { key: "c", message: ShellMessage.PressedCreate() },
             {
               keys: ["g", "i"] as const,
               message: ShellMessage.PressedGoToMyIssues(),
@@ -220,9 +284,18 @@ export const Shell = Html.component({
       model.notice === null
         ? null
         : h.p.class("alert").attr("role", "alert").children(model.notice),
+      model.flash === null
+        ? null
+        : h.p.class("notice").attr("role", "status").children(model.flash),
       AppRoute.match(h.props.route, {
         MyIssues: () =>
-          MyIssues(h, { props: { active: model.overlay === "none" } }),
+          MyIssues(h, {
+            props: {
+              active: model.overlay === "none",
+              mod: h.props.mod,
+              request: model.request,
+            },
+          }),
         Connections: ({ search }) =>
           ConnectionsPage(h, {
             props: {
@@ -257,6 +330,19 @@ export const Shell = Html.component({
                 Picked: ({ value }) =>
                   ShellMessage.PickedPaletteCommand({ value }),
                 Closed: () => ShellMessage.ClosedPalette(),
+              },
+            })
+          )
+        : null,
+      model.overlay === "create"
+        ? h.div.class("overlay").children(
+            CreateIssueDialog(h, {
+              key: "create",
+              props: { lastSourceId: model.lastSourceId, mod: h.props.mod },
+              onEmit: {
+                Created: ({ issue, sourceId }) =>
+                  ShellMessage.CreatedIssue({ issue, sourceId }),
+                Closed: () => ShellMessage.PressedClose(),
               },
             })
           )
