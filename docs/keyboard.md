@@ -6,7 +6,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 1. **Everything is in the command palette** (`⌘K` / `Ctrl K`). Each palette entry shows its shortcut, which is how people learn the shortcuts.
 2. **Single keys act on the focused Issue.** There is always exactly one focused row and it is clearly visible.
-3. **Menus are filterable lists.** A menu (status, Connection, Source) opens with the current value highlighted. Type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to pick, `Esc` to close. Number keys `1`–`9` pick an item directly.
+3. **Menus are filterable lists.** A menu (status, Connection, Source) opens with the current value highlighted. Type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to pick, `Esc` to close. Number keys `1`–`9` pick an item directly. `j`, `k` and the number keys act as keys only while the filter is empty; once you type, they are text, so `↑`/`↓` (or `Ctrl N`/`Ctrl P`) keep moving.
 4. **Focus always comes back.** After an Action or when a menu closes, focus returns to the row it started from, even if the list re-sorted.
 5. **Optimistic updates.** The row changes right away. If the Provider rejects the change, the row reverts and a message appears. The message has an undo or retry action reachable with the keyboard.
 6. **Single-key shortcuts never fire inside text inputs.** `Esc` leaves an input. `⌘Enter` submits a form.

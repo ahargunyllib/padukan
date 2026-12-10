@@ -45,6 +45,20 @@ export default Cloudflare.Worker(
     domain: {
       name: "padukan.ahargunyllib.dev",
     },
+    // The web app, built by `vp run build` in apps/web before deploy and dev.
+    // Every path the Worker owns runs it first; any other path that is not
+    // a file gets the app's index.html, and the app routes on the client.
+    assets: {
+      directory: "../web/dist",
+      notFoundHandling: "single-page-application",
+      runWorkerFirst: [
+        "/health",
+        "/auth/*",
+        "/api/*",
+        "/connections/*/authorize",
+        "/connections/*/callback",
+      ],
+    },
   },
   Effect.gen(function* () {
     const d1 = yield* Cloudflare.D1.QueryDatabase(Database);

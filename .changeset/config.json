@@ -2,12 +2,17 @@
   "$schema": "https://unpkg.com/@changesets/config@4.0.1/schema.json",
   "changelog": [
     "@changesets/changelog-github",
-    { "repo": "ahargunyllib/padukan" }
+    {
+      "repo": "ahargunyllib/padukan"
+    }
   ],
   "commit": false,
   "access": "restricted",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@padukan/api", "@padukan/domain"],
-  "privatePackages": { "version": true, "tag": true }
+  "ignore": ["@padukan/api", "@padukan/domain", "web"],
+  "privatePackages": {
+    "version": true,
+    "tag": true
+  }
 }

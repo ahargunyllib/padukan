@@ -1,0 +1,266 @@
+import { User } from "@padukan/domain";
+import { Schema } from "effect";
+import { Command, Router, UiSchema } from "effect/ui";
+import { Html, HtmlSubscription } from "effect/ui/html";
+
+import { SignOut } from "#api/sign-out";
+import { formatKeys, shortcuts } from "#domain/shortcut";
+import type { Shortcut } from "#domain/shortcut";
+import { FilterMenu } from "#kit/filter-menu";
+import type { FilterMenuItem } from "#kit/filter-menu";
+import { AppRoute } from "#routes";
+
+const ModKey = Schema.Literals(["⌘", "Ctrl"]);
+
+const Overlay = Schema.Literals(["none", "palette", "help"]);
+
+const AppNavigation = Router.navigable(AppRoute);
+
+export const ShellMessage = UiSchema.TaggedEnum({
+  PressedOpenPalette: {},
+  PressedOpenHelp: {},
+  PressedClose: {},
+  PressedGoToMyIssues: {},
+  PickedPaletteCommand: { value: Schema.String },
+  ClosedPalette: {},
+  ClickedSignOut: {},
+  FailedSignOut: {},
+});
+
+const PaletteCommand = Schema.Literals(["goToMyIssues", "help", "signOut"]);
+
+type PaletteCommand = typeof PaletteCommand.Type;
+
+const isPaletteCommand = Schema.is(PaletteCommand);
+
+const paletteCommands: readonly {
+  readonly value: PaletteCommand;
+  readonly label: string;
+  readonly shortcut: Shortcut | undefined;
+}[] = [
+  {
+    value: "goToMyIssues",
+    label: shortcuts.goToMyIssues.label,
+    shortcut: shortcuts.goToMyIssues,
+  },
+  { value: "help", label: shortcuts.help.label, shortcut: shortcuts.help },
+  { value: "signOut", label: "Sign out", shortcut: undefined },
+];
+
+const paletteItems = (mod: typeof ModKey.Type): readonly FilterMenuItem[] =>
+  paletteCommands.map(({ value, label, shortcut }) =>
+    shortcut === undefined
+      ? { value, label }
+      : { value, label, hint: formatKeys(shortcut.keys, mod) }
+  );
+
+const signOut = SignOut.make({}).pipe(
+  Command.match({
+    onSuccess: () => ShellMessage.PressedClose(),
+    onFailure: () => ShellMessage.FailedSignOut(),
+  })
+);
+
+/**
+ * Everything a signed-in User sees: the header, the current View, and the
+ * keyboard layer over it. Global keys live here so a key does the same
+ * thing in every View.
+ */
+export const Shell = Html.component({
+  name: "Shell",
+  props: Schema.Struct({ route: AppRoute, user: User, mod: ModKey }),
+  model: Schema.Struct({
+    overlay: Overlay,
+    notice: Schema.NullOr(Schema.String),
+  }),
+  message: ShellMessage,
+}).make({
+  init: () => ({ overlay: "none" as const, notice: null }),
+  update: {
+    PressedOpenPalette: ($) => $.evolve({ overlay: "palette" }),
+    PressedOpenHelp: ($) => $.evolve({ overlay: "help" }),
+    PressedClose: ($) => $.evolve({ overlay: "none" }),
+    PressedGoToMyIssues: ($) =>
+      $.evolve({ overlay: "none" }).run(
+        AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
+      ),
+    ClosedPalette: ($) => $.evolve({ overlay: "none" }),
+    PickedPaletteCommand: ($, { value }) => {
+      const closed = $.evolve({ overlay: "none" });
+
+      if (!isPaletteCommand(value)) {
+        return closed;
+      }
+
+      switch (value) {
+        case "goToMyIssues": {
+          return closed.run(
+            AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
+          );
+        }
+
+        case "help": {
+          return $.evolve({ overlay: "help" });
+        }
+
+        case "signOut": {
+          return closed.run(signOut);
+        }
+
+        default: {
+          return closed;
+        }
+      }
+    },
+    ClickedSignOut: ($) => $.run(signOut),
+    FailedSignOut: ($) =>
+      $.evolve({
+        notice: "Signing out failed. Check your connection and try again.",
+      }),
+  },
+  subscriptions: ({ model }) => [
+    HtmlSubscription.keySequences([
+      // The palette opens from anywhere, even from a text field.
+      {
+        key: "k",
+        mod: true,
+        message: ShellMessage.PressedOpenPalette(),
+        whileTyping: true,
+      },
+      ...(model.overlay === "none"
+        ? [
+            { key: "?", shift: true, message: ShellMessage.PressedOpenHelp() },
+            { key: "?", message: ShellMessage.PressedOpenHelp() },
+            {
+              keys: ["g", "i"] as const,
+              message: ShellMessage.PressedGoToMyIssues(),
+            },
+          ]
+        : [
+            {
+              key: "Escape",
+              message: ShellMessage.PressedClose(),
+              whileTyping: true,
+            },
+          ]),
+    ]),
+  ],
+  view: (h, model) =>
+    h.div.class("shell").children(
+      h.header.class("topbar").children(
+        h.a
+          .class("brand")
+          .attr("href", AppRoute.MyIssues.href({}))
+          .children("Padukan"),
+        h.nav
+          .class("views")
+          .attr("aria-label", "Views")
+          .children(
+            h.a
+              .class("view-link")
+              .attrs({
+                href: AppRoute.MyIssues.href({}),
+                "aria-current":
+                  h.props.route._tag === "MyIssues" ? "page" : undefined,
+              })
+              .children("My Issues")
+          ),
+        h.button
+          .class("palette-button")
+          .attr("type", "button")
+          .on("click", ShellMessage.PressedOpenPalette())
+          .children(
+            "Commands",
+            h.kbd.children(formatKeys(shortcuts.palette.keys, h.props.mod))
+          ),
+        h.span.class("user").children(h.props.user.name),
+        h.button
+          .class("link-button")
+          .attr("type", "button")
+          .on("click", ShellMessage.ClickedSignOut())
+          .children(h.isRunning(SignOut) ? "Signing out…" : "Sign out")
+      ),
+      model.notice === null
+        ? null
+        : h.p.class("alert").attr("role", "alert").children(model.notice),
+      AppRoute.match(h.props.route, {
+        MyIssues: () =>
+          h.main
+            .class("view")
+            .attr("aria-labelledby", "view-title")
+            .children(
+              h.h1
+                .class("view-title")
+                .attr("id", "view-title")
+                .children("My Issues"),
+              h.div
+                .class("empty")
+                .children(
+                  h.p.children("Nothing assigned to you yet."),
+                  h.p
+                    .class("muted")
+                    .children(
+                      "Issues assigned to you show up here once a tracker is connected."
+                    )
+                )
+            ),
+        NotFound: () =>
+          h.main
+            .class("view")
+            .children(
+              h.h1.class("view-title").children("Page not found"),
+              h.p.children(
+                h.a
+                  .attr("href", AppRoute.MyIssues.href({}))
+                  .children("Go to My Issues")
+              )
+            ),
+      }),
+      model.overlay === "palette"
+        ? h.div.class("overlay").children(
+            FilterMenu(h, {
+              key: "palette",
+              props: {
+                label: "Command palette",
+                placeholder: "Type a command…",
+                items: paletteItems(h.props.mod),
+                selected: null,
+                emptyText: "No command matches.",
+              },
+              onEmit: {
+                Picked: ({ value }) =>
+                  ShellMessage.PickedPaletteCommand({ value }),
+                Closed: () => ShellMessage.ClosedPalette(),
+              },
+            })
+          )
+        : null,
+      model.overlay === "help"
+        ? h.div.class("overlay").children(
+            h.section
+              .class("help")
+              .attrs({ role: "dialog", "aria-label": "Keyboard shortcuts" })
+              .children(
+                h.h2.children("Keyboard shortcuts"),
+                h.dl
+                  .class("help-list")
+                  .children(
+                    Object.values(shortcuts).map((shortcut) =>
+                      h.div
+                        .key(shortcut.label)
+                        .children(
+                          h.dt.children(
+                            h.kbd.children(
+                              formatKeys(shortcut.keys, h.props.mod)
+                            )
+                          ),
+                          h.dd.children(shortcut.label)
+                        )
+                    )
+                  ),
+                h.p.class("muted").children("Press Esc to close.")
+              )
+          )
+        : null
+    ),
+});
