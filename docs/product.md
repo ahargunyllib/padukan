@@ -24,7 +24,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 - **Change status.** The menu shows the **Provider**'s real options. For Jira, those are the transitions available right now.
 - **Comment.** Read the thread and add a **Comment**.
-- **Create an issue.** Pick a **Connection** and **Source** (remembering the last one you used), type a title and an optional description, and save.
+- **Create an issue.** Pick a **Connection** and **Source** (remembering the last one you used), type a title and an optional description, and save. The new **Issue** is assigned to your **Identity**, so it shows up in My Issues.
 - **Open in Provider.** One key opens the original **Issue**, as an escape hatch for anything Padukan doesn't support.
 
 ### Plan

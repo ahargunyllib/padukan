@@ -38,6 +38,11 @@ The Worker reads these at deploy time. Production values live in the GitHub envi
 | `OAUTH_STATE_SIGNING_KEY` | secret | Signs the short-lived `oauth_state` cookie |
 | `USER_ALLOWLIST` | secret | Comma-separated emails that may sign in. Missing or empty means nobody can |
 | `SESSION_TTL`, `SESSION_UPDATE_AGE` | optional | Default 30 days and 1 day |
+| `TOKEN_ENCRYPTION_KEY` | secret | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts Provider tokens in D1. Changing it means reconnecting every Connection |
+| `LINEAR_PROVIDER` | variable | `fake` (sample workspaces, see [ADR 0007](../adr/0007-fake-linear-until-the-oauth-app-exists.md)) or `linear` |
+| `LINEAR_REDIRECT_URI` | variable | `https://padukan.ahargunyllib.dev/connections/linear/callback` |
+| `LINEAR_CLIENT_ID` | variable | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear` |
+| `LINEAR_CLIENT_SECRET` | secret | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear` |
 
 Adding a required name is a breaking change for the deploy: put `!` in the pull request title and set the value before merging.
 
@@ -95,7 +100,7 @@ They live in the GitHub environment `production`. Alchemy reads them during the 
 | `CLOUDFLARE_API_TOKEN` | secret | Deploy access to Cloudflare and Alchemy's state store |
 | `CLOUDFLARE_ACCOUNT_ID` | variable | The Cloudflare account to deploy to |
 
-Provider OAuth clients, the token encryption key and the auth secret are added in M0 and M1. Add a new value here, in `production` and in `.env` **before** the pull request that reads it merges. Otherwise that deploy fails at startup.
+The full list is in [Configuration](#configuration) above. Add a new value there, in `production` and in `.env` **before** the pull request that reads it merges. Otherwise that deploy fails at startup.
 
 `release.yml` opens the version pull request with the default `GITHUB_TOKEN`. A pull request opened that way starts no workflows, so its required checks never report: merge it with the ruleset's admin bypass.
 

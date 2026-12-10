@@ -1,0 +1,189 @@
+import type {
+  ProviderError,
+  ProviderId,
+  StatusCategory,
+} from "@padukan/domain";
+import type { DateTime, Option, Redacted } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
+
+/** The tokens one Credential holds. */
+export interface TokenSet {
+  readonly accessToken: Redacted.Redacted;
+  readonly refreshToken: Option.Option<Redacted.Redacted>;
+  readonly expiresAt: Option.Option<DateTime.Utc>;
+}
+
+export interface Pkce {
+  readonly verifier: Redacted.Redacted;
+  readonly challenge: string;
+}
+
+/** One account the grant covers, before it becomes a Connection. */
+export interface ConnectionDraft {
+  readonly externalAccountId: string;
+  readonly displayName: string;
+}
+
+export interface ProviderIdentity {
+  readonly externalId: string;
+  readonly name: string;
+}
+
+/** What a call needs to act inside one Connection. */
+export interface ProviderConnection {
+  readonly accessToken: Redacted.Redacted;
+  readonly externalAccountId: string;
+  readonly identityExternalId: string;
+}
+
+export interface ProviderSource {
+  readonly externalId: string;
+  readonly name: string;
+  readonly key: Option.Option<string>;
+}
+
+export interface ProviderStatus {
+  readonly externalId: string;
+  readonly name: string;
+  readonly category: StatusCategory;
+  readonly position: number;
+}
+
+export interface ProviderIssue {
+  readonly externalId: string;
+  readonly sourceExternalId: string;
+  readonly key: string;
+  readonly title: string;
+  readonly url: string;
+  readonly status: ProviderStatus;
+  readonly assigneeExternalId: Option.Option<string>;
+  readonly priority: Option.Option<number>;
+  readonly dueOn: Option.Option<string>;
+  readonly updatedAt: DateTime.Utc;
+  /** Archived or deleted in the Provider. */
+  readonly gone: boolean;
+}
+
+/**
+ * One page of an incremental pull: Issues assigned to the Identity, plus the
+ * `tracked` ones (so a reassigned Issue comes back once and leaves scope),
+ * updated after `since`. Pages are oldest first, so `since` can advance to
+ * the last Issue of any page.
+ */
+export interface PullRequest {
+  readonly since: Option.Option<DateTime.Utc>;
+  readonly tracked: readonly string[];
+  readonly page: Option.Option<string>;
+}
+
+export interface PullPage {
+  readonly issues: readonly ProviderIssue[];
+  readonly nextPage: Option.Option<string>;
+}
+
+export interface ProviderComment {
+  readonly externalId: string;
+  readonly body: string;
+  readonly authorName: string;
+  readonly createdAt: DateTime.Utc;
+}
+
+export interface ProviderIssueDetail {
+  readonly description: Option.Option<string>;
+  readonly comments: readonly ProviderComment[];
+}
+
+export interface CreateIssueInput {
+  readonly title: string;
+  readonly description: Option.Option<string>;
+}
+
+export interface Capabilities {
+  readonly comments: boolean;
+  readonly create: boolean;
+  readonly statusModel: "workflow" | "transitions" | "openClosed" | "lists";
+}
+
+/**
+ * The one interface every Provider implements, Native included. Views and
+ * Actions only ever call this. A Provider-specific case outside an
+ * implementation is a design bug.
+ */
+export interface Provider {
+  readonly id: ProviderId;
+  readonly capabilities: Capabilities;
+
+  readonly authorizeUrl: (input: {
+    readonly state: string;
+    readonly pkce: Pkce;
+  }) => Effect.Effect<URL>;
+  readonly exchangeCode: (input: {
+    readonly code: string;
+    readonly pkce: Pkce;
+  }) => Effect.Effect<TokenSet, ProviderError>;
+  readonly refresh: (input: {
+    readonly refreshToken: Redacted.Redacted;
+  }) => Effect.Effect<TokenSet, ProviderError>;
+  readonly discover: (input: {
+    readonly accessToken: Redacted.Redacted;
+  }) => Effect.Effect<readonly ConnectionDraft[], ProviderError>;
+  readonly identity: (input: {
+    readonly accessToken: Redacted.Redacted;
+  }) => Effect.Effect<ProviderIdentity, ProviderError>;
+
+  readonly listSources: (
+    connection: ProviderConnection
+  ) => Effect.Effect<readonly ProviderSource[], ProviderError>;
+  readonly pull: (
+    connection: ProviderConnection,
+    request: PullRequest
+  ) => Effect.Effect<PullPage, ProviderError>;
+  readonly statusOptions: (
+    connection: ProviderConnection,
+    issueExternalId: string
+  ) => Effect.Effect<readonly ProviderStatus[], ProviderError>;
+  readonly detail: (
+    connection: ProviderConnection,
+    issueExternalId: string
+  ) => Effect.Effect<ProviderIssueDetail, ProviderError>;
+
+  readonly setStatus: (
+    connection: ProviderConnection,
+    issueExternalId: string,
+    statusExternalId: string
+  ) => Effect.Effect<ProviderIssue, ProviderError>;
+  readonly addComment: (
+    connection: ProviderConnection,
+    issueExternalId: string,
+    body: string
+  ) => Effect.Effect<ProviderComment, ProviderError>;
+  readonly createIssue: (
+    connection: ProviderConnection,
+    sourceExternalId: string,
+    input: CreateIssueInput
+  ) => Effect.Effect<ProviderIssue, ProviderError>;
+}
+
+export class UnknownProvider extends Schema.TaggedError<UnknownProvider>()(
+  "UnknownProvider",
+  { provider: Schema.String }
+) {}
+
+/** Finds the Provider for a Connection. */
+export class ProviderRegistry extends Context.Service<
+  ProviderRegistry,
+  {
+    readonly get: (id: ProviderId) => Effect.Effect<Provider, UnknownProvider>;
+  }
+>()("@padukan/providers/ProviderRegistry") {}
+
+export const layerRegistry = (providers: readonly Provider[]) =>
+  Layer.succeed(ProviderRegistry, {
+    get: (id) => {
+      const found = providers.find((provider) => provider.id === id);
+
+      return found === undefined
+        ? Effect.fail(new UnknownProvider({ provider: id }))
+        : Effect.succeed(found);
+    },
+  });

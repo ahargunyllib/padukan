@@ -23,5 +23,6 @@ export const shortcuts = {
   palette: { keys: ["mod", "K"], label: "Command palette" },
   help: { keys: ["?"], label: "Shortcut help" },
   goToMyIssues: { keys: ["g", "i"], label: "Go to My Issues" },
+  goToConnections: { keys: ["g", "c"], label: "Go to Connections" },
   close: { keys: ["Esc"], label: "Close the panel or menu" },
 } as const satisfies Record<string, Shortcut>;

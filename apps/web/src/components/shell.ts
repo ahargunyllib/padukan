@@ -4,6 +4,7 @@ import { Command, Router, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
+import { ConnectionsPage } from "#components/connections-page";
 import { formatKeys, shortcuts } from "#domain/shortcut";
 import type { Shortcut } from "#domain/shortcut";
 import { FilterMenu } from "#kit/filter-menu";
@@ -21,13 +22,19 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedOpenHelp: {},
   PressedClose: {},
   PressedGoToMyIssues: {},
+  PressedGoToConnections: {},
   PickedPaletteCommand: { value: Schema.String },
   ClosedPalette: {},
   ClickedSignOut: {},
   FailedSignOut: {},
 });
 
-const PaletteCommand = Schema.Literals(["goToMyIssues", "help", "signOut"]);
+const PaletteCommand = Schema.Literals([
+  "goToMyIssues",
+  "goToConnections",
+  "help",
+  "signOut",
+]);
 
 type PaletteCommand = typeof PaletteCommand.Type;
 
@@ -42,6 +49,11 @@ const paletteCommands: readonly {
     value: "goToMyIssues",
     label: shortcuts.goToMyIssues.label,
     shortcut: shortcuts.goToMyIssues,
+  },
+  {
+    value: "goToConnections",
+    label: shortcuts.goToConnections.label,
+    shortcut: shortcuts.goToConnections,
   },
   { value: "help", label: shortcuts.help.label, shortcut: shortcuts.help },
   { value: "signOut", label: "Sign out", shortcut: undefined },
@@ -84,6 +96,10 @@ export const Shell = Html.component({
       $.evolve({ overlay: "none" }).run(
         AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
       ),
+    PressedGoToConnections: ($) =>
+      $.evolve({ overlay: "none" }).run(
+        AppNavigation.Connections.push({}).pipe(Command.asNoop)
+      ),
     ClosedPalette: ($) => $.evolve({ overlay: "none" }),
     PickedPaletteCommand: ($, { value }) => {
       const closed = $.evolve({ overlay: "none" });
@@ -96,6 +112,12 @@ export const Shell = Html.component({
         case "goToMyIssues": {
           return closed.run(
             AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
+          );
+        }
+
+        case "goToConnections": {
+          return closed.run(
+            AppNavigation.Connections.push({}).pipe(Command.asNoop)
           );
         }
 
@@ -135,6 +157,10 @@ export const Shell = Html.component({
               keys: ["g", "i"] as const,
               message: ShellMessage.PressedGoToMyIssues(),
             },
+            {
+              keys: ["g", "c"] as const,
+              message: ShellMessage.PressedGoToConnections(),
+            },
           ]
         : [
             {
@@ -163,7 +189,15 @@ export const Shell = Html.component({
                 "aria-current":
                   h.props.route._tag === "MyIssues" ? "page" : undefined,
               })
-              .children("My Issues")
+              .children("My Issues"),
+            h.a
+              .class("view-link")
+              .attrs({
+                href: AppRoute.Connections.href({}),
+                "aria-current":
+                  h.props.route._tag === "Connections" ? "page" : undefined,
+              })
+              .children("Connections")
           ),
         h.button
           .class("palette-button")
@@ -204,6 +238,13 @@ export const Shell = Html.component({
                     )
                 )
             ),
+        Connections: ({ search }) =>
+          ConnectionsPage(h, {
+            props: {
+              connected: search.connected ?? null,
+              connectError: search.connectError ?? null,
+            },
+          }),
         NotFound: () =>
           h.main
             .class("view")

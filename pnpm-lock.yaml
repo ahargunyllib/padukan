@@ -191,6 +191,9 @@ catalogs:
     '@padukan/domain':
       specifier: workspace:*
       version: workspace:*
+    '@padukan/providers':
+      specifier: workspace:*
+      version: workspace:*
     alchemy:
       specifier: 2.0.0-beta.88
       version: 2.0.0-beta.88
@@ -283,6 +286,9 @@ importers:
       '@padukan/domain':
         specifier: 'catalog:'
         version: link:../../packages/domain
+      '@padukan/providers':
+        specifier: 'catalog:'
+        version: link:../../packages/providers
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.88(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@types/node@26.6.11)(effect@4.2.1)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(ws@8.23.1)
@@ -343,6 +349,25 @@ importers:
 
   packages/domain:
     dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@effect/tsgo':
+        specifier: 'catalog:'
+        version: 0.74.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(oxlint-tsgolint@7.0.2009)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/providers:
+    dependencies:
+      '@padukan/domain':
+        specifier: 'catalog:'
+        version: link:../domain
       effect:
         specifier: 'catalog:'
         version: 4.2.1

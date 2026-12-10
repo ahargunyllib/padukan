@@ -1,0 +1,68 @@
+import { Schema } from "effect";
+
+import { Timestamp, Uuidv4 } from "./common";
+import { ConnectionId, SourceId } from "./connection";
+
+/** The five fixed buckets every Status maps into. For grouping and filtering only. */
+export const StatusCategory = Schema.Literals([
+  "backlog",
+  "todo",
+  "in_progress",
+  "done",
+  "canceled",
+]);
+
+export type StatusCategory = typeof StatusCategory.Type;
+
+/** The exact workflow state of an Issue in its Provider, with the Provider's name. */
+export const Status = Schema.Struct({
+  externalId: Schema.String,
+  name: Schema.String,
+  category: StatusCategory,
+  position: Schema.Finite,
+});
+
+export type Status = typeof Status.Type;
+
+export const IssueId = Uuidv4.pipe(Schema.brand("IssueId"));
+
+export type IssueId = typeof IssueId.Type;
+
+/** Padukan's copy of one Issue. The Provider owns the truth. */
+export const Issue = Schema.Struct({
+  id: IssueId,
+  connectionId: ConnectionId,
+  sourceId: SourceId,
+  key: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+  status: Status,
+  priority: Schema.OptionFromNullOr(Schema.Finite),
+  dueOn: Schema.OptionFromNullOr(Schema.String),
+  updatedAt: Timestamp,
+});
+
+export type Issue = typeof Issue.Type;
+
+export const Comment = Schema.Struct({
+  externalId: Schema.String,
+  body: Schema.String,
+  authorName: Schema.String,
+  createdAt: Timestamp,
+});
+
+export type Comment = typeof Comment.Type;
+
+/** What the detail panel shows. Fetched live, never stored. */
+export const IssueDetail = Schema.Struct({
+  description: Schema.OptionFromNullOr(Schema.String),
+  comments: Schema.Array(Comment),
+});
+
+export type IssueDetail = typeof IssueDetail.Type;
+
+export class IssueNotFound extends Schema.TaggedError<IssueNotFound>()(
+  "IssueNotFound",
+  {},
+  { httpApiStatus: 404 }
+) {}

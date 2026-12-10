@@ -30,13 +30,15 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
 
 - GraphQL at `https://api.linear.app/graphql`.
 - Identity: `viewer { id name }`.
-- My issues: `viewer { assignedIssues(filter: { updatedAt: { gt: $cursor } }) }`.
+- My issues (built in M1, schema checked 2026-12-11): `issues(first: 50, after, includeArchived: true, sort: [{ updatedAt: { order: Ascending } }], filter: { or: [{ assignee: { id: { eq: $identity } } }, { id: { in: $tracked } }], updatedAt: { gt: $since } })`. Oldest first, so the cursor can move to the last Issue of any page. `$tracked` brings back an Issue once after it is reassigned, so it can leave My Issues. The first pull has no `updatedAt` and skips `completed`, `canceled` and `duplicate` states instead. `archivedAt` or `trashed` means the Issue is gone. `priority` 0 means no priority.
+- Workspace: `organization { id name }`. Its `id` is the Connection's external account id.
 - Followed Sources: `team(id).issues(filter: { updatedAt … })`.
 - Statuses: `team.states` → `WorkflowState { id name type position }`.
 - Actions:
   - Change status: `issueUpdate(id, { stateId })`.
   - Comment: `commentCreate`.
-  - Create: `issueCreate({ teamId, title, description })`.
+  - Create: `issueCreate({ teamId, title, description, assigneeId })`. Padukan assigns the new Issue to the Identity, so it shows up in My Issues.
+- Errors: HTTP 401 or `AUTHENTICATION_ERROR` → `ProviderAuthExpired`; `RATELIMITED` → `ProviderRateLimited`; `FORBIDDEN` → `ProviderForbidden`; "not found" → `ProviderNotFound`. On the token endpoint, `invalid_grant` means the grant is gone → `ProviderAuthExpired`.
 
 **Rate limits**
 

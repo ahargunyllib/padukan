@@ -31,6 +31,8 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
 - **Routing.** A request for a file in `apps/web/dist` gets the file. The Worker runs first for `/health`, `/auth/*`, `/api/*`, `/connections/*/authorize` and `/connections/*/callback`. Any other path gets the app's `index.html`, and the app routes on the client. JSON endpoints live under `/api/`.
+- **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection.
+- **Which Linear.** `LINEAR_PROVIDER=fake` runs the real Linear Provider over a fake `HttpClient` with sample workspaces; `linear` talks to Linear. See [ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md).
 - **One D1 database** holds app data, including Users and Sessions.
 - **Custom domain:** `padukan.ahargunyllib.dev`. `workers.dev` is turned off.
 - **Not used in v1:** Queues, Durable Objects, Cron Triggers, KV. They are available on the Free plan; we add them only when webhooks or realtime arrive (see [ADR 0004](./adr/0004-polling-first-sync.md)).
@@ -122,7 +124,7 @@ interface Provider {
   listSources(conn): Effect<ReadonlyArray<Source>>;
   pull(conn, scope, cursor): Effect<{ issues: ReadonlyArray<Issue>; cursor }>; // incremental by updated time
   statusOptions(conn, issue): Effect<ReadonlyArray<StatusOption>>; // Jira: live transitions
-  comments(conn, issue): Effect<ReadonlyArray<Comment>>;
+  detail(conn, issue): Effect<{ description; comments }>; // fetched live when the detail panel opens
 
   // Actions
   setStatus(conn, issue, option): Effect<Issue>;
@@ -211,7 +213,7 @@ Linear, Jira and Trello all **rotate** refresh tokens. If two requests refresh a
 
 ## Security
 
-- Provider tokens are encrypted with AES-GCM (`effect/crypto` `Aead`) using a key from a Worker secret. Each row has its own nonce, and the key version is stored with the ciphertext so the key can be rotated.
+- Provider tokens are encrypted with AES-256-GCM (`effect/crypto` `Aead`) using `TOKEN_ENCRYPTION_KEY`. A sealed token is `v1.<nonce>.<ciphertext>`: each value has its own nonce, the version names the key so it can be rotated, and the Credential id is the additional data, so a token copied into another row does not open.
 - OAuth `state` is signed and short-lived. PKCE is used wherever the Provider supports it (Linear and Trello yes; Jira and GitHub use a client secret).
 - Ask for the smallest scopes that work (see [providers.md](./providers.md)).
 - Every query is scoped by `user_id` from the session. There is no endpoint that takes a `user_id`.
