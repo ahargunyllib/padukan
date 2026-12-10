@@ -8,7 +8,7 @@ Padukan is a keyboard-first inbox for issues across Linear, Jira, GitHub Issues,
 
 | Path | Contains |
 | --- | --- |
-| `apps/` | Deployable apps. `apps/api` is the Worker and its `alchemy.run.ts` (from M0). |
+| `apps/` | `apps/api` is the Worker and its `alchemy.run.ts`. `apps/web` is the Effect UI web app, which the Worker serves as Static Assets. |
 | `packages/` | Internal libraries: domain schemas, the Provider implementations, persistence. |
 | `docs/` | Product, architecture, Provider facts, roadmap, ADRs, engineering runbooks, agent guides. |
 

@@ -13,6 +13,10 @@
     "apps/api": {
       "entry": ["alchemy.run.ts", "src/worker.ts"],
     },
+    // Vite builds the web app from index.html, which loads src/main.ts.
+    "apps/web": {
+      "entry": ["src/main.ts"],
+    },
   },
   // Catalog entries for the stack (Effect, Alchemy, D1) wait for the first app in M0.
   "ignoreIssues": { "pnpm-workspace.yaml": ["catalog"] },

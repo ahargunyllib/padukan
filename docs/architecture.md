@@ -10,13 +10,13 @@
 | HTTP client (Providers) | `effect/http` (`HttpClient`, `FetchHttpClient`), and `effect/graphql` for Linear | in `effect` |
 | Data | `effect/sql` (`SqlClient`, `SqlSchema`, `SqlModel`) with `@effect/sql-d1` | 4.2.1 |
 | Crypto | `effect/crypto` (`Aead`, `Mac`) for token encryption and webhook signatures later | in `effect` |
-| Web app | `effect/ui` (experimental since 4.2.0), deployed with `Cloudflare.Website.EffectUI`. **Fallback:** React 19 with `effect/reactivity` and `@effect/atom-react` | 4.2.1 |
+| Web app | `effect/ui` (experimental since 4.2.0), built by Vite and served as the `api` Worker's Static Assets. See [ADR 0006](./adr/0006-web-app-in-effect-ui.md) | 4.2.1 |
 | App login | Google OpenID Connect written in Effect (`effect/crypto`, `effect/http`), invite-only. See [ADR 0005](./adr/0005-google-sign-in-invite-only.md) | in `effect` |
 | Infrastructure | `alchemy`, `@alchemy.run/cloudflare` | 2.0.0-beta.88 |
 | Testing | `@effect/vitest` | 4.2.1 |
 | Tooling | Vite+ (`vp`): Oxlint and Oxfmt with Ultracite, tsgo (`@effect/tsgo`), knip, Changesets | same as `home` and `tuntas` |
 
-`effect/ui` is marked experimental. Spend one day in M0 building a list with keyboard focus, a filterable menu and a command palette with it. If any of those fights the framework, use React with Atom and record the decision as an ADR. Everything below the UI stays the same either way.
+`effect/ui` is marked experimental. The M0 spike built a list with keyboard focus, a filterable menu and a command palette with it, and none of them fought the framework. [ADR 0006](./adr/0006-web-app-in-effect-ui.md) records the decision and the workarounds.
 
 ## Runtime topology (Free plan)
 
@@ -30,6 +30,7 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 ```
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
+- **Routing.** A request for a file in `apps/web/dist` gets the file. The Worker runs first for `/health`, `/auth/*`, `/api/*`, `/connections/*/authorize` and `/connections/*/callback`. Any other path gets the app's `index.html`, and the app routes on the client. JSON endpoints live under `/api/`.
 - **One D1 database** holds app data, including Users and Sessions.
 - **Custom domain:** `padukan.ahargunyllib.dev`. `workers.dev` is turned off.
 - **Not used in v1:** Queues, Durable Objects, Cron Triggers, KV. They are available on the Free plan; we add them only when webhooks or realtime arrive (see [ADR 0004](./adr/0004-polling-first-sync.md)).
@@ -57,15 +58,15 @@ Secrets go in Alchemy secrets and are bound to the Worker: Provider OAuth client
 
 ```
 apps/
-  web/                 effect/ui app (or React + Atom)
-  api/                 alchemy.run.ts + Worker entry: HttpApi handlers, OAuth callbacks, migrations/
+  web/                 effect/ui app, built by Vite into apps/web/dist
+  api/                 alchemy.run.ts + Worker entry: HttpApi handlers, OAuth callbacks, repositories, migrations/
 packages/
-  domain/              Schemas: Issue, Connection, Source, Status, DayPlan. HttpApi definition (shared with web)
-  providers/           Provider interface + linear/, jira/, github/, trello/, native/
-  db/                  SqlSchema repositories + migrations
+  domain/              Schemas and tagged errors: User, Issue, Connection, Source, Status
+  api/                 The HttpApi definition, shared by the Worker and the web app
+  providers/           Provider interface + linear/, jira/, github/, trello/, native/ (from M1)
 ```
 
-`packages/domain` owns the `HttpApi` definition, so the web app gets a typed client from `HttpApiClient` (or `AtomHttpApi`) with no code generation.
+`packages/api` owns the `HttpApi` definition, so the web app gets a typed client from `HttpApiClient`, and Effect UI queries and Commands from `UiHttpApi`, with no code generation. Repositories live next to the module that uses them in `apps/api/src/modules/`, as `auth/store.ts` does, instead of a separate `packages/db`.
 
 ## Call graph
 

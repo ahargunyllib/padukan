@@ -18,7 +18,7 @@ The name is a placeholder until it is decided. Replace "Padukan" everywhere when
 
 ## Stack at a glance
 
-- **Effect 4.2** end to end: `effect/http-api` for the API, `effect/sql` with `@effect/sql-d1` for data, `effect/ui` (or React with `effect/reactivity` as a fallback) for the web app.
+- **Effect 4.2** end to end: `effect/http-api` for the API, `effect/sql` with `@effect/sql-d1` for data, `effect/ui` for the web app ([ADR 0006](./docs/adr/0006-web-app-in-effect-ui.md)).
 - **Cloudflare Workers Free plan**: Workers, Static Assets and D1.
 - **Alchemy 2** (`alchemy`, `@alchemy.run/cloudflare`) for infrastructure as code, `alchemy dev` locally and `alchemy deploy` to ship.
 - **pnpm** monorepo on **Vite+** (`vp`): Oxlint and Oxfmt with Ultracite, tsgo, knip, Changesets, the same setup as `home`, `tuntas` and `bloopy`. See [CONTRIBUTING.md](./CONTRIBUTING.md).

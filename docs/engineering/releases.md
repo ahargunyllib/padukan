@@ -18,7 +18,7 @@ branch → pull request → CI (Ready, Secret scan, PR title) → squash merge t
 | --- | --- | --- |
 | `ci.yml` | every pull request, every push to `main` | **Ready:** `vp run ready` (format, lint, types, unused code, tests) and the append-only migration check. **Secret scan:** TruffleHog over the full history. |
 | `pr-title.yml` | pull request opened, edited, or pushed | Checks the title format |
-| `deploy-api.yml` | CI finishing green on `main`; manual dispatch | Deploys `apps/api` with Alchemy to `padukan.ahargunyllib.dev` |
+| `deploy-api.yml` | CI finishing green on `main`; manual dispatch | Builds `apps/web`, then deploys `apps/api` with Alchemy to `padukan.ahargunyllib.dev`. The Worker serves the web app as Static Assets |
 | `release.yml` | every push to `main` | Keeps the version pull request up to date; tags and releases when it merges |
 
 Set the repository's `main` ruleset to require **Ready**, **Secret scan** and **PR title**, and to allow squash merge only.
@@ -69,7 +69,7 @@ Run `vp run changeset` and pick the app that changed.
 | Docs, tests, refactor, CI, chore | an empty changeset: `vp run changeset --empty` |
 
 - Write the summary for someone who uses Padukan: what changed for them, not which files moved.
-- Internal packages get no versions. Describe their changes in the changeset of the app that ships them, and list them under `ignore` in `.changeset/config.json`.
+- Internal packages get no versions. Describe their changes in the changeset of the app that ships them, and list them under `ignore` in `.changeset/config.json`. The `web` app ships inside the `api` Worker, so its changes go in the `api` changeset too.
 
 ## Migrations
 
