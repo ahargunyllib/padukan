@@ -12,6 +12,8 @@ import * as Str from "effect/String";
 
 import * as Api from "./api";
 import * as Auth from "./modules/auth/auth";
+import * as Connections from "./modules/connections/connections";
+import * as Providers from "./modules/connections/providers";
 
 export const Database = Cloudflare.D1.Database("Database", {
   name: "padukan",
@@ -64,11 +66,16 @@ export default Cloudflare.Worker(
     const d1 = yield* Cloudflare.D1.QueryDatabase(Database);
 
     const authOptions = yield* Auth.config;
+    const connectionsOptions = yield* Connections.config;
 
     return {
       fetch: yield* HttpRouter.toHttpEffect(
-        Api.layer.pipe(
+        Layer.mergeAll(
+          Api.layer,
+          Providers.fakeRoutes(connectionsOptions.providers)
+        ).pipe(
           Layer.provide(Auth.layerWithOptions(authOptions)),
+          Layer.provide(Connections.layerWithOptions(connectionsOptions)),
           Layer.provide([
             HttpPlatform.layer,
             Etag.layer,

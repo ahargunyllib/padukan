@@ -10,7 +10,7 @@
   "access": "restricted",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@padukan/api", "@padukan/domain", "web"],
+  "ignore": ["@padukan/api", "@padukan/domain", "@padukan/providers", "web"],
   "privatePackages": {
     "version": true,
     "tag": true

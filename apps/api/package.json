@@ -16,6 +16,7 @@
     "@effect/sql-d1": "catalog:",
     "@padukan/api": "catalog:",
     "@padukan/domain": "catalog:",
+    "@padukan/providers": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },

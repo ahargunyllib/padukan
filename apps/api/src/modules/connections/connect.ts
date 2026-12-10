@@ -1,0 +1,199 @@
+import { ConnectErrorCode } from "@padukan/api";
+import type { ProviderError, ProviderId, UserId } from "@padukan/domain";
+import { ConnectionId, ConnectionLabel } from "@padukan/domain";
+import { ProviderRegistry } from "@padukan/providers";
+import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
+import { Base64Url } from "effect/encoding";
+
+import * as OAuthState from "../auth/oauth-state";
+import * as Store from "./store";
+import * as TokenService from "./token-service";
+
+/** Connecting failed in a way the User can see and retry. */
+export class ConnectFailed extends Schema.TaggedError<ConnectFailed>()(
+  "ConnectFailed",
+  { code: ConnectErrorCode }
+) {}
+
+export interface ConnectShape {
+  readonly start: (input: { readonly provider: ProviderId }) => Effect.Effect<{
+    readonly authorizationUrl: URL;
+    readonly connectStateCookie: string;
+  }>;
+  /** Saves the Connection (or reconnects it) with its Identity and Sources. */
+  readonly finish: (input: {
+    readonly userId: UserId;
+    readonly provider: ProviderId;
+    readonly code?: string;
+    readonly state?: string;
+    readonly error?: string;
+    readonly connectStateCookie?: Redacted.Redacted;
+  }) => Effect.Effect<{ readonly connectionId: ConnectionId }, ConnectFailed>;
+}
+
+export class Connect extends Context.Service<Connect, ConnectShape>()(
+  "@api/connections/connect"
+) {}
+
+const failWith = (code: ConnectErrorCode) =>
+  Effect.fail(new ConnectFailed({ code }));
+
+const codeFor = (error: ProviderError): ConnectErrorCode =>
+  error._tag === "ProviderAuthExpired"
+    ? "invalid_code"
+    : "provider_unavailable";
+
+/** A label is at most 40 characters. The User can rename it later. */
+const labelFrom = (displayName: string) =>
+  Schema.decodeOption(ConnectionLabel)(displayName.trim().slice(0, 40)).pipe(
+    Option.getOrElse(() => ConnectionLabel.make("Workspace"))
+  );
+
+export const make = Effect.gen(function* () {
+  const registry = yield* ProviderRegistry;
+  const oauthState = yield* OAuthState.OAuthState;
+  const store = yield* Store.Store;
+  const tokens = yield* TokenService.TokenService;
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
+
+  const randomToken = Effect.map(random.randomBytes(32), Base64Url.encode);
+  const uuid = random.uuidV4();
+
+  const challengeOf = (verifier: string) =>
+    Effect.map(
+      digest.digest(Digest.sha256, new TextEncoder().encode(verifier)),
+      Base64Url.encode
+    );
+
+  return Connect.of({
+    start: Effect.fn("connect.start")(function* ({ provider: providerId }) {
+      const provider = yield* registry.get(providerId).pipe(Effect.orDie);
+      const state = yield* randomToken;
+      const verifier = yield* randomToken;
+      const challenge = yield* challengeOf(verifier);
+
+      const authorizationUrl = yield* provider.authorizeUrl({
+        state,
+        pkce: { verifier: Redacted.make(verifier), challenge },
+      });
+
+      const { sealedState } = yield* oauthState.sign({
+        payload: {
+          state,
+          codeVerifier: verifier,
+          nonce: providerId,
+          returnTo: "/connections",
+        },
+      });
+
+      return { authorizationUrl, connectStateCookie: sealedState };
+    }),
+
+    finish: Effect.fn("connect.finish")(function* (input) {
+      if (input.error !== undefined) {
+        return yield* failWith("access_denied");
+      }
+
+      if (
+        input.code === undefined ||
+        input.state === undefined ||
+        input.connectStateCookie === undefined
+      ) {
+        return yield* failWith("state_mismatch");
+      }
+
+      const { payload } = yield* oauthState
+        .verify({ raw: input.connectStateCookie })
+        .pipe(
+          Effect.catchTag("InvalidOAuthState", () => failWith("state_mismatch"))
+        );
+
+      if (payload.state !== input.state || payload.nonce !== input.provider) {
+        return yield* failWith("state_mismatch");
+      }
+
+      const provider = yield* registry.get(input.provider).pipe(Effect.orDie);
+
+      const pkce = {
+        verifier: Redacted.make(payload.codeVerifier),
+        challenge: yield* challengeOf(payload.codeVerifier),
+      };
+
+      const granted = yield* provider
+        .exchangeCode({ code: input.code, pkce })
+        .pipe(Effect.catch((error) => failWith(codeFor(error))));
+
+      const [identity, drafts] = yield* Effect.all([
+        provider.identity(granted),
+        provider.discover(granted),
+      ]).pipe(Effect.catch((error) => failWith(codeFor(error))));
+
+      // Linear: one grant, one workspace. Several drafts (Jira sites) would
+      // share one Credential; that arrives with Jira in M3.
+      const [draft] = drafts;
+
+      if (draft === undefined) {
+        return yield* failWith("provider_unavailable");
+      }
+
+      const existing = yield* store.findByAccount({
+        userId: input.userId,
+        provider: input.provider,
+        externalAccountId: draft.externalAccountId,
+      });
+
+      const connectionId = Option.isSome(existing)
+        ? existing.value.id
+        : ConnectionId.make(yield* uuid);
+
+      const credentialId = Option.isSome(existing)
+        ? existing.value.credentialId
+        : yield* uuid;
+
+      const sealed = yield* tokens.seal({ credentialId, tokens: granted });
+
+      yield* Option.isSome(existing)
+        ? store.reconnect({
+            id: connectionId,
+            credentialId,
+            displayName: draft.displayName,
+            identity,
+            tokens: sealed,
+          })
+        : store.create({
+            userId: input.userId,
+            id: connectionId,
+            credentialId,
+            provider: input.provider,
+            externalAccountId: draft.externalAccountId,
+            label: labelFrom(draft.displayName),
+            displayName: draft.displayName,
+            identity,
+            tokens: sealed,
+          });
+
+      // Sources are best effort here; sync fetches them again later.
+      const sources = yield* provider
+        .listSources({
+          accessToken: granted.accessToken,
+          externalAccountId: draft.externalAccountId,
+          identityExternalId: identity.externalId,
+        })
+        .pipe(Effect.orElseSucceed(() => []));
+
+      const withIds = [];
+
+      for (const source of sources) {
+        withIds.push({ ...source, id: yield* uuid });
+      }
+
+      yield* store.replaceSources({ connectionId, sources: withIds });
+
+      return { connectionId };
+    }),
+  });
+});
+
+export const layer = Layer.effect(Connect, make);

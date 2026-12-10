@@ -1,0 +1,352 @@
+import { Cause, Effect, Exit, Option, Predicate, Redacted } from "effect";
+import { Digest } from "effect/crypto";
+import { Base64Url } from "effect/encoding";
+import { HttpClient } from "effect/http";
+import { describe, expect, it } from "vite-plus/test";
+
+import * as LinearFake from "../src/linear/linear-fake.ts";
+import * as Linear from "../src/linear/linear-provider.ts";
+import type { Pkce, ProviderConnection } from "../src/provider.ts";
+
+const redirectUri = new URL(
+  "http://localhost:3100/connections/linear/callback"
+);
+
+const failureTag = <A, E>(exit: Exit.Exit<A, E>): string => {
+  if (Exit.isSuccess(exit)) {
+    return "success";
+  }
+
+  const error = Cause.squash(exit.cause);
+
+  return Predicate.hasProperty(error, "_tag") ? String(error._tag) : "defect";
+};
+
+const run = async <A, E>(
+  body: (
+    provider: Linear.LinearProvider["Service"],
+    state: LinearFake.FakeLinearState
+  ) => Effect.Effect<A, E, Digest.Digest>
+) => {
+  const state = LinearFake.makeState();
+
+  return await Effect.gen(function* () {
+    const provider = yield* LinearFake.make(
+      LinearFake.fakeOptions(redirectUri),
+      state
+    );
+
+    return yield* body(provider, state);
+  }).pipe(Effect.provide(Digest.layerWebCrypto), Effect.runPromiseExit);
+};
+
+const pkceFor = (verifier: string) =>
+  Effect.gen(function* () {
+    const digest = yield* Digest.Digest;
+
+    const challenge = Base64Url.encode(
+      yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier))
+    );
+
+    const pkce: Pkce = { verifier: Redacted.make(verifier), challenge };
+
+    return pkce;
+  });
+
+/** Runs the fake consent screen and returns the code for one workspace. */
+const consent = (url: URL, workspace: number) => {
+  const html = LinearFake.consentPage(url.searchParams);
+
+  const links = [...html.matchAll(/href="(?<href>[^"]+)"/gu)].map(
+    (match) => new URL((match.groups?.href ?? "").replaceAll("&amp;", "&"))
+  );
+
+  return links[workspace]?.searchParams.get("code") ?? "";
+};
+
+const connect = (
+  provider: Linear.LinearProvider["Service"],
+  workspace: number
+) =>
+  Effect.gen(function* () {
+    const pkce = yield* pkceFor(`verifier-${workspace}`);
+    const url = yield* provider.authorizeUrl({ state: "s", pkce });
+
+    const tokens = yield* provider.exchangeCode({
+      code: consent(url, workspace),
+      pkce,
+    });
+
+    const identity = yield* provider.identity(tokens);
+    const [draft] = yield* provider.discover(tokens);
+
+    const connection: ProviderConnection = {
+      accessToken: tokens.accessToken,
+      externalAccountId: draft?.externalAccountId ?? "",
+      identityExternalId: identity.externalId,
+    };
+
+    return { tokens, identity, draft, connection };
+  });
+
+describe("Linear.categoryOf", () => {
+  it.each([
+    ["triage", "backlog"],
+    ["backlog", "backlog"],
+    ["unstarted", "todo"],
+    ["started", "in_progress"],
+    ["completed", "done"],
+    ["canceled", "canceled"],
+    ["duplicate", "canceled"],
+  ])("maps %s to %s", (type, category) => {
+    expect(Linear.categoryOf(type)).toBe(category);
+  });
+});
+
+describe("the real Linear authorize URL", () => {
+  it("asks for consent with PKCE, as the user", async () => {
+    const url = await Effect.gen(function* () {
+      const provider = yield* Linear.make({
+        clientId: "client",
+        clientSecret: Redacted.make("secret"),
+        redirectUri,
+      });
+
+      return yield* provider.authorizeUrl({
+        state: "state",
+        pkce: { verifier: Redacted.make("v"), challenge: "challenge" },
+      });
+    }).pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("no requests expected"))
+      ),
+      Effect.runPromise
+    );
+
+    expect(url.origin + url.pathname).toBe(Linear.AUTHORIZE_ENDPOINT);
+    expect(Object.fromEntries(url.searchParams)).toStrictEqual({
+      client_id: "client",
+      redirect_uri: redirectUri.href,
+      response_type: "code",
+      scope: "read,write",
+      state: "state",
+      code_challenge: "challenge",
+      code_challenge_method: "S256",
+      prompt: "consent",
+      actor: "user",
+    });
+  });
+});
+
+describe("the fake Linear", () => {
+  it("connects each workspace with PKCE and reads the Identity", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const first = yield* connect(provider, 0);
+        const second = yield* connect(provider, 1);
+
+        return [first, second].map(({ identity, draft, tokens }) => ({
+          identity: identity.name,
+          workspace: draft?.displayName,
+          refreshes: Option.isSome(tokens.refreshToken),
+          expires: Option.isSome(tokens.expiresAt),
+        }));
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed([
+        {
+          identity: "Sam Rivera",
+          workspace: "Northwind",
+          refreshes: true,
+          expires: true,
+        },
+        {
+          identity: "Sam Rivera",
+          workspace: "Side Quest",
+          refreshes: true,
+          expires: true,
+        },
+      ])
+    );
+  });
+
+  it("rejects a code exchanged with the wrong verifier", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const pkce = yield* pkceFor("right");
+        const url = yield* provider.authorizeUrl({ state: "s", pkce });
+        const wrong = yield* pkceFor("wrong");
+
+        return yield* provider.exchangeCode({
+          code: consent(url, 0),
+          pkce: wrong,
+        });
+      })
+    );
+
+    expect(failureTag(exit)).toBe("ProviderAuthExpired");
+  });
+
+  it("rotates the refresh token, and a revoked one means reconnect", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { tokens } = yield* connect(provider, 0);
+        const refreshToken = Option.getOrThrow(tokens.refreshToken);
+        const next = yield* provider.refresh({ refreshToken });
+
+        const rotated =
+          Redacted.value(Option.getOrThrow(next.refreshToken)) !==
+          Redacted.value(refreshToken);
+
+        const revoked = yield* Effect.exit(
+          provider.refresh({
+            refreshToken: Redacted.make("fake-refresh.0.revoked"),
+          })
+        );
+
+        return { rotated, revoked: failureTag(revoked) };
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed({ rotated: true, revoked: "ProviderAuthExpired" })
+    );
+  });
+
+  it("maps an unknown access token to ProviderAuthExpired", async () => {
+    const exit = await run((provider) =>
+      provider.identity({ accessToken: Redacted.make("nope") })
+    );
+
+    expect(failureTag(exit)).toBe("ProviderAuthExpired");
+  });
+
+  it("pulls open assigned Issues first, then only what changed", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+
+        const first = yield* provider.pull(connection, {
+          since: Option.none(),
+          tracked: [],
+          page: Option.none(),
+        });
+
+        const keys = first.issues.map((issue) => issue.key);
+        const latest = first.issues.at(-1)?.updatedAt;
+        const target = first.issues.find((issue) => issue.key === "ENG-158");
+
+        const statuses = yield* provider.statusOptions(
+          connection,
+          target?.externalId ?? ""
+        );
+
+        const done = statuses.find((status) => status.category === "done");
+        yield* provider.setStatus(
+          connection,
+          target?.externalId ?? "",
+          done?.externalId ?? ""
+        );
+
+        const next = yield* provider.pull(connection, {
+          since: Option.fromUndefinedOr(latest),
+          tracked: [],
+          page: Option.none(),
+        });
+
+        return {
+          keys,
+          statuses: statuses.map((status) => status.name),
+          changed: next.issues.map(
+            (issue) => `${issue.key} ${issue.status.category}`
+          ),
+        };
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed({
+        // Oldest first. Done, canceled and other people's Issues stay out.
+        keys: ["ENG-163", "ENG-158", "OPS-31", "ENG-142", "ENG-151"],
+        statuses: [
+          "Triage",
+          "Backlog",
+          "Todo",
+          "In Progress",
+          "In Review",
+          "Done",
+          "Canceled",
+        ],
+        changed: ["ENG-158 done"],
+      })
+    );
+  });
+
+  it("reads and adds Comments, and creates an Issue assigned to the Identity", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 1);
+
+        const { issues } = yield* provider.pull(connection, {
+          since: Option.none(),
+          tracked: [],
+          page: Option.none(),
+        });
+
+        const target = issues.find((issue) => issue.key === "SQ-12");
+
+        const added = yield* provider.addComment(
+          connection,
+          target?.externalId ?? "",
+          "Yes, let's skip it."
+        );
+
+        const detail = yield* provider.detail(
+          connection,
+          target?.externalId ?? ""
+        );
+
+        const [source] = yield* provider.listSources(connection);
+
+        const created = yield* provider.createIssue(
+          connection,
+          source?.externalId ?? "",
+          { title: "Book a venue", description: Option.none() }
+        );
+
+        return {
+          author: added.authorName,
+          comments: detail.comments.map((comment) => comment.body),
+          created: `${created.key} ${created.status.category}`,
+          mine:
+            Option.getOrNull(created.assigneeExternalId) ===
+            connection.identityExternalId,
+        };
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed({
+        author: "Sam Rivera",
+        comments: ["Can we skip the done screen?", "Yes, let's skip it."],
+        created: "SQ-15 todo",
+        mine: true,
+      })
+    );
+  });
+
+  it("answers an unknown Issue with ProviderNotFound", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+
+        return yield* provider.detail(connection, "missing");
+      })
+    );
+
+    expect(failureTag(exit)).toBe("ProviderNotFound");
+  });
+});

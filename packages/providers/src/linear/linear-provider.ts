@@ -1,0 +1,614 @@
+import {
+  ProviderAuthExpired,
+  ProviderForbidden,
+  ProviderNotFound,
+  ProviderRateLimited,
+  ProviderUnavailable,
+} from "@padukan/domain";
+import type { ProviderError, StatusCategory } from "@padukan/domain";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+
+import type {
+  Provider,
+  ProviderComment,
+  ProviderIssue,
+  ProviderStatus,
+  TokenSet,
+} from "../provider";
+
+export const AUTHORIZE_ENDPOINT = "https://linear.app/oauth/authorize";
+export const TOKEN_ENDPOINT = "https://api.linear.app/oauth/token";
+export const GRAPHQL_ENDPOINT = "https://api.linear.app/graphql";
+
+/** Issues per page. Linear allows 250; a small page keeps decoding cheap. */
+export const PAGE_SIZE = 50;
+
+/** Linear `WorkflowState.type` → Status Category. See docs/providers.md. */
+export const categoryOf = (type: string): StatusCategory => {
+  switch (type) {
+    case "triage":
+    case "backlog": {
+      return "backlog";
+    }
+
+    case "unstarted": {
+      return "todo";
+    }
+
+    case "started": {
+      return "in_progress";
+    }
+
+    case "completed": {
+      return "done";
+    }
+
+    default: {
+      return "canceled";
+    }
+  }
+};
+
+// GraphQL documents. Each selects only what Padukan stores or shows.
+
+const ISSUE_FIELDS = `id identifier title url updatedAt archivedAt trashed priority dueDate
+team { id } assignee { id } state { id name type position }`;
+
+const VIEWER_QUERY = `query Viewer { viewer { id name } organization { id name } }`;
+
+const TEAMS_QUERY = `query Teams { teams(first: 100) { nodes { id key name } } }`;
+
+const PULL_QUERY = `query Pull($filter: IssueFilter, $after: String, $first: Int) {
+  issues(first: $first, after: $after, filter: $filter, includeArchived: true, sort: [{ updatedAt: { order: Ascending } }]) {
+    nodes { ${ISSUE_FIELDS} }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+const STATES_QUERY = `query States($id: String!) {
+  issue(id: $id) { team { states(first: 100) { nodes { id name type position } } } }
+}`;
+
+const DETAIL_QUERY = `query Detail($id: String!) {
+  issue(id: $id) {
+    description
+    comments(first: 100) { nodes { id body createdAt user { name } botActor { name } externalUser { name } } }
+  }
+}`;
+
+const SET_STATUS_MUTATION = `mutation SetStatus($id: String!, $stateId: String!) {
+  issueUpdate(id: $id, input: { stateId: $stateId }) { success issue { ${ISSUE_FIELDS} } }
+}`;
+
+const ADD_COMMENT_MUTATION = `mutation AddComment($issueId: String!, $body: String!) {
+  commentCreate(input: { issueId: $issueId, body: $body }) {
+    success comment { id body createdAt user { name } botActor { name } externalUser { name } }
+  }
+}`;
+
+const CREATE_ISSUE_MUTATION = `mutation CreateIssue($teamId: String!, $title: String!, $description: String, $assigneeId: String) {
+  issueCreate(input: { teamId: $teamId, title: $title, description: $description, assigneeId: $assigneeId }) {
+    success issue { ${ISSUE_FIELDS} }
+  }
+}`;
+
+// Response shapes
+
+const StateNode = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  type: Schema.String,
+  position: Schema.Finite,
+});
+
+const IssueNode = Schema.Struct({
+  id: Schema.String,
+  identifier: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+  updatedAt: Schema.DateTimeUtcFromString,
+  archivedAt: Schema.NullOr(Schema.String),
+  trashed: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  priority: Schema.Finite,
+  dueDate: Schema.NullOr(Schema.String),
+  team: Schema.Struct({ id: Schema.String }),
+  assignee: Schema.NullOr(Schema.Struct({ id: Schema.String })),
+  state: StateNode,
+});
+
+const Named = Schema.NullOr(Schema.Struct({ name: Schema.String }));
+
+const CommentNode = Schema.Struct({
+  id: Schema.String,
+  body: Schema.String,
+  createdAt: Schema.DateTimeUtcFromString,
+  user: Named,
+  botActor: Schema.optional(Named),
+  externalUser: Schema.optional(Named),
+});
+
+const ViewerData = Schema.Struct({
+  viewer: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  organization: Schema.Struct({ id: Schema.String, name: Schema.String }),
+});
+
+const TeamsData = Schema.Struct({
+  teams: Schema.Struct({
+    nodes: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        key: Schema.String,
+        name: Schema.String,
+      })
+    ),
+  }),
+});
+
+const PullData = Schema.Struct({
+  issues: Schema.Struct({
+    nodes: Schema.Array(IssueNode),
+    pageInfo: Schema.Struct({
+      hasNextPage: Schema.Boolean,
+      endCursor: Schema.NullOr(Schema.String),
+    }),
+  }),
+});
+
+const StatesData = Schema.Struct({
+  issue: Schema.NullOr(
+    Schema.Struct({
+      team: Schema.Struct({
+        states: Schema.Struct({ nodes: Schema.Array(StateNode) }),
+      }),
+    })
+  ),
+});
+
+const DetailData = Schema.Struct({
+  issue: Schema.NullOr(
+    Schema.Struct({
+      description: Schema.NullOr(Schema.String),
+      comments: Schema.Struct({ nodes: Schema.Array(CommentNode) }),
+    })
+  ),
+});
+
+const IssuePayload = Schema.Struct({
+  success: Schema.Boolean,
+  issue: Schema.NullOr(IssueNode),
+});
+
+const SetStatusData = Schema.Struct({ issueUpdate: IssuePayload });
+
+const CreateIssueData = Schema.Struct({ issueCreate: IssuePayload });
+
+const AddCommentData = Schema.Struct({
+  commentCreate: Schema.Struct({
+    success: Schema.Boolean,
+    comment: CommentNode,
+  }),
+});
+
+const GraphQLBody = Schema.Struct({
+  data: Schema.optional(Schema.NullOr(Schema.Unknown)),
+  errors: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        message: Schema.String,
+        extensions: Schema.optional(
+          Schema.Struct({
+            code: Schema.optional(Schema.String),
+            type: Schema.optional(Schema.String),
+          })
+        ),
+      })
+    )
+  ),
+});
+
+const TokenResponse = Schema.Struct({
+  access_token: Schema.String,
+  expires_in: Schema.optional(Schema.Finite),
+  refresh_token: Schema.optional(Schema.String),
+});
+
+const OAuthError = Schema.Struct({ error: Schema.String });
+
+// Mapping
+
+const toStatus = (state: typeof StateNode.Type): ProviderStatus => ({
+  externalId: state.id,
+  name: state.name,
+  category: categoryOf(state.type),
+  position: state.position,
+});
+
+const toIssue = (node: typeof IssueNode.Type): ProviderIssue => ({
+  externalId: node.id,
+  sourceExternalId: node.team.id,
+  key: node.identifier,
+  title: node.title,
+  url: node.url,
+  status: toStatus(node.state),
+  assigneeExternalId: Option.fromNullishOr(node.assignee?.id),
+  // Linear's 0 means "No priority".
+  priority: node.priority === 0 ? Option.none() : Option.some(node.priority),
+  dueOn: Option.fromNullishOr(node.dueDate),
+  updatedAt: node.updatedAt,
+  gone: node.archivedAt !== null || node.trashed === true,
+});
+
+const toComment = (node: typeof CommentNode.Type): ProviderComment => ({
+  externalId: node.id,
+  body: node.body,
+  authorName:
+    node.user?.name ??
+    node.botActor?.name ??
+    node.externalUser?.name ??
+    "Someone",
+  createdAt: node.createdAt,
+});
+
+const unavailable = (reason: string) => new ProviderUnavailable({ reason });
+
+const retryAfter = (response: HttpClientResponse.HttpClientResponse) => {
+  const seconds = Number(response.headers["retry-after"]);
+
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 60;
+};
+
+const errorFromGraphQL = (
+  errors: NonNullable<typeof GraphQLBody.Type.errors>,
+  response: HttpClientResponse.HttpClientResponse
+): ProviderError => {
+  const codes = new Set(
+    errors.map(
+      (error) => error.extensions?.code ?? error.extensions?.type ?? ""
+    )
+  );
+
+  const messages = errors.map((error) => error.message).join("; ");
+
+  if (codes.has("RATELIMITED")) {
+    return new ProviderRateLimited({ retryAfterSeconds: retryAfter(response) });
+  }
+
+  if (codes.has("AUTHENTICATION_ERROR")) {
+    return new ProviderAuthExpired();
+  }
+
+  if (codes.has("FORBIDDEN")) {
+    return new ProviderForbidden();
+  }
+
+  if (/not found/iu.test(messages)) {
+    return new ProviderNotFound();
+  }
+
+  return unavailable(messages);
+};
+
+const unreadable = (response: HttpClientResponse.HttpClientResponse) =>
+  unavailable(`Linear sent a response Padukan can't read (${response.status})`);
+
+const mutatedIssue = (payload: typeof IssuePayload.Type) =>
+  payload.success && payload.issue !== null
+    ? Effect.succeed(toIssue(payload.issue))
+    : Effect.fail(unavailable("Linear did not apply the change"));
+
+export interface LinearOptions {
+  readonly clientId: string;
+  readonly clientSecret: Redacted.Redacted;
+  readonly redirectUri: URL;
+}
+
+const tokenSetOf = (
+  body: typeof TokenResponse.Type,
+  now: DateTime.Utc
+): TokenSet => ({
+  accessToken: Redacted.make(body.access_token),
+  refreshToken: Option.map(
+    Option.fromUndefinedOr(body.refresh_token),
+    Redacted.make
+  ),
+  expiresAt: Option.map(Option.fromUndefinedOr(body.expires_in), (seconds) =>
+    DateTime.addDuration(now, Duration.seconds(seconds))
+  ),
+});
+
+/** The Linear Provider. It needs only an `HttpClient`. */
+export const make = (options: LinearOptions) =>
+  Effect.gen(function* () {
+    const http = yield* HttpClient.HttpClient;
+
+    const send = (request: HttpClientRequest.HttpClientRequest) =>
+      http
+        .execute(request)
+        .pipe(Effect.mapError((failure) => unavailable(failure.message)));
+
+    const graphql = <T>(
+      accessToken: Redacted.Redacted,
+      query: string,
+      variables: Schema.JsonObject,
+      data: Schema.ConstraintDecoder<T>
+    ) =>
+      Effect.gen(function* () {
+        const response = yield* send(
+          HttpClientRequest.post(GRAPHQL_ENDPOINT).pipe(
+            HttpClientRequest.bearerToken(Redacted.value(accessToken)),
+            HttpClientRequest.acceptJson,
+            HttpClientRequest.bodyJsonUnsafe({ query, variables })
+          )
+        );
+
+        if (response.status === 401) {
+          return yield* new ProviderAuthExpired();
+        }
+
+        if (response.status === 429) {
+          return yield* new ProviderRateLimited({
+            retryAfterSeconds: retryAfter(response),
+          });
+        }
+
+        const body = yield* HttpClientResponse.schemaBodyJson(GraphQLBody)(
+          response
+        ).pipe(Effect.mapError(() => unreadable(response)));
+
+        if (body.errors !== undefined && body.errors.length > 0) {
+          return yield* errorFromGraphQL(body.errors, response);
+        }
+
+        if (response.status >= 400) {
+          return yield* unavailable(`Linear answered ${response.status}`);
+        }
+
+        return yield* Schema.decodeUnknownEffect(data)(body.data).pipe(
+          Effect.mapError(() => unreadable(response))
+        );
+      });
+
+    const token = (params: Record<string, string>) =>
+      Effect.gen(function* () {
+        const response = yield* send(
+          HttpClientRequest.post(TOKEN_ENDPOINT).pipe(
+            HttpClientRequest.acceptJson,
+            HttpClientRequest.bodyUrlParams({
+              ...params,
+              client_id: options.clientId,
+              client_secret: Redacted.value(options.clientSecret),
+            })
+          )
+        );
+
+        if (response.status >= 400) {
+          const refused = yield* HttpClientResponse.schemaBodyJson(OAuthError)(
+            response
+          ).pipe(Effect.option);
+
+          return yield* Option.exists(
+            refused,
+            ({ error: code }) =>
+              code === "invalid_grant" || code === "invalid_client"
+          )
+            ? new ProviderAuthExpired()
+            : unavailable(`Linear answered ${response.status}`);
+        }
+
+        const body = yield* HttpClientResponse.schemaBodyJson(TokenResponse)(
+          response
+        ).pipe(Effect.mapError(() => unreadable(response)));
+
+        return tokenSetOf(body, yield* DateTime.now);
+      });
+
+    const viewer = (accessToken: Redacted.Redacted) =>
+      graphql(accessToken, VIEWER_QUERY, {}, ViewerData);
+
+    const provider: Provider = {
+      id: "linear",
+      capabilities: { comments: true, create: true, statusModel: "workflow" },
+
+      authorizeUrl: ({ state, pkce }) =>
+        Effect.sync(() => {
+          const url = new URL(AUTHORIZE_ENDPOINT);
+          url.search = new URLSearchParams({
+            client_id: options.clientId,
+            redirect_uri: options.redirectUri.toString(),
+            response_type: "code",
+            scope: "read,write",
+            state,
+            code_challenge: pkce.challenge,
+            code_challenge_method: "S256",
+            // One grant covers one workspace. Consent lets the User pick
+            // another workspace when they connect a second one.
+            prompt: "consent",
+            actor: "user",
+          }).toString();
+
+          return url;
+        }),
+
+      exchangeCode: ({ code, pkce }) =>
+        token({
+          grant_type: "authorization_code",
+          code,
+          code_verifier: Redacted.value(pkce.verifier),
+          redirect_uri: options.redirectUri.toString(),
+        }),
+
+      refresh: ({ refreshToken }) =>
+        token({
+          grant_type: "refresh_token",
+          refresh_token: Redacted.value(refreshToken),
+        }),
+
+      discover: ({ accessToken }) =>
+        Effect.map(viewer(accessToken), ({ organization }) => [
+          {
+            externalAccountId: organization.id,
+            displayName: organization.name,
+          },
+        ]),
+
+      identity: ({ accessToken }) =>
+        Effect.map(viewer(accessToken), ({ viewer: user }) => ({
+          externalId: user.id,
+          name: user.name,
+        })),
+
+      listSources: (connection) =>
+        Effect.map(
+          graphql(connection.accessToken, TEAMS_QUERY, {}, TeamsData),
+          ({ teams }) =>
+            teams.nodes.map((team) => ({
+              externalId: team.id,
+              name: team.name,
+              key: Option.some(team.key),
+            }))
+        ),
+
+      pull: (connection, request) => {
+        const scope = {
+          or: [
+            { assignee: { id: { eq: connection.identityExternalId } } },
+            ...(request.tracked.length > 0
+              ? [{ id: { in: request.tracked } }]
+              : []),
+          ],
+        };
+
+        const filter = Option.match(request.since, {
+          // The first pull skips finished work; later pulls see every change.
+          onNone: () => ({
+            ...scope,
+            state: { type: { nin: ["completed", "canceled", "duplicate"] } },
+          }),
+          onSome: (since) => ({
+            ...scope,
+            updatedAt: { gt: DateTime.formatIso(since) },
+          }),
+        });
+
+        return Effect.map(
+          graphql(
+            connection.accessToken,
+            PULL_QUERY,
+            {
+              filter,
+              first: PAGE_SIZE,
+              after: Option.getOrNull(request.page),
+            },
+            PullData
+          ),
+          ({ issues }) => ({
+            issues: issues.nodes.map(toIssue),
+            nextPage: issues.pageInfo.hasNextPage
+              ? Option.fromNullishOr(issues.pageInfo.endCursor)
+              : Option.none(),
+          })
+        );
+      },
+
+      statusOptions: (connection, issueExternalId) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            STATES_QUERY,
+            { id: issueExternalId },
+            StatesData
+          ),
+          ({ issue }) =>
+            issue === null
+              ? Effect.fail(new ProviderNotFound())
+              : Effect.succeed(
+                  issue.team.states.nodes
+                    .map(toStatus)
+                    .toSorted((a, b) => a.position - b.position)
+                )
+        ),
+
+      detail: (connection, issueExternalId) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            DETAIL_QUERY,
+            { id: issueExternalId },
+            DetailData
+          ),
+          ({ issue }) =>
+            issue === null
+              ? Effect.fail(new ProviderNotFound())
+              : Effect.succeed({
+                  description: Option.fromNullishOr(issue.description),
+                  comments: issue.comments.nodes
+                    .map(toComment)
+                    .toSorted((a, b) =>
+                      DateTime.Order(a.createdAt, b.createdAt)
+                    ),
+                })
+        ),
+
+      setStatus: (connection, issueExternalId, statusExternalId) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            SET_STATUS_MUTATION,
+            { id: issueExternalId, stateId: statusExternalId },
+            SetStatusData
+          ),
+          ({ issueUpdate }) => mutatedIssue(issueUpdate)
+        ),
+
+      addComment: (connection, issueExternalId, body) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            ADD_COMMENT_MUTATION,
+            { issueId: issueExternalId, body },
+            AddCommentData
+          ),
+          ({ commentCreate }) =>
+            commentCreate.success
+              ? Effect.succeed(toComment(commentCreate.comment))
+              : Effect.fail(unavailable("Linear did not add the Comment"))
+        ),
+
+      createIssue: (connection, sourceExternalId, input) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            CREATE_ISSUE_MUTATION,
+            {
+              teamId: sourceExternalId,
+              title: input.title,
+              description: Option.getOrNull(input.description),
+              // A new Issue is assigned to the Identity, so it shows in My Issues.
+              assigneeId: connection.identityExternalId,
+            },
+            CreateIssueData
+          ),
+          ({ issueCreate }) => mutatedIssue(issueCreate)
+        ),
+    };
+
+    return provider;
+  });
+
+/** The Linear Provider as a service, so its Layer can be swapped for the fake. */
+export class LinearProvider extends Context.Service<LinearProvider, Provider>()(
+  "@padukan/providers/LinearProvider"
+) {}
+
+export const layer = (options: LinearOptions) =>
+  Layer.effect(LinearProvider, make(options));

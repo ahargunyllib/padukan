@@ -51,3 +51,8 @@ jobs:
           SESSION_SIGNING_KEY: ${{ secrets.SESSION_SIGNING_KEY }}
           USER_ALLOWLIST: ${{ secrets.USER_ALLOWLIST }}
           OAUTH_STATE_SIGNING_KEY: ${{ secrets.OAUTH_STATE_SIGNING_KEY }}
+          TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+          LINEAR_PROVIDER: ${{ vars.LINEAR_PROVIDER }}
+          LINEAR_REDIRECT_URI: ${{ vars.LINEAR_REDIRECT_URI }}
+          LINEAR_CLIENT_ID: ${{ vars.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
