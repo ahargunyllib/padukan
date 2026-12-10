@@ -1,0 +1,144 @@
+import type { SyncResult } from "@padukan/api";
+import type {
+  ConnectionId,
+  ConnectionNotFound,
+  ProviderError,
+  UserId,
+} from "@padukan/domain";
+import type { PullPage } from "@padukan/providers";
+import { Context, DateTime, Duration, Effect, Layer, Option } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import * as ConnectionStore from "../connections/store";
+import * as TokenService from "../connections/token-service";
+import * as Store from "./store";
+
+/** A Connection synced this recently is left alone. Guards tabs and refocus. */
+export const FRESH_FOR = Duration.seconds(30);
+
+/** Re-read this much before the cursor, for clock skew and late writes. */
+export const OVERLAP = Duration.minutes(2);
+
+/** Pages per request. The next poll continues from the cursor. */
+export const MAX_PAGES = 3;
+
+export interface SyncShape {
+  readonly sync: (input: {
+    readonly userId: UserId;
+    readonly connectionId: ConnectionId;
+  }) => Effect.Effect<SyncResult, ConnectionNotFound | ProviderError>;
+}
+
+export class Sync extends Context.Service<Sync, SyncShape>()(
+  "@api/issues/sync"
+) {}
+
+/** The newest `updatedAt` seen, so the next pull starts there. */
+const latest = (page: PullPage, since: Option.Option<DateTime.Utc>) => {
+  let cursor = since;
+
+  for (const issue of page.issues) {
+    cursor = Option.some(
+      Option.match(cursor, {
+        onNone: () => issue.updatedAt,
+        onSome: (current) => DateTime.max(current, issue.updatedAt),
+      })
+    );
+  }
+
+  return cursor;
+};
+
+const hasUnknownSource = (
+  page: PullPage,
+  sources: ReadonlyMap<string, unknown>
+) => page.issues.some((issue) => !sources.has(issue.sourceExternalId));
+
+export const make = Effect.gen(function* () {
+  const store = yield* Store.Store;
+  const connections = yield* ConnectionStore.Store;
+  const tokens = yield* TokenService.TokenService;
+  const random = yield* SecureRandom.SecureRandom;
+
+  return Sync.of({
+    sync: Effect.fn("issues.sync")(function* ({ userId, connectionId }) {
+      // Also proves the Connection belongs to this User.
+      yield* connections.find({ userId, id: connectionId });
+      const state = yield* store.syncState({ connectionId });
+      const now = yield* DateTime.now;
+
+      const fresh = Option.exists(state.lastSyncedAt, (at) =>
+        DateTime.isGreaterThan(at, DateTime.subtractDuration(now, FRESH_FOR))
+      );
+
+      if (fresh) {
+        return { outcome: "skipped", changed: 0, more: false } as const;
+      }
+
+      const since = Option.map(state.since, (at) =>
+        DateTime.subtractDuration(at, OVERLAP)
+      );
+
+      const result = yield* tokens.withFreshToken(
+        connectionId,
+        ({ provider, connection }) =>
+          Effect.gen(function* () {
+            const tracked = yield* store.tracked({ connectionId });
+            let sources = yield* store.sources({ connectionId });
+            let page = Option.none<string>();
+            let cursor = state.since;
+            let changed = 0;
+
+            for (let pages = 0; pages < MAX_PAGES; pages += 1) {
+              const pulled = yield* provider.pull(connection, {
+                since,
+                tracked,
+                page,
+              });
+
+              // A team created after connecting: fetch the Sources again.
+              if (hasUnknownSource(pulled, sources)) {
+                const listed = yield* provider.listSources(connection);
+                const withIds = [];
+
+                for (const source of listed) {
+                  withIds.push({ ...source, id: yield* random.uuidV4() });
+                }
+
+                yield* connections.replaceSources({
+                  connectionId,
+                  sources: withIds,
+                });
+                sources = yield* store.sources({ connectionId });
+              }
+
+              changed += yield* store.upsertChanged({
+                connectionId,
+                identityExternalId: connection.identityExternalId,
+                sources,
+                issues: pulled.issues,
+              });
+              cursor = latest(pulled, cursor);
+              page = pulled.nextPage;
+
+              if (Option.isNone(page)) {
+                break;
+              }
+            }
+
+            return { changed, cursor, more: Option.isSome(page) };
+          })
+      );
+
+      yield* store.markSynced({ connectionId, since: result.cursor });
+
+      return {
+        outcome: "synced",
+        changed: result.changed,
+        more: result.more,
+      } as const;
+    }),
+  });
+});
+
+export const layer = Layer.effect(Sync, make);

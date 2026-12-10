@@ -33,6 +33,7 @@ export const Issue = Schema.Struct({
   id: IssueId,
   connectionId: ConnectionId,
   sourceId: SourceId,
+  sourceName: Schema.String,
   key: Schema.String,
   title: Schema.String,
   url: Schema.String,

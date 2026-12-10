@@ -5,6 +5,8 @@ import { Html, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
 import { ConnectionsPage } from "#components/connections-page";
+import { MyIssues } from "#components/my-issues";
+import { SyncDriver } from "#components/sync-driver";
 import { formatKeys, shortcuts } from "#domain/shortcut";
 import type { Shortcut } from "#domain/shortcut";
 import { FilterMenu } from "#kit/filter-menu";
@@ -207,6 +209,7 @@ export const Shell = Html.component({
             "Commands",
             h.kbd.children(formatKeys(shortcuts.palette.keys, h.props.mod))
           ),
+        SyncDriver(h, {}),
         h.span.class("user").children(h.props.user.name),
         h.button
           .class("link-button")
@@ -219,25 +222,7 @@ export const Shell = Html.component({
         : h.p.class("alert").attr("role", "alert").children(model.notice),
       AppRoute.match(h.props.route, {
         MyIssues: () =>
-          h.main
-            .class("view")
-            .attr("aria-labelledby", "view-title")
-            .children(
-              h.h1
-                .class("view-title")
-                .attr("id", "view-title")
-                .children("My Issues"),
-              h.div
-                .class("empty")
-                .children(
-                  h.p.children("Nothing assigned to you yet."),
-                  h.p
-                    .class("muted")
-                    .children(
-                      "Issues assigned to you show up here once a tracker is connected."
-                    )
-                )
-            ),
+          MyIssues(h, { props: { active: model.overlay === "none" } }),
         Connections: ({ search }) =>
           ConnectionsPage(h, {
             props: {
