@@ -27,7 +27,8 @@ jobs:
       - run: vp install --frozen-lockfile
       - uses: changesets/action@v2.1.2
         with:
-          version-script: pnpm changeset version && vp fmt
+          # The action runs this without a shell, so `&&` must live in a package script.
+          version-script: pnpm run version-packages
           publish-script: pnpm changeset tag
           commit-message: "chore: version packages"
           pr-title: "chore: version packages"

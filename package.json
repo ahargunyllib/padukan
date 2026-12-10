@@ -9,6 +9,7 @@
     "knip": "knip",
     "typecheck": "vp run -r typecheck",
     "changeset": "changeset",
+    "version-packages": "changeset version && vp fmt",
     "prepare": "vp config --no-agent && effect-tsgo patch --typescript --oxlint"
   },
   "devDependencies": {
