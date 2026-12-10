@@ -1,12 +1,22 @@
 import {
+  Comment,
+  CommentBody,
   ConnectionId,
   ConnectionNotFound,
   Issue,
+  IssueDetail,
+  IssueId,
+  IssueNotFound,
+  IssueTitle,
   ProviderAuthExpired,
   ProviderForbidden,
   ProviderNotFound,
   ProviderRateLimited,
   ProviderUnavailable,
+  Source,
+  SourceId,
+  SourceNotFound,
+  Status,
 } from "@padukan/domain";
 import { Schema } from "effect";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -31,6 +41,17 @@ export const ProviderErrors = [
   ProviderUnavailable,
 ] as const;
 
+/** Errors of an Action on one Issue. */
+const IssueErrors = [IssueNotFound, ConnectionNotFound, ...ProviderErrors];
+
+export const CreateIssuePayload = Schema.Struct({
+  sourceId: SourceId,
+  title: IssueTitle,
+  description: Schema.OptionFromNullOr(Schema.String),
+});
+
+export type CreateIssuePayload = typeof CreateIssuePayload.Type;
+
 export class IssuesApiGroup extends HttpApiGroup.make("issues")
   .add(
     HttpApiEndpoint.get("mine", "/api/issues/mine", {
@@ -42,5 +63,52 @@ export class IssuesApiGroup extends HttpApiGroup.make("issues")
       params: { id: ConnectionId },
       success: SyncResult,
       error: [ConnectionNotFound, ...ProviderErrors],
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.get("sources", "/api/sources", {
+      success: Schema.Array(Source),
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.get("statuses", "/api/issues/:id/statuses", {
+      params: { id: IssueId },
+      success: Schema.Array(Status),
+      error: IssueErrors,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.get("detail", "/api/issues/:id/detail", {
+      params: { id: IssueId },
+      success: IssueDetail,
+      error: IssueErrors,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.post("setStatus", "/api/issues/:id/status", {
+      params: { id: IssueId },
+      payload: Schema.Struct({ status: Status }),
+      success: Issue,
+      error: IssueErrors,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.post("addComment", "/api/issues/:id/comments", {
+      params: { id: IssueId },
+      payload: Schema.Struct({ body: CommentBody }),
+      success: Comment,
+      error: IssueErrors,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/api/issues", {
+      payload: CreateIssuePayload,
+      success: Issue,
+      error: [
+        SourceNotFound,
+        IssueNotFound,
+        ConnectionNotFound,
+        ...ProviderErrors,
+      ],
     }).middleware(RequireAuth)
   ) {}

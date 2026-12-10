@@ -1,0 +1,232 @@
+import { Issue } from "@padukan/domain";
+import { DateTime, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
+
+import { AddComment } from "#api/add-comment";
+import { IssueDetailQuery } from "#api/queries/issue-detail";
+import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
+
+export const IssuePanelMessage = UiSchema.TaggedEnum({
+  UpdatedDraft: { value: Schema.String },
+  PressedSend: {},
+  PressedLeaveDraft: {},
+  RequestedCompose: {},
+  ClickedClose: {},
+  Sent: {},
+  FailedSend: {},
+  MovedFocus: {},
+});
+
+export const IssuePanelEvents = UiSchema.TaggedEnum({ Closed: {} });
+
+const Message = IssuePanelMessage;
+
+const CommentBox = Html.ref("CommentBox", "textarea");
+
+const focusCommentBox = HtmlCommand.focus(CommentBox, () =>
+  Message.MovedFocus()
+);
+
+/** `⌘Enter` sends from inside the box; `Esc` leaves it. */
+const commentKeys = HtmlKeyboard.shortcuts([
+  {
+    key: "Enter",
+    mod: true,
+    message: Message.PressedSend(),
+    whileTyping: true,
+  },
+  { key: "Escape", message: Message.PressedLeaveDraft(), whileTyping: true },
+]);
+
+const when = (at: DateTime.Utc) =>
+  DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "short" });
+
+/**
+ * The detail panel: the focused Issue's description and Comments, read live
+ * from its Provider, and a box to write a Comment.
+ */
+export const IssuePanelNoDeps = Html.component({
+  name: "IssuePanel",
+  props: Schema.Struct({
+    issue: Issue,
+    label: Schema.String,
+    /** Above 0 focuses the Comment box; each change focuses it again. */
+    compose: Schema.Int,
+    mod: ModKey,
+  }),
+  model: Schema.Struct({
+    draft: Schema.String,
+    sending: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+  }),
+  message: IssuePanelMessage,
+  events: IssuePanelEvents,
+  queries: {
+    detail: {
+      query: IssueDetailQuery,
+      args: ($) => ({ params: { id: $.props.issue.id } }),
+    },
+  },
+}).make({
+  init: ($) => {
+    const model = $.set({ draft: "", sending: false, error: null });
+
+    return $.props.compose > 0 ? model.run(focusCommentBox) : model;
+  },
+  onPropsChange: (props, previous) =>
+    props.compose > previous.compose ? Message.RequestedCompose() : undefined,
+  update: {
+    UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
+    PressedSend: ($) => {
+      const body = $.model.draft.trim();
+
+      if (body === "" || $.model.sending) {
+        return $.model;
+      }
+
+      return $.evolve({ sending: true, error: null }).run(
+        AddComment.make({
+          params: { id: $.props.issue.id },
+          payload: { body },
+        }).pipe(
+          Command.match({
+            onSuccess: () => Message.Sent(),
+            onFailure: () => Message.FailedSend(),
+          })
+        )
+      );
+    },
+    PressedLeaveDraft: ($) =>
+      $.run(HtmlCommand.blur(CommentBox, () => Message.MovedFocus())),
+    RequestedCompose: ($) => $.run(focusCommentBox),
+    ClickedClose: ($) => $.emit(IssuePanelEvents.Closed()),
+    Sent: ($) => $.evolve({ draft: "", sending: false }),
+    // The draft stays, so sending again is one key away.
+    FailedSend: ($) =>
+      $.evolve({
+        sending: false,
+        error: `Couldn't add the Comment. Press ${formatKeys(shortcuts.send.keys, $.props.mod)} to try again.`,
+      }),
+    MovedFocus: ($) => $.model,
+  },
+  view: (h, model) => {
+    const { issue } = h.props;
+    const { sending } = model;
+
+    return h.aside
+      .class("issue-panel")
+      .attrs({ "aria-label": `${issue.key} details` })
+      .children(
+        h.header
+          .class("issue-panel-header")
+          .children(
+            h.p
+              .class("issue-panel-meta")
+              .children(
+                h.span.class("issue-key").children(issue.key),
+                h.span.children(h.props.label),
+                h.span.children(issue.status.name)
+              ),
+            h.button
+              .class("link-button")
+              .attrs({ type: "button", "aria-label": "Close details" })
+              .on("click", Message.ClickedClose())
+              .children("Close", h.kbd.children("Esc"))
+          ),
+        h.h2.class("issue-panel-title").children(
+          h.a
+            .attrs({
+              href: issue.url,
+              target: "_blank",
+              rel: "noopener noreferrer external",
+            })
+            .children(issue.title)
+        ),
+        AsyncResult.match(h.queries.detail, {
+          onInitial: () => h.p.class("muted").children("Loading…"),
+          onFailure: () =>
+            h.p
+              .class("alert")
+              .attr("role", "alert")
+              .children("Couldn't load the details from the Provider."),
+          onSuccess: ({ value: detail }) => [
+            Option.match(detail.description, {
+              onNone: () => h.p.class("muted").children("No description."),
+              onSome: (text) => h.div.class("issue-description").children(text),
+            }),
+            h.h3
+              .class("issue-panel-section")
+              .children(
+                "Comments",
+                h.span.class("count").children(String(detail.comments.length))
+              ),
+            detail.comments.length === 0
+              ? h.p.class("muted").children("No Comments yet.")
+              : h.ol.class("comment-list").children(
+                  detail.comments.map((comment) =>
+                    h.li
+                      .key(comment.externalId)
+                      .class("comment")
+                      .children(
+                        h.p
+                          .class("comment-meta")
+                          .children(
+                            h.span.children(comment.authorName),
+                            h.time
+                              .attr(
+                                "datetime",
+                                DateTime.formatIso(comment.createdAt)
+                              )
+                              .children(when(comment.createdAt))
+                          ),
+                        h.div.class("comment-body").children(comment.body)
+                      )
+                  )
+                ),
+          ],
+        }),
+        h.form
+          .class("comment-form")
+          .on("submit", Message.PressedSend(), { preventDefault: true })
+          .children(
+            h.label
+              .class("visually-hidden")
+              .attr("for", "comment-box")
+              .children("Write a Comment"),
+            h.textarea
+              .ref(CommentBox)
+              .class("input comment-box")
+              .attrs({
+                id: "comment-box",
+                rows: "3",
+                placeholder: "Write a Comment…",
+                "aria-busy": sending ? "true" : undefined,
+              })
+              .value(model.draft)
+              .on("input", ({ value }) => Message.UpdatedDraft({ value }))
+              .on("keydown", commentKeys, { preventDefault: true }),
+            model.error === null
+              ? null
+              : h.p.class("alert").attr("role", "alert").children(model.error),
+            h.div.class("comment-actions").children(
+              h.span
+                .class("muted")
+                .children(
+                  `${formatKeys(shortcuts.send.keys, h.props.mod)} to send · Esc to leave`
+                ),
+              h.button
+                .class("button")
+                .attr("type", "submit")
+                .children(sending ? "Sending…" : "Comment")
+            )
+          )
+      );
+  },
+});
+
+export const IssuePanel = IssuePanelNoDeps.pipe(
+  Component.provide(IssueDetailQuery.layer),
+  Component.provide(AddComment.layer)
+);

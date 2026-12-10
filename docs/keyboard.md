@@ -14,6 +14,8 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
+Built so far: `⌘K`, `?`, `c`, `g i`, `g c`, `j`/`k`, `Enter`, `Esc`, `s`, `m`, `o`. The rest come with the milestones that add their Views.
+
 ### Global
 
 | Keys  | Does                               |

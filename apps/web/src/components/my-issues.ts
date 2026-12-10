@@ -1,14 +1,19 @@
 import type { Connection, Issue, StatusCategory } from "@padukan/domain";
-import { IssueId } from "@padukan/domain";
+import { IssueId, Status } from "@padukan/domain";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { ListConnections } from "#api/queries/list-connections";
 import { ListMyIssues } from "#api/queries/list-my-issues";
+import { SetStatus } from "#api/set-status";
+import { IssuePanel } from "#components/issue-panel";
+import { StatusMenu } from "#components/status-menu";
 import { OpenInNewTab } from "#domain/browser";
 import { providerNames } from "#domain/provider";
+import { ModKey } from "#domain/shortcut";
+import { isOpenCategory } from "#domain/status";
 import { AppRoute } from "#routes";
 
 /** Most actionable first. Done and Canceled are not "open". */
@@ -53,12 +58,52 @@ export const groupIssues = (
 
 const FocusedRow = Html.ref("FocusedRow", "li");
 
+/** An Action on the focused Issue, from a key or from the command palette. */
+export const IssueAction = Schema.Literals([
+  "detail",
+  "status",
+  "comment",
+  "open",
+]);
+
+export type IssueAction = typeof IssueAction.Type;
+
+/** A palette pick for My Issues. `seq` changes on every pick, so a repeat counts. */
+export const IssueRequest = Schema.Struct({
+  action: IssueAction,
+  seq: Schema.Int,
+});
+
+/** A Status change, kept for the message that offers Undo or Retry. */
+const StatusChange = Schema.Struct({
+  issueId: IssueId,
+  key: Schema.String,
+  from: Status,
+  to: Status,
+});
+
+type StatusChange = typeof StatusChange.Type;
+
+const Toast = Schema.Struct({
+  kind: Schema.Literals(["moved", "failed"]),
+  change: StatusChange,
+});
+
 export const MyIssuesMessage = UiSchema.TaggedEnum({
   PressedNext: {},
   PressedPrevious: {},
-  PressedOpen: {},
+  PressedEscape: {},
+  Requested: { action: IssueAction },
   ClickedRow: { id: IssueId },
   ScrolledToFocus: {},
+  PickedStatus: { status: Status },
+  ClosedMenu: {},
+  ClosedPanel: {},
+  ChangedStatus: { change: StatusChange },
+  FailedStatus: { change: StatusChange },
+  PressedUndo: {},
+  PressedRetry: {},
+  DismissedToast: {},
 });
 
 const Message = MyIssuesMessage;
@@ -87,22 +132,84 @@ const scroll = HtmlCommand.scrollIntoView(
   { block: "nearest" }
 );
 
+/** Asks the Provider for the change. The row already shows it. */
+const changeStatus = (change: StatusChange) =>
+  SetStatus.make({
+    params: { id: change.issueId },
+    payload: { status: change.to },
+  }).pipe(
+    Command.match({
+      onSuccess: () => Message.ChangedStatus({ change }),
+      onFailure: () => Message.FailedStatus({ change }),
+    })
+  );
+
+const reverse = (change: StatusChange): StatusChange => ({
+  ...change,
+  from: change.to,
+  to: change.from,
+});
+
+/**
+ * Where focus goes when the focused row leaves the list (Done or Canceled):
+ * the next row, or the previous one at the end.
+ */
+export const focusAfterLeaving = (
+  rows: readonly Issue[],
+  leaving: IssueId
+): IssueId | null => {
+  const index = rows.findIndex((issue) => issue.id === leaving);
+
+  if (index === -1) {
+    return leaving;
+  }
+
+  return (rows[index + 1] ?? rows[index - 1])?.id ?? null;
+};
+
+const toastText = (toast: typeof Toast.Type) =>
+  toast.kind === "moved"
+    ? `Moved ${toast.change.key} to ${toast.change.to.name}.`
+    : `Couldn't move ${toast.change.key} to ${toast.change.to.name}. It is back in ${toast.change.from.name}.`;
+
 /**
  * My Issues: open Issues assigned to the User in every Connection. There
- * is always exactly one focused row; `j`/`k` move it and `o` opens it in
- * its Provider.
+ * is always exactly one focused row. `j`/`k` move it, `Enter` opens the
+ * detail panel, `s` changes Status, `m` writes a Comment and `o` opens the
+ * Issue in its Provider.
  */
 export const MyIssuesNoDeps = Html.component({
   name: "MyIssues",
-  props: Schema.Struct({ active: Schema.Boolean }),
-  model: Schema.Struct({ focused: Schema.NullOr(IssueId) }),
+  props: Schema.Struct({
+    active: Schema.Boolean,
+    mod: ModKey,
+    request: Schema.NullOr(IssueRequest),
+  }),
+  model: Schema.Struct({
+    focused: Schema.NullOr(IssueId),
+    panel: Schema.Boolean,
+    /** Bumped by `m`, so the panel focuses its Comment box again. */
+    compose: Schema.Int,
+    menu: Schema.Boolean,
+    toast: Schema.NullOr(Toast),
+  }),
   message: MyIssuesMessage,
   queries: {
     issues: { query: ListMyIssues, args: () => ({}) },
     connections: { query: ListConnections, args: () => ({}) },
   },
 }).make({
-  init: () => ({ focused: null }),
+  init: () => ({
+    focused: null,
+    panel: false,
+    compose: 0,
+    menu: false,
+    toast: null,
+  }),
+  onPropsChange: (props, previous) =>
+    props.request !== null && props.request.seq !== previous.request?.seq
+      ? Message.Requested({ action: props.request.action })
+      : undefined,
   update: {
     PressedNext: ($) => {
       const rows = rowsOf($.queries.issues, $.queries.connections);
@@ -114,7 +221,7 @@ export const MyIssuesNoDeps = Html.component({
 
       return next === undefined
         ? $.model
-        : $.set({ focused: next.id }).run(scroll);
+        : $.set({ ...$.model, focused: next.id, compose: 0 }).run(scroll);
     },
     PressedPrevious: ($) => {
       const rows = rowsOf($.queries.issues, $.queries.connections);
@@ -124,28 +231,128 @@ export const MyIssuesNoDeps = Html.component({
 
       return previous === undefined
         ? $.model
-        : $.set({ focused: previous.id }).run(scroll);
+        : $.set({ ...$.model, focused: previous.id, compose: 0 }).run(scroll);
     },
-    PressedOpen: ($) => {
+    PressedEscape: ($) => $.evolve({ panel: false, compose: 0 }),
+    Requested: ($, { action }) => {
       const rows = rowsOf($.queries.issues, $.queries.connections);
       const issue = rows[focusedIndex(rows, $.model.focused)];
 
-      return issue === undefined
-        ? $.model
-        : $.run(OpenInNewTab.make({ url: issue.url }));
+      if (issue === undefined) {
+        return $.model;
+      }
+
+      const focused = $.evolve({ focused: issue.id });
+
+      switch (action) {
+        case "detail": {
+          return focused.evolve({ panel: true });
+        }
+
+        case "status": {
+          return focused.evolve({ menu: true });
+        }
+
+        case "comment": {
+          return focused.evolve({ panel: true, compose: (n) => n + 1 });
+        }
+
+        case "open": {
+          return focused.run(OpenInNewTab.make({ url: issue.url }));
+        }
+
+        default: {
+          return focused;
+        }
+      }
     },
-    ClickedRow: ($, { id }) => $.set({ focused: id }),
+    ClickedRow: ($, { id }) => $.evolve({ focused: id }),
     ScrolledToFocus: ($) => $.model,
+    PickedStatus: ($, { status }) => {
+      const rows = rowsOf($.queries.issues, $.queries.connections);
+      const issue = rows[focusedIndex(rows, $.model.focused)];
+      const closed = $.evolve({ menu: false });
+
+      if (
+        issue === undefined ||
+        issue.status.externalId === status.externalId
+      ) {
+        return closed;
+      }
+
+      const change = {
+        issueId: issue.id,
+        key: issue.key,
+        from: issue.status,
+        to: status,
+      };
+
+      return closed
+        .evolve({
+          toast: null,
+          focused: isOpenCategory(status.category)
+            ? issue.id
+            : focusAfterLeaving(rows, issue.id),
+        })
+        .run(changeStatus(change), scroll);
+    },
+    ClosedMenu: ($) => $.evolve({ menu: false }),
+    ClosedPanel: ($) => $.evolve({ panel: false, compose: 0 }),
+    ChangedStatus: ($, { change }) =>
+      $.evolve({ toast: { kind: "moved", change } }),
+    // The patch has dropped, so the row is back. So is focus.
+    FailedStatus: ($, { change }) =>
+      $.evolve({
+        toast: { kind: "failed", change },
+        focused: change.issueId,
+      }).run(scroll),
+    PressedUndo: ($) => {
+      const { toast } = $.model;
+
+      if (toast === null) {
+        return $.model;
+      }
+
+      const change = reverse(toast.change);
+
+      return $.evolve({
+        toast: null,
+        focused: change.issueId,
+      }).run(changeStatus(change), scroll);
+    },
+    PressedRetry: ($) => {
+      const { toast } = $.model;
+
+      if (toast === null) {
+        return $.model;
+      }
+
+      const rows = rowsOf($.queries.issues, $.queries.connections);
+
+      return $.evolve({
+        toast: null,
+        focused: isOpenCategory(toast.change.to.category)
+          ? toast.change.issueId
+          : focusAfterLeaving(rows, toast.change.issueId),
+      }).run(changeStatus(toast.change));
+    },
+    DismissedToast: ($) => $.evolve({ toast: null }),
   },
-  subscriptions: ({ props }) =>
-    props.active
+  subscriptions: ({ props, model }) =>
+    props.active && !model.menu
       ? [
           HtmlSubscription.keySequences([
             { key: "j", message: Message.PressedNext() },
             { key: "ArrowDown", message: Message.PressedNext() },
             { key: "k", message: Message.PressedPrevious() },
             { key: "ArrowUp", message: Message.PressedPrevious() },
-            { key: "o", message: Message.PressedOpen() },
+            { key: "o", message: Message.Requested({ action: "open" }) },
+            { key: "Enter", message: Message.Requested({ action: "detail" }) },
+            { key: "s", message: Message.Requested({ action: "status" }) },
+            { key: "m", message: Message.Requested({ action: "comment" }) },
+            ...(model.panel
+              ? [{ key: "Escape", message: Message.PressedEscape() }]
+              : []),
           ]),
         ]
       : [],
@@ -176,7 +383,8 @@ export const MyIssuesNoDeps = Html.component({
 
             const groups = groupIssues(issues, connections);
             const rows = groups.flatMap((group) => group.issues);
-            const focused = rows[focusedIndex(rows, model.focused)]?.id;
+            const focusedIssue = rows[focusedIndex(rows, model.focused)];
+            const focused = focusedIssue?.id;
 
             if (rows.length === 0) {
               return h.div
@@ -203,7 +411,7 @@ export const MyIssuesNoDeps = Html.component({
                 );
             }
 
-            return h.div.class("issue-groups").children(
+            const list = h.div.class("issue-groups").children(
               groups.map((group) =>
                 h.section
                   .key(group.category)
@@ -267,12 +475,76 @@ export const MyIssuesNoDeps = Html.component({
                   )
               )
             );
+
+            return [
+              h.div
+                .class("issue-layout")
+                .attr("data-panel", model.panel ? "open" : "closed")
+                .children(
+                  list,
+                  model.panel && focusedIssue !== undefined
+                    ? IssuePanel(h, {
+                        key: focusedIssue.id,
+                        props: {
+                          issue: focusedIssue,
+                          label: labels.get(focusedIssue.connectionId) ?? "",
+                          compose: model.compose,
+                          mod: h.props.mod,
+                        },
+                        onEmit: { Closed: () => Message.ClosedPanel() },
+                      })
+                    : null
+                ),
+              model.menu && focusedIssue !== undefined
+                ? h.div.class("overlay").children(
+                    StatusMenu(h, {
+                      key: `status-${focusedIssue.id}`,
+                      props: {
+                        issueId: focusedIssue.id,
+                        current: focusedIssue.status.externalId,
+                      },
+                      onEmit: {
+                        Picked: ({ status }) =>
+                          Message.PickedStatus({ status }),
+                        Closed: () => Message.ClosedMenu(),
+                      },
+                    })
+                  )
+                : null,
+            ];
           },
-        })
+        }),
+        model.toast === null
+          ? null
+          : h.div
+              .class("toast")
+              .attrs({
+                role: model.toast.kind === "failed" ? "alert" : "status",
+                "data-kind": model.toast.kind,
+              })
+              .children(
+                h.span.children(toastText(model.toast)),
+                h.button
+                  .class("link-button")
+                  .attr("type", "button")
+                  .on(
+                    "click",
+                    model.toast.kind === "failed"
+                      ? Message.PressedRetry()
+                      : Message.PressedUndo()
+                  )
+                  .children(model.toast.kind === "failed" ? "Retry" : "Undo"),
+                h.button
+                  .class("link-button")
+                  .attrs({ type: "button", "aria-label": "Dismiss" })
+                  .on("click", Message.DismissedToast())
+                  .children("Dismiss")
+              )
       ),
 });
 
 export const MyIssues = MyIssuesNoDeps.pipe(
   Component.provide(ListMyIssues.layer),
-  Component.provide(ListConnections.layer)
+  Component.provide(ListConnections.layer),
+  Component.provide(SetStatus.layer)
 );

@@ -191,6 +191,18 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 4. **Scope:** assigned to me, plus Followed Sources (M2). Each pull also asks for the open Issues D1 holds as "mine" (up to 90, under D1's 100 bound parameters), so a reassigned Issue comes back once and is marked `removed`. Archived or deleted Issues are marked `removed` too.
 5. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
 6. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue.
+7. **The client is optimistic.** A Status change patches the My Issues query the moment it is issued (`SetStatus` declares the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/issues/mine` | My Issues, from D1 |
+| `POST /api/connections/:id/sync` | Pulls one Connection |
+| `GET /api/sources` | Every Source, for Create Issue |
+| `GET /api/issues/:id/statuses` | The Statuses the Issue can move to (live) |
+| `GET /api/issues/:id/detail` | Description and Comments (live) |
+| `POST /api/issues/:id/status` | Change Status, then store the result |
+| `POST /api/issues/:id/comments` | Add a Comment |
+| `POST /api/issues` | Create an Issue in a Source, assigned to the Identity |
 
 ### Token refresh without races
 

@@ -64,6 +64,12 @@ export class ConnectionNotFound extends Schema.TaggedError<ConnectionNotFound>()
   { httpApiStatus: 404 }
 ) {}
 
+export class SourceNotFound extends Schema.TaggedError<SourceNotFound>()(
+  "SourceNotFound",
+  {},
+  { httpApiStatus: 404 }
+) {}
+
 /** The Provider refused the Credential. The User has to connect again. */
 export class ProviderAuthExpired extends Schema.TaggedError<ProviderAuthExpired>()(
   "ProviderAuthExpired",
