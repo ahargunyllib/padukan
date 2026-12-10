@@ -19,7 +19,7 @@ Each milestone ends with something usable every day. Don't start the next one un
 - ~~My Issues view, grouped by Status Category and labelled by Connection.~~ Done.
 - ~~Actions: change Status, Comment (read and add), create Issue.~~ Done.
 - ~~Keyboard shell: palette, `j`/`k`, `s`, `m`, `c`, `o`, `Enter`, `Esc`, focus restoration, optimistic updates with revert.~~ Done. `⌘C` and `r` are not built yet ([#12](https://github.com/ahargunyllib/padukan/issues/12)).
-- Measure CPU time per sync request against the 10 ms limit.
+- ~~Measure CPU time per sync request against the 10 ms limit.~~ Done: a warm sync costs 2–4 ms; the first request in a new isolate costs 28–116 ms on any path ([CPU time per request](./engineering/cpu.md), [#15](https://github.com/ahargunyllib/padukan/issues/15)).
 - **Exit:** for one week, I use it instead of opening Linear to find and update my work, across 2+ workspaces.
 
 ## M2: Seeing more than "mine"

@@ -217,7 +217,7 @@ Linear, Jira and Trello all **rotate** refresh tokens. If two requests refresh a
 | Limit (Free) | Our usage | Notes |
 | --- | --- | --- |
 | 100k Worker requests/day | 1 user × 5 Connections × 1 poll/min × 10 h ≈ 3k | Enough for ~25 heavy users. Move to Workers Paid ($5/mo) before charging anyone. |
-| **10 ms CPU per request** | Biggest risk. Schema-decoding a 50-issue page has to stay small. | Pull incremental deltas only, request few fields (Linear GraphQL selection, Jira `fields=`), one Connection per request. Measure in M1. |
+| **10 ms CPU per request** | Warm: 2–4 ms per sync. The first request in a new isolate: 28–116 ms on any path ([measurements](./engineering/cpu.md)). | Pull incremental deltas only, request few fields (Linear GraphQL selection, Jira `fields=`), one Connection per request. Cut the cold-isolate cost ([#15](https://github.com/ahargunyllib/padukan/issues/15)). |
 | 50 subrequests per request | 1–5 per sync (pages + token refresh) | Cap pages per sync. Continue on the next poll. |
 | D1: 5M rows read, 100k rows written/day | Writes happen only on changed Issues | Don't store Comments. Don't rewrite unchanged rows. |
 | D1: 500 MB per database | Tiny |  |
