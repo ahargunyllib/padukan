@@ -11,7 +11,7 @@
 | Data | `effect/sql` (`SqlClient`, `SqlSchema`, `SqlModel`) with `@effect/sql-d1` | 4.2.1 |
 | Crypto | `effect/crypto` (`Aead`, `Mac`) for token encryption and webhook signatures later | in `effect` |
 | Web app | `effect/ui` (experimental since 4.2.0), deployed with `Cloudflare.Website.EffectUI`. **Fallback:** React 19 with `effect/reactivity` and `@effect/atom-react` | 4.2.1 |
-| App login | `better-auth` through `@alchemy.run/better-auth` (`CloudflareD1`), wrapped in an Effect service | 1.7.x, beta.88 |
+| App login | Google OpenID Connect written in Effect (`effect/crypto`, `effect/http`), invite-only. See [ADR 0005](./adr/0005-google-sign-in-invite-only.md) | in `effect` |
 | Infrastructure | `alchemy`, `@alchemy.run/cloudflare` | 2.0.0-beta.88 |
 | Testing | `@effect/vitest` | 4.2.1 |
 | Tooling | Vite+ (`vp`): Oxlint and Oxfmt with Ultracite, tsgo (`@effect/tsgo`), knip, Changesets | same as `home` and `tuntas` |
@@ -30,7 +30,8 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 ```
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
-- **One D1 database** holds app data and better-auth tables.
+- **One D1 database** holds app data, including Users and Sessions.
+- **Custom domain:** `padukan.ahargunyllib.dev`. `workers.dev` is turned off.
 - **Not used in v1:** Queues, Durable Objects, Cron Triggers, KV. They are available on the Free plan; we add them only when webhooks or realtime arrive (see [ADR 0004](./adr/0004-polling-first-sync.md)).
 
 ### Alchemy stack (shape, not final code)
@@ -50,7 +51,7 @@ export default Stack(
 );
 ```
 
-Secrets go in Alchemy secrets and are bound to the Worker: Provider OAuth client ids and secrets, the token encryption key, the better-auth secret.
+Secrets go in Alchemy secrets and are bound to the Worker: Provider OAuth client ids and secrets, the token encryption key, the session and OAuth state signing keys, and the sign-in allowlist. The full list is in [releases](./engineering/releases.md#configuration).
 
 ## Repository layout
 
@@ -134,7 +135,8 @@ Errors are tagged: `ProviderAuthExpired`, `ProviderRateLimited { retryAfter }`, 
 ## Data model (D1)
 
 ```
-user, session, account, verification     better-auth tables (app login only)
+users                                        id, email, name, google_subject
+sessions                                     id, token_hash (SHA-256), user_id, expires_at
 
 credential                                   one OAuth grant; may back several Connections
   id, user_id, provider

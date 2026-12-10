@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run knip && vp test --passWithNoTests",
+    "ready": "vp check && vp run knip && vp test",
     "dev": "vp run -r dev",
     "knip": "knip",
     "typecheck": "vp run -r typecheck",

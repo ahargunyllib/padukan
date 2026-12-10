@@ -8,6 +8,6 @@
   "access": "restricted",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": [],
+  "ignore": ["@padukan/api", "@padukan/domain"],
   "privatePackages": { "version": true, "tag": true }
 }
