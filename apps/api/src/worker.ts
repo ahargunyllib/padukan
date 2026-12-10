@@ -1,0 +1,84 @@
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as SQL from "@alchemy.run/cloudflare/D1/SQL";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Etag from "effect/http/Etag";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as Layer from "effect/Layer";
+import * as Str from "effect/String";
+
+import * as Api from "./api";
+import * as Auth from "./modules/auth/auth";
+
+export const Database = Cloudflare.D1.Database("Database", {
+  name: "padukan",
+  primaryLocationHint: "apac",
+  migrations: "./migrations",
+});
+
+export default Cloudflare.Worker(
+  "Worker",
+  {
+    main: import.meta.url,
+    dev: {
+      port: 3100,
+    },
+    observability: {
+      enabled: true,
+      logs: {
+        enabled: true,
+        headSamplingRate: 1,
+        persist: true,
+        invocationLogs: true,
+      },
+    },
+    compatibility: {
+      date: "2026-08-04",
+    },
+    workersDev: {
+      enabled: false,
+      previewsEnabled: false,
+    },
+    domain: {
+      name: "padukan.ahargunyllib.dev",
+    },
+  },
+  Effect.gen(function* () {
+    const d1 = yield* Cloudflare.D1.QueryDatabase(Database);
+
+    const authOptions = yield* Auth.config;
+
+    return {
+      fetch: yield* HttpRouter.toHttpEffect(
+        Api.layer.pipe(
+          Layer.provide(Auth.layerWithOptions(authOptions)),
+          Layer.provide([
+            HttpPlatform.layer,
+            Etag.layer,
+            FetchHttpClient.layer,
+            SecureRandom.layerWebCrypto,
+            Digest.layerWebCrypto,
+          ]),
+          Layer.provide(
+            SQL.D1Layer(d1, {
+              transformQueryNames: Str.camelToSnake,
+              transformResultNames: Str.snakeToCamel,
+            })
+          )
+        )
+      ),
+    };
+  }).pipe(
+    Effect.provide([
+      Cloudflare.Telemetry({
+        enabled: true,
+        headSamplingRate: 1,
+        persist: true,
+      }),
+      Cloudflare.D1.QueryDatabaseBinding,
+    ])
+  )
+);

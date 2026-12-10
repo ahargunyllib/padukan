@@ -4,9 +4,9 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 ## M0: Foundations
 
-- Apps and packages (`apps/web`, `apps/api`, `packages/domain`, `packages/providers`, `packages/db`) on the existing Vite+ setup. Remove the "no app yet" guard from `deploy-api.yml` and `--passWithNoTests` from the `ready` script.
+- Apps and packages (`apps/web`, `apps/api`, `packages/domain`, `packages/providers`, `packages/db`) on the existing Vite+ setup. ~~Remove the "no app yet" guard from `deploy-api.yml` and `--passWithNoTests` from the `ready` script.~~ Done.
 - `apps/api/alchemy.run.ts` with one Worker, Static Assets and D1. `alchemy dev` works locally and `alchemy deploy` works to a free account.
-- App login with better-auth (GitHub sign-in), wrapped in an Effect service.
+- ~~App login: Google only, invite-only through an allowlist ([ADR 0005](./adr/0005-google-sign-in-invite-only.md)).~~ Done in #2.
 - `HttpApi` skeleton shared between the api and web apps.
 - **Effect UI spike (1 day):** a list with keyboard focus, a filterable menu and a `⌘K` palette. Decide: Effect UI or React with Atom. Write the decision as an ADR.
 - **Exit:** sign in on the deployed URL and see an empty My Issues page.

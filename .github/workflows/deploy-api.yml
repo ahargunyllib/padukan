@@ -28,26 +28,26 @@ jobs:
     timeout-minutes: 20
     environment:
       name: production
+      url: https://padukan.ahargunyllib.dev
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
-      # Until M0 adds apps/api, there is nothing to deploy. Remove this guard with the first app.
-      - id: app
-        run: |
-          if [ -f apps/api/alchemy.run.ts ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "::notice::apps/api does not exist yet; nothing to deploy."; fi
-      - if: steps.app.outputs.exists == 'true'
-        uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           node-version-file: .node-version
           cache: true
           run-install: false
-      - if: steps.app.outputs.exists == 'true'
-        run: vp install --frozen-lockfile
+      - run: vp install --frozen-lockfile
       - name: Deploy with Alchemy
-        if: steps.app.outputs.exists == 'true'
         working-directory: apps/api
         run: pnpm run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REDIRECT_URI: ${{ vars.GOOGLE_REDIRECT_URI }}
+          SESSION_SIGNING_KEY: ${{ secrets.SESSION_SIGNING_KEY }}
+          USER_ALLOWLIST: ${{ secrets.USER_ALLOWLIST }}
+          OAUTH_STATE_SIGNING_KEY: ${{ secrets.OAUTH_STATE_SIGNING_KEY }}

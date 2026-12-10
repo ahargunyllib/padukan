@@ -2,6 +2,14 @@
 
 One inbox over many issue trackers and accounts. The person using it reads and acts on their **Issues** without switching tools.
 
+## People
+
+**User**: A person who signs in to Padukan with Google. A **User** owns **Connections**, **Views** and **Day Plans**. _Avoid_: Account (that word belongs to **Providers**), member, customer
+
+**Session**: One signed-in browser of a **User**. It lasts 30 days and renews while used. Signing out ends it. _Avoid_: Login, token
+
+**Allowlist**: The emails allowed to sign in while Padukan is invite-only. _Avoid_: Whitelist, beta list
+
 ## Accounts and trackers
 
 **Provider**: An issue tracker Padukan can talk to: Linear, Jira, GitHub, Trello, or the **Native** tracker. _Avoid_: Integration, tool, platform

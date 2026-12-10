@@ -18,10 +18,28 @@ branch → pull request → CI (Ready, Secret scan, PR title) → squash merge t
 | --- | --- | --- |
 | `ci.yml` | every pull request, every push to `main` | **Ready:** `vp run ready` (format, lint, types, unused code, tests) and the append-only migration check. **Secret scan:** TruffleHog over the full history. |
 | `pr-title.yml` | pull request opened, edited, or pushed | Checks the title format |
-| `deploy-api.yml` | CI finishing green on `main`; manual dispatch | Deploys `apps/api` with Alchemy. It skips with a notice until `apps/api/alchemy.run.ts` exists (M0). |
+| `deploy-api.yml` | CI finishing green on `main`; manual dispatch | Deploys `apps/api` with Alchemy to `padukan.ahargunyllib.dev` |
 | `release.yml` | every push to `main` | Keeps the version pull request up to date; tags and releases when it merges |
 
 Set the repository's `main` ruleset to require **Ready**, **Secret scan** and **PR title**, and to allow squash merge only.
+
+## Configuration
+
+The Worker reads these at deploy time. Production values live in the GitHub environment `production`, which only `main` can use. For local work, copy `apps/api/.env.example` to `apps/api/.env`.
+
+| Name | Kind | What it is |
+| --- | --- | --- |
+| `CLOUDFLARE_API_TOKEN` | secret | Lets Alchemy deploy the Worker and D1 |
+| `CLOUDFLARE_ACCOUNT_ID` | variable | The Cloudflare account to deploy to |
+| `GOOGLE_CLIENT_ID` | variable | Google OAuth web client |
+| `GOOGLE_CLIENT_SECRET` | secret | Google OAuth web client |
+| `GOOGLE_REDIRECT_URI` | variable | `https://padukan.ahargunyllib.dev/auth/google/callback` |
+| `SESSION_SIGNING_KEY` | secret | Signs the `session_token` cookie. Changing it signs everyone out |
+| `OAUTH_STATE_SIGNING_KEY` | secret | Signs the short-lived `oauth_state` cookie |
+| `USER_ALLOWLIST` | secret | Comma-separated emails that may sign in. Missing or empty means nobody can |
+| `SESSION_TTL`, `SESSION_UPDATE_AGE` | optional | Default 30 days and 1 day |
+
+Adding a required name is a breaking change for the deploy: put `!` in the pull request title and set the value before merging.
 
 ## A pull request is done when it has
 
