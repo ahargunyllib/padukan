@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // @effect/tsgo is referenced only from tsconfig $schema and the `prepare` patch.
+  "ignoreDependencies": ["@effect/tsgo"],
+  // Modules export `make` beside the layer that uses it, so tests can build the service directly.
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      // effect-solutions is invoked by AGENTS.md; the language service is virtual.
+      "ignoreDependencies": ["effect-solutions", "@effect/language-service"],
+    },
+    // Alchemy deploys the Worker from its stack file.
+    "apps/api": {
+      "entry": ["alchemy.run.ts", "src/worker.ts"],
+    },
+  },
+  // Catalog entries for the stack (Effect, Alchemy, D1) wait for the first app in M0.
+  "ignoreIssues": { "pnpm-workspace.yaml": ["catalog"] },
+}

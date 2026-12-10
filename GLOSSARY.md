@@ -1,0 +1,41 @@
+# Padukan
+
+One inbox over many issue trackers and accounts. The person using it reads and acts on their **Issues** without switching tools.
+
+## Accounts and trackers
+
+**Provider**: An issue tracker Padukan can talk to: Linear, Jira, GitHub, Trello, or the **Native** tracker. _Avoid_: Integration, tool, platform
+
+**Connection**: One authorized link between a user and one account in a **Provider**. Examples: one Linear workspace, one Jira site, one GitHub App installation, one Trello member. Two Linear workspaces are two **Connections**. _Avoid_: Account, integration, workspace, link
+
+**Credential**: One authorization a user granted to Padukan in a **Provider**. A single **Credential** can back several **Connections**: one Jira grant covering several sites, or one GitHub sign-in covering several installations. _Avoid_: Token, auth, login
+
+**Identity**: Who the user is inside one **Connection**: their user id and display name in that **Provider**. "Assigned to me" always means assigned to the **Identity** of the **Connection** the **Issue** came from. _Avoid_: Me, viewer, profile
+
+**Source**: A container of **Issues** inside a **Connection**: a Linear team, a Jira project, a GitHub repository, a Trello board, or a **Native** list. _Avoid_: Project (overloaded across Providers), board, repo, team
+
+**Followed Source**: A **Source** the user chose to see beyond their own assigned **Issues**. _Avoid_: Subscribed, watched, pinned
+
+## Work items
+
+**Issue**: One unit of work as it exists in its **Provider**: a Linear issue, Jira issue, GitHub issue, Trello card, or **Native** item. Padukan holds a copy. The **Provider** owns the truth. _Avoid_: Task, ticket, card, item
+
+**Status**: The exact workflow state an **Issue** has in its **Provider**, with the **Provider**'s own name, such as "In Review" or "QA". _Avoid_: State, column, list
+
+**Status Category**: One of five fixed buckets every **Status** maps into: Backlog, Todo, In Progress, Done, Canceled. Used for grouping and filtering only, never for setting a **Status**. _Avoid_: Canonical status, normalized status
+
+**Comment**: A message on an **Issue**, owned by its **Provider**. _Avoid_: Note, reply
+
+**Native**: Padukan's own minimal tracker. It is a **Provider** whose **Issues** live only in Padukan. It starts as a single list. _Avoid_: Local, personal, internal tracker
+
+## Views and planning
+
+**View**: A saved way of listing **Issues** across all **Connections**. The built-in **Views** are My Issues, Unassigned, Source, and Today. _Avoid_: Filter, page, tab
+
+**My Issues**: The default **View**: open **Issues** assigned to the user's **Identity**, across every **Connection**. _Avoid_: Inbox, assigned
+
+**Unassigned**: The **View** of open **Issues** in **Followed Sources** that no one is assigned to. _Avoid_: Triage, backlog
+
+**Day Plan**: An ordered list of **Issues** the user commits to working on for one calendar date. It is Padukan's own data. It is never written back to a **Provider**. _Avoid_: Agenda, schedule, today list, focus list
+
+**Action**: Something the user does to an **Issue** that changes it in its **Provider**: change **Status**, add a **Comment**, create an **Issue**. _Avoid_: Mutation, operation, command

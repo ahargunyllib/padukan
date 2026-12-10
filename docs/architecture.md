@@ -1,0 +1,220 @@
+# Architecture
+
+## Stack (versions checked 2026-12-11)
+
+| Layer | Choice | Version |
+| --- | --- | --- |
+| Language and runtime | TypeScript on Cloudflare Workers; Node 24 and pnpm through Vite+ for tooling |  |
+| Core | `effect` | 4.2.1 |
+| HTTP API | `effect/http-api` (`HttpApi`, `HttpApiGroup`, `HttpApiEndpoint`, `HttpApiBuilder`) | in `effect` |
+| HTTP client (Providers) | `effect/http` (`HttpClient`, `FetchHttpClient`), and `effect/graphql` for Linear | in `effect` |
+| Data | `effect/sql` (`SqlClient`, `SqlSchema`, `SqlModel`) with `@effect/sql-d1` | 4.2.1 |
+| Crypto | `effect/crypto` (`Aead`, `Mac`) for token encryption and webhook signatures later | in `effect` |
+| Web app | `effect/ui` (experimental since 4.2.0), deployed with `Cloudflare.Website.EffectUI`. **Fallback:** React 19 with `effect/reactivity` and `@effect/atom-react` | 4.2.1 |
+| App login | `better-auth` through `@alchemy.run/better-auth` (`CloudflareD1`), wrapped in an Effect service | 1.7.x, beta.88 |
+| Infrastructure | `alchemy`, `@alchemy.run/cloudflare` | 2.0.0-beta.88 |
+| Testing | `@effect/vitest` | 4.2.1 |
+| Tooling | Vite+ (`vp`): Oxlint and Oxfmt with Ultracite, tsgo (`@effect/tsgo`), knip, Changesets | same as `home` and `tuntas` |
+
+`effect/ui` is marked experimental. Spend one day in M0 building a list with keyboard focus, a filterable menu and a command palette with it. If any of those fights the framework, use React with Atom and record the decision as an ADR. Everything below the UI stays the same either way.
+
+## Runtime topology (Free plan)
+
+```
+Browser (web app, static assets)
+   │  HTTPS, same origin
+   ▼
+Worker "api"  ── HttpApi ──► D1 "padukan"
+   │
+   └── fetch ──► Linear / Jira / GitHub / Trello APIs
+```
+
+- **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
+- **One D1 database** holds app data and better-auth tables.
+- **Not used in v1:** Queues, Durable Objects, Cron Triggers, KV. They are available on the Free plan; we add them only when webhooks or realtime arrive (see [ADR 0004](./adr/0004-polling-first-sync.md)).
+
+### Alchemy stack (shape, not final code)
+
+```ts
+// apps/api/alchemy.run.ts
+export default Stack(
+  "padukan",
+  { providers: Cloudflare.providers(), state: Cloudflare.state() },
+  Effect.gen(function* () {
+    const db = yield* Cloudflare.D1.Database("Db", {
+      migrationsDir: "./migrations",
+    });
+    const app = yield* Api; // Cloudflare.Worker / Website.EffectUI bound to db + secrets
+    return { url: app.url };
+  })
+);
+```
+
+Secrets go in Alchemy secrets and are bound to the Worker: Provider OAuth client ids and secrets, the token encryption key, the better-auth secret.
+
+## Repository layout
+
+```
+apps/
+  web/                 effect/ui app (or React + Atom)
+  api/                 alchemy.run.ts + Worker entry: HttpApi handlers, OAuth callbacks, migrations/
+packages/
+  domain/              Schemas: Issue, Connection, Source, Status, DayPlan. HttpApi definition (shared with web)
+  providers/           Provider interface + linear/, jira/, github/, trello/, native/
+  db/                  SqlSchema repositories + migrations
+```
+
+`packages/domain` owns the `HttpApi` definition, so the web app gets a typed client from `HttpApiClient` (or `AtomHttpApi`) with no code generation.
+
+## Call graph
+
+Production:
+
+```ts
+HTTP handlers (HttpApiBuilder)
+  → IssuesApi.list            reads D1 only
+    → IssueRepo
+  → SyncApi.syncConnection    pulls one Connection
+    → SyncService
+      → ConnectionRepo (tokens, cursor)
+      → ProviderRegistry.get(provider)
+        → LinearProvider | JiraProvider | GitHubProvider | TrelloProvider | NativeProvider
+          → TokenService.withFreshToken (refresh with CAS)
+          → HttpClient
+      → IssueRepo.upsertChanged
+  → ActionsApi.setStatus | comment | create
+    → ProviderRegistry.get(provider).<action>
+    → IssueRepo.upsert (write-through result)
+  → DayPlanApi.*
+    → DayPlanRepo
+```
+
+Tests:
+
+```ts
+HTTP handlers
+  → SyncService
+    → ProviderRegistry.layerTest
+      → LinearProvider.layerFake (recorded fixtures)
+    → IssueRepo.layer
+      → SqlClient (sqlite in-memory or local D1)
+```
+
+## The Provider interface
+
+Every Provider, including Native, implements one Effect service shape. This is the most important seam in the codebase.
+
+```ts
+interface Provider {
+  readonly id: "linear" | "jira" | "github" | "trello" | "native";
+  readonly capabilities: Capabilities; // e.g. { comments: true, create: true, statusModel: "workflow" | "transitions" | "openClosed" | "lists" }
+
+  // Connection lifecycle
+  authorizeUrl(state, pkce): Effect<URL>;
+  exchangeCode(code, pkce): Effect<TokenSet>;
+  refresh(tokens): Effect<TokenSet>;
+  discover(tokens): Effect<ReadonlyArray<ConnectionDraft>>; // Linear: 1 workspace. Jira: N sites. GitHub: N installations.
+  identity(conn): Effect<Identity>;
+
+  // Read
+  listSources(conn): Effect<ReadonlyArray<Source>>;
+  pull(conn, scope, cursor): Effect<{ issues: ReadonlyArray<Issue>; cursor }>; // incremental by updated time
+  statusOptions(conn, issue): Effect<ReadonlyArray<StatusOption>>; // Jira: live transitions
+  comments(conn, issue): Effect<ReadonlyArray<Comment>>;
+
+  // Actions
+  setStatus(conn, issue, option): Effect<Issue>;
+  addComment(conn, issue, body): Effect<Comment>;
+  createIssue(conn, source, input): Effect<Issue>;
+}
+```
+
+Errors are tagged: `ProviderAuthExpired`, `ProviderRateLimited { retryAfter }`, `ProviderForbidden`, `ProviderNotFound`, `ProviderUnavailable`. The UI decides what to show from the tag. When a Connection gets `ProviderAuthExpired`, it is marked "needs reconnect".
+
+## Data model (D1)
+
+```
+user, session, account, verification     better-auth tables (app login only)
+
+credential                                   one OAuth grant; may back several Connections
+  id, user_id, provider
+  access_token_enc, refresh_token_enc, token_expires_at, token_version
+  status ("active" | "needs_reconnect")
+
+connection
+  id, user_id, credential_id (nullable for Native), provider
+  external_account_id                           (Linear org id | Jira cloudId | GitHub installation id | Trello member id)
+  label ("Work"), display_name
+  identity_external_id, identity_name           ← who "me" is in this Connection
+  last_synced_at, sync_cursor (json)
+  UNIQUE (user_id, provider, external_account_id)
+
+source
+  id, connection_id, external_id, kind ("team"|"project"|"repo"|"board"|"list"), name, followed (bool)
+
+issue
+  id, connection_id, source_id, external_id, key ("ENG-142"), title, url
+  status_external_id, status_name, status_category, status_position
+  assignee_external_id (nullable), assigned_to_me (bool), priority (nullable), due_on (nullable)
+  external_updated_at, synced_at, removed (bool)
+  UNIQUE (connection_id, external_id)
+  INDEX (assigned_to_me, status_category), INDEX (source_id, status_category)
+
+status_map                                  Trello lists → Status Category, user-editable
+  source_id, status_external_id, status_category
+
+native_comment                               comments on Native Issues only
+  id, issue_id, body, created_at
+
+day_plan_entry
+  user_id, plan_date (YYYY-MM-DD, user's timezone), issue_id, position
+  PRIMARY KEY (user_id, plan_date, issue_id)
+```
+
+- Comments from external Providers are **not** stored. They are fetched live when the detail panel opens, which keeps D1 writes low.
+- Tokens live in `credential`, not `connection`. One Jira grant covers several sites, and one GitHub user token covers several installations. Each site or installation is its own Connection, but they share one rotating refresh token. If that token were copied into each Connection row, the first refresh would invalidate all the other copies. A Linear Credential backs exactly one Connection.
+- Native Issues live in `issue`, under a Connection with `provider = "native"` and no Credential.
+- The UI reads `assigned_to_me` (set at sync time from `identity_external_id`), so My Issues needs no join.
+
+## Sync (v1: pull only)
+
+See [ADR 0004](./adr/0004-polling-first-sync.md).
+
+1. **List endpoints read D1 only.** They are fast and cost very little CPU.
+2. **The client drives freshness.** When the window gains focus, and then every 60 s while it is visible, the client calls `POST /connections/:id/sync`. Each Connection gets its own request, staggered by a few hundred ms. One request handles one Connection, which keeps each invocation under the 10 ms CPU and 50 subrequest limits.
+3. **Pulls are incremental.** Each Provider pulls only Issues updated since `sync_cursor`, with a 2-minute overlap. Only rows whose `external_updated_at` changed get an upsert.
+4. **Scope:** assigned to me, plus Followed Sources. Issues that leave the scope (reassigned, closed long ago) are marked `removed`.
+5. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
+6. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue.
+
+### Token refresh without races
+
+Linear, Jira and Trello all **rotate** refresh tokens. If two requests refresh at the same time, one of them invalidates the other.
+
+- `TokenService.withFreshToken` refreshes when the token has less than 5 minutes left. It writes the new token with `UPDATE credential … WHERE id = ? AND token_version = ?`.
+- The loser of that compare-and-swap rereads the row and uses the winner's token.
+- The Providers' reuse windows make this safe to retry: Linear 30 minutes, Jira 10 minutes.
+
+## Cloudflare Free budget
+
+| Limit (Free) | Our usage | Notes |
+| --- | --- | --- |
+| 100k Worker requests/day | 1 user × 5 Connections × 1 poll/min × 10 h ≈ 3k | Enough for ~25 heavy users. Move to Workers Paid ($5/mo) before charging anyone. |
+| **10 ms CPU per request** | Biggest risk. Schema-decoding a 50-issue page has to stay small. | Pull incremental deltas only, request few fields (Linear GraphQL selection, Jira `fields=`), one Connection per request. Measure in M1. |
+| 50 subrequests per request | 1–5 per sync (pages + token refresh) | Cap pages per sync. Continue on the next poll. |
+| D1: 5M rows read, 100k rows written/day | Writes happen only on changed Issues | Don't store Comments. Don't rewrite unchanged rows. |
+| D1: 500 MB per database | Tiny |  |
+| Static Assets | Free, unlimited |  |
+
+## Security
+
+- Provider tokens are encrypted with AES-GCM (`effect/crypto` `Aead`) using a key from a Worker secret. Each row has its own nonce, and the key version is stored with the ciphertext so the key can be rotated.
+- OAuth `state` is signed and short-lived. PKCE is used wherever the Provider supports it (Linear and Trello yes; Jira and GitHub use a client secret).
+- Ask for the smallest scopes that work (see [providers.md](./providers.md)).
+- Every query is scoped by `user_id` from the session. There is no endpoint that takes a `user_id`.
+
+## Later (not v1)
+
+- **Webhooks:** Linear, GitHub, Jira dynamic webhooks, Trello. A Queue would buffer webhook bursts and a Durable Object per Connection would serialize sync. Webhook handlers verify the signature and enqueue, nothing more.
+- **Realtime:** push updates to open tabs over a Durable Object WebSocket.
+- **SaaS:** organizations, billing (Stripe through `@alchemy.run/stripe`), usage limits.

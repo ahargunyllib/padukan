@@ -1,0 +1,56 @@
+# Keyboard
+
+Keyboard-first is a top priority. If an interaction can't be done from the keyboard, it isn't finished.
+
+## Rules
+
+1. **Everything is in the command palette** (`⌘K` / `Ctrl K`). Each palette entry shows its shortcut, which is how people learn the shortcuts.
+2. **Single keys act on the focused Issue.** There is always exactly one focused row and it is clearly visible.
+3. **Menus are filterable lists.** A menu (status, Connection, Source) opens with the current value highlighted. Type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to pick, `Esc` to close. Number keys `1`–`9` pick an item directly.
+4. **Focus always comes back.** After an Action or when a menu closes, focus returns to the row it started from, even if the list re-sorted.
+5. **Optimistic updates.** The row changes right away. If the Provider rejects the change, the row reverts and a message appears. The message has an undo or retry action reachable with the keyboard.
+6. **Single-key shortcuts never fire inside text inputs.** `Esc` leaves an input. `⌘Enter` submits a form.
+7. **Shortcuts are the same in every View.** A key never does different things in different Views.
+
+## Shortcut map (v1)
+
+### Global
+
+| Keys  | Does                               |
+| ----- | ---------------------------------- |
+| `⌘K`  | Command palette                    |
+| `/`   | Search Issues                      |
+| `c`   | Create Issue                       |
+| `?`   | Shortcut help                      |
+| `g i` | Go to My Issues                    |
+| `g u` | Go to Unassigned                   |
+| `g t` | Go to Today                        |
+| `g s` | Go to Sources (follow or unfollow) |
+| `g c` | Go to Connections                  |
+| `f`   | Filter by Connection               |
+
+### On the focused Issue
+
+| Keys                 | Does                                             |
+| -------------------- | ------------------------------------------------ |
+| `j` / `k`, `↓` / `↑` | Move focus                                       |
+| `Enter`              | Open the detail panel (description and Comments) |
+| `Esc`                | Close the panel or menu                          |
+| `s`                  | Change Status                                    |
+| `m`                  | Write a Comment (`⌘Enter` sends it)              |
+| `t`                  | Add to or remove from today's Day Plan           |
+| `o`                  | Open in Provider (new tab)                       |
+| `⌘C`                 | Copy the Issue link                              |
+| `r`                  | Refresh this Issue from its Provider             |
+
+### In Today
+
+| Keys        | Does                                                |
+| ----------- | --------------------------------------------------- |
+| `⌥↑` / `⌥↓` | Move the Issue up or down in the Day Plan           |
+| `⇧T`        | Carry over unfinished Issues from the last Day Plan |
+
+## Open questions
+
+- Should "assign to me" be `a`? It is outside v1 scope, but reserve the key now.
+- Bulk actions with `x` to select several Issues: reserve the key, decide later.
