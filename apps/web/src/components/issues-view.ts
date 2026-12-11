@@ -61,6 +61,7 @@ import {
 import type { PlanChange } from "#domain/day-plan";
 import {
   carryOver,
+  dueIssues,
   leftoverIssues,
   movePlanned,
   planDateLabel,
@@ -144,7 +145,8 @@ import { AppRoute, IssuesRoute } from "#routes";
  * there is one, else on the focused Issue; the others act on the focused
  * Issue.
  * `plan` adds to today's Day Plan or takes out; `moveUp`, `moveDown` and
- * `carryOver` act in Today only. `select` adds the focused Issue to the
+ * `carryOver` act in Today only, and so does `planDue`, which adds every due
+ * Issue. `select` adds the focused Issue to the
  * selection or takes it out; `selectGroup` does so for its whole group.
  * `copyLink` copies the Issue's page in its Provider, and `refresh` reads
  * the Issue from its Provider now. `read` marks the targets read, or unread
@@ -170,6 +172,7 @@ export const IssueAction = Schema.Literals([
   "moveUp",
   "moveDown",
   "carryOver",
+  "planDue",
   "filter",
   "search",
   "clearFilters",
@@ -565,6 +568,9 @@ interface ViewQueries {
   readonly plan: AsyncResult.AsyncResult<DayPlan, unknown>;
 }
 
+/** The key of Today's group of due Issues that aren't planned. */
+const DUE_GROUP = "due";
+
 /**
  * Today is a List in the plan's order, and Needs reply one in the Worker's
  * order, newest Comment first, whatever the saved Display says.
@@ -609,14 +615,30 @@ const viewData = (
     : [];
 
   // Today lists every planned Issue in the plan's order, Done ones too, so
-  // the day's progress shows.
+  // the day's progress shows. Under them, Due offers what is due by today
+  // and not planned; `t` plans one and `⇧D` all of them.
   if (route._tag === "Today") {
     const all = plan === null ? [] : plannedIssues(plan);
+    const due = plan === null ? [] : dueIssues(plan);
 
-    const groups =
-      all.length === 0
+    const groups: readonly IssueGroup[] = [
+      ...(all.length === 0
         ? []
-        : [{ key: "plan", label: "Today", category: null, issues: all }];
+        : [{ key: "plan", label: "Today", category: null, issues: all }]),
+      ...(due.length === 0
+        ? []
+        : [
+            {
+              key: DUE_GROUP,
+              label: "Due",
+              category: null,
+              issues: due,
+              titled: true,
+            },
+          ]),
+    ];
+
+    const rows = groups.flatMap((group) => group.issues);
 
     return {
       plan,
@@ -625,8 +647,8 @@ const viewData = (
       filters: noFilters,
       drawn: groups,
       groups,
-      rows: all,
-      total: all.length,
+      rows,
+      total: rows.length,
     };
   }
 
@@ -1477,11 +1499,18 @@ const planSave = (plan: DayPlan, change: PlanChange) => {
   }
 };
 
-/** The Day Plan Actions: `t`, and in Today `⌥↑`, `⌥↓` and `⇧T`. */
-type PlanAction = Extract<
-  IssueAction,
-  "plan" | "moveUp" | "moveDown" | "carryOver"
->;
+/** The Day Plan Actions: `t`, and in Today `⌥↑`, `⌥↓`, `⇧T` and `⇧D`. */
+const PlanAction = Schema.Literals([
+  "plan",
+  "moveUp",
+  "moveDown",
+  "carryOver",
+  "planDue",
+]);
+
+type PlanAction = typeof PlanAction.Type;
+
+const isPlanAction = Schema.is(PlanAction);
 
 /**
  * What a Day Plan Action changes, and where focus goes, or `null` when it
@@ -1502,14 +1531,17 @@ const planStep = (
     return null;
   }
 
-  if (action === "carryOver") {
+  if (action === "carryOver" || action === "planDue") {
+    const adding =
+      action === "carryOver" ? leftoverIssues(plan) : dueIssues(plan);
+
     return inToday
       ? {
           plan,
           focused: focusedId,
           change: carryOver(
             plan.issueIds,
-            leftoverIssues(plan).map((issue) => issue.id)
+            adding.map((issue) => issue.id)
           ),
         }
       : null;
@@ -3018,6 +3050,35 @@ export const IssuesViewNoDeps = Html.component({
         );
       }
 
+      if (isPlanAction(action)) {
+        const data = viewData(
+          $.queries,
+          $.props.route,
+          $.model.query,
+          $.props.display
+        );
+
+        const step = planStep(
+          $.props.route,
+          data,
+          $.model.focused,
+          targetsOf(data, $.model, only),
+          action
+        );
+
+        if (step === null) {
+          return $.model;
+        }
+
+        const save = planSave(step.plan, step.change);
+
+        // A key moves focus with the Issue; a button in the panel keeps it.
+        return $.evolve({ focused: step.focused, notice: save.notice }).run(
+          ...save.commands,
+          ...(only === undefined ? focusRow : [scroll])
+        );
+      }
+
       switch (action) {
         // Today keeps the plan's own order, with no filters or search.
         case "filter": {
@@ -3072,38 +3133,6 @@ export const IssuesViewNoDeps = Html.component({
           return $.evolve(step.model)
             .emit(...step.events)
             .run(...step.commands);
-        }
-
-        case "plan":
-        case "moveUp":
-        case "moveDown":
-        case "carryOver": {
-          const data = viewData(
-            $.queries,
-            $.props.route,
-            $.model.query,
-            $.props.display
-          );
-
-          const step = planStep(
-            $.props.route,
-            data,
-            $.model.focused,
-            targetsOf(data, $.model, only),
-            action
-          );
-
-          if (step === null) {
-            return $.model;
-          }
-
-          const save = planSave(step.plan, step.change);
-
-          // A key moves focus with the Issue; a button in the panel keeps it.
-          return $.evolve({ focused: step.focused, notice: save.notice }).run(
-            ...save.commands,
-            ...(only === undefined ? focusRow : [scroll])
-          );
         }
 
         default: {
@@ -3815,6 +3844,11 @@ export const IssuesViewNoDeps = Html.component({
                     shift: true,
                     message: Message.Requested({ action: "carryOver" }),
                   },
+                  {
+                    key: "D",
+                    shift: true,
+                    message: Message.Requested({ action: "planDue" }),
+                  },
                 ]
               : [
                   {
@@ -4096,6 +4130,18 @@ export const IssuesViewNoDeps = Html.component({
       onCheckGroup: (group: string) => Message.CheckedGroup({ group }),
       onHover: (target: IssueHover) => Message.EnteredIssue({ target }),
       onUnhover: (anchor: string) => Message.LeftIssue({ anchor }),
+      // Due's title plans all of it, as `⇧D` does.
+      groupActions: (group: IssueGroup) =>
+        group.key === DUE_GROUP
+          ? h.button
+              .class("button button-quiet group-action")
+              .attr("type", "button")
+              .on("click", Message.Requested({ action: "planDue" }))
+              .children(
+                "Plan all",
+                Keycaps(h, shortcuts.planDue.keys, h.props.mod)
+              )
+          : null,
     };
 
     const issuesWithMenu = IssueMenuArea(h, {

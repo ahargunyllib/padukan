@@ -72,6 +72,7 @@ const plan: DayPlan = {
   issueIds: [one.id, two.id, three.id],
   issues: [one, two, three],
   leftover: Option.some({ date: yesterday, issues: [four] }),
+  due: [],
 };
 
 const props = (route: IssuesRoute) => ({
@@ -256,6 +257,69 @@ describe("Today", () => {
             .resolve(SetDayPlan, {
               ...plan,
               issueIds: [one.id, two.id, three.id, four.id],
+            });
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Today's Due group", () => {
+  const five = issue(5);
+  const six = issue(6);
+  const withDue: DayPlan = { ...plan, due: [five, six] };
+
+  it("lists the due Issues under Due, where t plans one", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(todayRoute));
+          s.loaded("plan", withDue)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(HtmlLocator.role("heading", { name: /^Due/u }))
+            .toExist()
+            .click(Locator.text("Issue 6"))
+            .fireDocument("keydown", { key: "t" })
+            .expectExact(
+              save([one.id, two.id, three.id, six.id]),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(SetDayPlan, {
+              ...withDue,
+              issueIds: [one.id, two.id, three.id, six.id],
+              issues: [one, two, three, six],
+              due: [five],
+            });
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("plans every due Issue with ⇧D", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(todayRoute));
+          s.loaded("plan", withDue)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "D", shift: true })
+            .expectExact(
+              save([one.id, two.id, three.id, five.id, six.id]),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(SetDayPlan, {
+              ...withDue,
+              issueIds: [one.id, two.id, three.id, five.id, six.id],
+              issues: [one, two, three, five, six],
+              due: [],
             });
         })
       )
@@ -1164,6 +1228,7 @@ describe("A Native Issue", () => {
             issueIds: [native.id],
             issues: [native],
             leftover: Option.none(),
+            due: [],
           })
             .loaded("connections", [])
             .loaded("sources", [])
@@ -1189,6 +1254,7 @@ describe("A Native Issue", () => {
             issueIds: [native.id],
             issues: [native],
             leftover: Option.none(),
+            due: [],
           })
             .loaded("connections", [])
             .loaded("sources", [])

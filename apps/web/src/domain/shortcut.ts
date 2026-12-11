@@ -183,6 +183,12 @@ export const shortcuts = {
     group: "View",
     where: "Today",
   },
+  planDue: {
+    keys: ["⇧D"],
+    label: "Plan every Issue due today or overdue",
+    group: "View",
+    where: "Today",
+  },
   filter: { keys: ["f"], label: "Filter Issues", group: "View" },
   search: {
     keys: ["/"],

@@ -83,8 +83,9 @@ While a Selection exists, `s`, `a`, `t`, `u`, `b` and `⇧B` act on all of it, a
 | ----------- | --------------------------------------------------- |
 | `⌥↑` / `⌥↓` | Move the Issue up or down in the Day Plan           |
 | `⇧T`        | Carry over unfinished Issues from the last Day Plan |
+| `⇧D`        | Plan every Issue under Due                          |
 
-Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothing there. Away from a Mac, `⌥` is `Alt`.
+Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothing there. Under the plan, a **Due** group lists your open Issues due today or overdue that aren't planned. `j`/`k` reach them like the planned ones, `t` plans the focused one (or the Selection), and `⇧D` or the group's "Plan all" button plans them all. Away from a Mac, `⌥` is `Alt`.
 
 The Snooze and Remind me menus take a date typed in plain words as well as their choices: a day ("tomorrow", "fri", "next tue", "tue next week", "end of week"), a span ("in 3 days", "2w", "a month", "next month") or a date ("dec 20", "the 20th", "end of month", "2026-12-20"). A time of day, as in "tomorrow 9am", is read past, because a date Snooze ends at the start of that date where you are.
 
@@ -100,7 +101,7 @@ Rest the mouse on an Issue for a moment to see a preview card: its whole title, 
 
 `⌘K` opens the palette from anywhere, even from a text field. It lists its commands in groups:
 
-- **Focused Issue**: the Actions on the focused Issue or the Selection. They show only in an Issues View, and "Move up", "Move down" and "Carry over" only in Today.
+- **Focused Issue**: the Actions on the focused Issue or the Selection. They show only in an Issues View, and "Move up", "Move down", "Carry over" and "Plan every Issue due today or overdue" only in Today.
 - **View**: filter, search, clear filters, "Show as List", "Show as Board", "Group by…", "Order by…", collapse the focused Issue's group and "Expand all groups". They show only in a View that filters, which is every Issues View but Today.
 - **Go to**: every page, with its `g` shortcut, and "Go to Source…".
 - **General**: create an Issue, shortcut help and sign out.

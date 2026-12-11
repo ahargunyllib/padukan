@@ -1,6 +1,7 @@
 import type { Issue } from "@padukan/domain";
 import { IssueId } from "@padukan/domain";
 import { Option, Schema } from "effect";
+import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { ContextMenuParts } from "effect/ui/kit";
 
@@ -88,6 +89,8 @@ export interface IssueLayoutProps<M> {
   readonly onHover: (target: IssueHover) => M;
   /** The pointer left an Issue or pressed it. */
   readonly onUnhover: (anchor: string) => M;
+  /** What a titled group's title holds after its count, such as a button. */
+  readonly groupActions?: (group: IssueGroup) => View.Content<M> | null;
 }
 
 /** Sends hovers from a row or card. A touch never previews: a tap opens. */
@@ -219,7 +222,12 @@ const snoozedChip = <M>(
 
 const groupId = (group: IssueGroup) => `group-${group.key}`;
 
-const groupTitle = <M>(h: Html.H<M>, group: IssueGroup, className: string) =>
+const groupTitle = <M>(
+  h: Html.H<M>,
+  group: IssueGroup,
+  className: string,
+  actions: View.Content<M> | null = null
+) =>
   h.h2
     .class(className)
     .attrs({
@@ -229,7 +237,8 @@ const groupTitle = <M>(h: Html.H<M>, group: IssueGroup, className: string) =>
     .children(
       group.category === null ? null : statusRing(h),
       h.span.class("group-label").children(group.label),
-      h.span.class("count").children(String(group.issues.length))
+      h.span.class("count").children(String(group.issues.length)),
+      actions
     );
 
 const groupListId = (group: IssueGroup) => `group-${group.key}-issues`;
@@ -405,6 +414,14 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
 
     if (props.grouping === "none") {
       return section.children(
+        group.titled === true
+          ? groupTitle(
+              h,
+              group,
+              "issue-group-title group-title-plain",
+              props.groupActions?.(group) ?? null
+            )
+          : null,
         issueList(h, props, group, shown, showStatus),
         showMore(h, props, group, hidden)
       );

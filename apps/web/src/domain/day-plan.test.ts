@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   carryOver,
+  dueIssues,
   leftoverIssues,
   localPlanDate,
   movePlanned,
@@ -149,6 +150,7 @@ describe(plannedIssues, () => {
     issueIds: [c, a, d],
     issues: [issue(a), issue(c)],
     leftover: Option.some({ date: yesterday, issues: [issue(b), issue(d)] }),
+    due: [issue(c), issue(id(7))],
   };
 
   it("lists the planned Issues in plan order, from the plan or the leftovers", () => {
@@ -163,5 +165,16 @@ describe(plannedIssues, () => {
 
   it("offers only the leftovers not already planned", () => {
     expect(leftoverIssues(plan).map((i) => i.id)).toStrictEqual([b]);
+  });
+
+  it("offers only the due Issues not already planned, and shows one planned from there at once", () => {
+    expect(dueIssues(plan).map((i) => i.id)).toStrictEqual([id(7)]);
+    expect(
+      plannedIssues({
+        ...plan,
+        issueIds: [id(7)],
+        leftover: Option.none(),
+      }).map((i) => i.id)
+    ).toStrictEqual([id(7)]);
   });
 });

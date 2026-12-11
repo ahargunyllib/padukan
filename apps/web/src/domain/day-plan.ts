@@ -25,10 +25,31 @@ export const planDateLabel = (date: PlanDate): string => {
       });
 };
 
-/** The planned Issues in plan order. An Issue not loaded yet is left out. */
+/**
+ * The plan with `change` made to every Issue it holds: planned, left over
+ * and due. Optimistic updates use it, so Today changes with the other Views.
+ */
+export const mapPlanIssues = (
+  plan: DayPlan,
+  change: (issue: Issue) => Issue
+): DayPlan => ({
+  ...plan,
+  issues: plan.issues.map(change),
+  leftover: Option.map(plan.leftover, (leftover) => ({
+    ...leftover,
+    issues: leftover.issues.map(change),
+  })),
+  due: plan.due.map(change),
+});
+
+/**
+ * The planned Issues in plan order. An Issue not loaded yet is left out; one
+ * just planned from the leftovers or the due Issues shows at once.
+ */
 export const plannedIssues = (plan: DayPlan): readonly Issue[] => {
   const known = new Map(
     [
+      ...plan.due,
       ...plan.issues,
       ...Option.match(plan.leftover, {
         onNone: () => [],
@@ -51,6 +72,13 @@ export const leftoverIssues = (plan: DayPlan): readonly Issue[] =>
     onSome: (leftover) =>
       leftover.issues.filter((issue) => !plan.issueIds.includes(issue.id)),
   });
+
+/**
+ * The Issues due on or before the plan's date that it doesn't hold, soonest
+ * first. Today offers them under Due.
+ */
+export const dueIssues = (plan: DayPlan): readonly Issue[] =>
+  plan.due.filter((issue) => !plan.issueIds.includes(issue.id));
 
 /** What a change to a plan's order asks for, or why it can't be made. */
 export type PlanChange =
@@ -111,7 +139,7 @@ export const movePlanned = (
 
 /**
  * `⇧T`: adds the leftover Issues to the end of the plan, in their old
- * order, as many as fit.
+ * order, as many as fit. `⇧D` adds the due Issues the same way.
  */
 export const carryOver = (
   issueIds: readonly IssueId[],

@@ -43,6 +43,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 - Add any **Issue** to today's **Day Plan** with one key, then reorder it with the keyboard.
 - When you open Today, the unfinished **Issues** of the last **Day Plan** (yesterday's, or Friday's on a Monday) are offered to carry over.
+- Under the plan, Today lists your open **Issues** that are due today or overdue and aren't planned yet, overdue first. `t` plans one, and `⇧D` or "Plan all" plans them all. Linear SLAs don't count as due dates.
 - A **Day Plan** shows each **Issue**'s live **Status**, so "done" comes from the **Provider** and never has to be ticked twice.
 
 ### Agents

@@ -281,7 +281,7 @@ const CreateIssue = Tool.make("create_issue", {
 
 const GetDayPlan = Tool.make("get_day_plan", {
   description:
-    "Reads the Day Plan of one date: the Issues the User committed to, in order, each with its live Status. 'leftover' holds the unfinished Issues of the last Day Plan before it.",
+    "Reads the Day Plan of one date: the Issues the User committed to, in order, each with its live Status. 'leftover' holds the unfinished Issues of the last Day Plan before it, and 'due' the open Issues assigned to the User that are due on or before the date and aren't planned, soonest first.",
   parameters: Schema.Struct({ date: planDate }),
   success: DayPlan,
   dependencies: [McpUser],

@@ -862,6 +862,14 @@ textarea.input {
   font-weight: var(--weight-regular);
 }
 
+/* A title over a List without grouping, such as Today's Due, holds its action. */
+.group-title-plain .group-action {
+  height: 26px;
+  margin-inline-start: auto;
+  padding: 0 8px;
+  font-size: var(--text-sm);
+}
+
 /* A List group's title is a button that collapses the group. */
 .issue-group-title:has(> .group-toggle) {
   padding: 0;
