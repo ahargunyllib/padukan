@@ -3,6 +3,7 @@ import { Effect, Option, Schema, Stream } from "effect";
 import {
   Command,
   Component,
+  Head,
   Mount,
   Router,
   Subscription,
@@ -26,7 +27,12 @@ import { FollowedSourcesNav } from "#components/followed-sources-nav";
 import { IssueReveal, IssueRequest, IssuesView } from "#components/issues-view";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
-import { OpenInNewTab, RestoreFocus, SaveDisplay } from "#domain/browser";
+import {
+  OpenInNewTab,
+  RestoreFocus,
+  SaveDisplay,
+  SkipLink,
+} from "#domain/browser";
 import { localPlanDate } from "#domain/day-plan";
 import {
   Display,
@@ -37,8 +43,13 @@ import {
   Ordering,
   orderingLabels,
 } from "#domain/issue-view";
-import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
-import type { Shortcut } from "#domain/shortcut";
+import {
+  formatKeys,
+  ModKey,
+  shortcutGroups,
+  shortcuts,
+} from "#domain/shortcut";
+import type { Shortcut, ShortcutGroup } from "#domain/shortcut";
 import { isOpenCategory } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
 import type { FilterMenuItem } from "#kit/filter-menu";
@@ -84,7 +95,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   FailedSignOut: {},
   MovedFocus: {},
   ChangedDisplay: { display: Display },
-  VisitedMyIssues: { route: MyIssuesRoute },
+  ChangedRoute: { route: AppRoute, previous: AppRoute },
+  ChangedViewMenu: { open: Schema.Boolean },
   TickedClock: { today: PlanDate },
   EnteredHint: { hint: Hint },
   LeftHint: { anchor: Schema.String },
@@ -152,51 +164,45 @@ interface PaletteCommandEntry {
   readonly value: PaletteCommand;
   readonly label: string;
   readonly shortcut: Shortcut | undefined;
-  readonly group: string;
+  readonly group: ShortcutGroup;
   readonly scope: PaletteScope;
 }
 
+/** A command with a shortcut sits in the shortcut's group, as in help. */
 const fromShortcut = (
   value: PaletteCommand,
   shortcut: Shortcut,
-  group: string,
   scope: PaletteScope
 ): PaletteCommandEntry => ({
   value,
   label: shortcut.label,
   shortcut,
-  group,
+  group: shortcut.group,
   scope,
 });
 
-const ISSUE_GROUP = "Focused Issue";
-const VIEW_GROUP = "View";
-const GO_TO_GROUP = "Go to";
-const GENERAL_GROUP = "General";
+const VIEW_GROUP: ShortcutGroup = "View";
+const GO_TO_GROUP: ShortcutGroup = "Go to";
+const GENERAL_GROUP: ShortcutGroup = "General";
 
 /** The palette's commands in the order they show, grouped as Linear's are. */
 const paletteCommands: readonly PaletteCommandEntry[] = [
-  fromShortcut("detail", shortcuts.detail, ISSUE_GROUP, "issues"),
-  fromShortcut("status", shortcuts.changeStatus, ISSUE_GROUP, "issues"),
-  fromShortcut("assign", shortcuts.assign, ISSUE_GROUP, "issues"),
-  fromShortcut("comment", shortcuts.comment, ISSUE_GROUP, "issues"),
-  fromShortcut("plan", shortcuts.plan, ISSUE_GROUP, "issues"),
-  fromShortcut("open", shortcuts.open, ISSUE_GROUP, "issues"),
-  fromShortcut("copyLink", shortcuts.copyLink, ISSUE_GROUP, "issues"),
-  fromShortcut("refresh", shortcuts.refresh, ISSUE_GROUP, "issues"),
-  fromShortcut("select", shortcuts.select, ISSUE_GROUP, "issues"),
-  fromShortcut("selectGroup", shortcuts.selectGroup, ISSUE_GROUP, "issues"),
-  fromShortcut(
-    "clearSelection",
-    shortcuts.clearSelection,
-    ISSUE_GROUP,
-    "issues"
-  ),
-  fromShortcut("moveUp", shortcuts.moveUp, ISSUE_GROUP, "today"),
-  fromShortcut("moveDown", shortcuts.moveDown, ISSUE_GROUP, "today"),
-  fromShortcut("carryOver", shortcuts.carryOver, ISSUE_GROUP, "today"),
-  fromShortcut("filter", shortcuts.filter, VIEW_GROUP, "filtered"),
-  fromShortcut("search", shortcuts.search, VIEW_GROUP, "filtered"),
+  fromShortcut("detail", shortcuts.detail, "issues"),
+  fromShortcut("status", shortcuts.changeStatus, "issues"),
+  fromShortcut("assign", shortcuts.assign, "issues"),
+  fromShortcut("comment", shortcuts.comment, "issues"),
+  fromShortcut("plan", shortcuts.plan, "issues"),
+  fromShortcut("open", shortcuts.open, "issues"),
+  fromShortcut("copyLink", shortcuts.copyLink, "issues"),
+  fromShortcut("refresh", shortcuts.refresh, "issues"),
+  fromShortcut("select", shortcuts.select, "issues"),
+  fromShortcut("selectGroup", shortcuts.selectGroup, "issues"),
+  fromShortcut("clearSelection", shortcuts.clearSelection, "issues"),
+  fromShortcut("moveUp", shortcuts.moveUp, "today"),
+  fromShortcut("moveDown", shortcuts.moveDown, "today"),
+  fromShortcut("carryOver", shortcuts.carryOver, "today"),
+  fromShortcut("filter", shortcuts.filter, "filtered"),
+  fromShortcut("search", shortcuts.search, "filtered"),
   {
     value: "clearFilters",
     label: "Clear filters",
@@ -204,12 +210,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
     group: VIEW_GROUP,
     scope: "filtered",
   },
-  fromShortcut(
-    "collapseGroup",
-    shortcuts.collapseGroup,
-    VIEW_GROUP,
-    "filtered"
-  ),
+  fromShortcut("collapseGroup", shortcuts.collapseGroup, "filtered"),
   {
     value: "expandGroups",
     label: "Expand all groups",
@@ -217,24 +218,14 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
     group: VIEW_GROUP,
     scope: "filtered",
   },
-  fromShortcut("goToMyIssues", shortcuts.goToMyIssues, GO_TO_GROUP, "always"),
-  fromShortcut("goToToday", shortcuts.goToToday, GO_TO_GROUP, "always"),
-  fromShortcut(
-    "goToUnassigned",
-    shortcuts.goToUnassigned,
-    GO_TO_GROUP,
-    "always"
-  ),
-  fromShortcut("goToSources", shortcuts.goToSources, GO_TO_GROUP, "always"),
-  fromShortcut(
-    "goToConnections",
-    shortcuts.goToConnections,
-    GO_TO_GROUP,
-    "always"
-  ),
-  fromShortcut("goToMcp", shortcuts.goToMcp, GO_TO_GROUP, "always"),
-  fromShortcut("createIssue", shortcuts.create, GENERAL_GROUP, "always"),
-  fromShortcut("help", shortcuts.help, GENERAL_GROUP, "always"),
+  fromShortcut("goToMyIssues", shortcuts.goToMyIssues, "always"),
+  fromShortcut("goToToday", shortcuts.goToToday, "always"),
+  fromShortcut("goToUnassigned", shortcuts.goToUnassigned, "always"),
+  fromShortcut("goToSources", shortcuts.goToSources, "always"),
+  fromShortcut("goToConnections", shortcuts.goToConnections, "always"),
+  fromShortcut("goToMcp", shortcuts.goToMcp, "always"),
+  fromShortcut("createIssue", shortcuts.create, "always"),
+  fromShortcut("help", shortcuts.help, "always"),
   {
     value: "signOut",
     label: "Sign out",
@@ -445,6 +436,17 @@ const sidebarButton = <M>(
       Keycaps(h, options.shortcut.keys, options.mod)
     );
 
+/** Keyboard help: every shortcut, under the palette's groups. */
+const helpGroups = shortcutGroups.map((group) => ({
+  group,
+  shortcuts: Object.values<Shortcut>(shortcuts).filter(
+    (shortcut) => shortcut.group === group
+  ),
+}));
+
+const helpGroupId = (group: ShortcutGroup) =>
+  `help-${group.toLowerCase().replaceAll(" ", "-")}`;
+
 /** A link to a View. Hovering it shows its `g` shortcut. */
 const viewLink = (
   h: Html.H<typeof ShellMessage.Type>,
@@ -496,6 +498,10 @@ const isIssuesRoute = Schema.is(IssuesRoute);
 const issuesViewKey = (route: IssuesRouteType) =>
   route._tag === "Source" ? `Source-${route.params.id}` : route._tag;
 
+/** The Issues View a route shows, or `null` for any other page. */
+const viewKeyOf = (route: AppRoute) =>
+  isIssuesRoute(route) ? issuesViewKey(route) : null;
+
 const signOut = SignOut.make({}).pipe(
   Command.match({
     onSuccess: () => ShellMessage.PressedClose(),
@@ -538,13 +544,18 @@ export const Shell = Html.component({
     today: PlanDate,
     /** The sidebar tooltip the pointer rests on. */
     hint: Hover(Hint),
+    /** An Issues View's modal menu is open, so the sidebar is inert. */
+    viewMenuOpen: Schema.Boolean,
   }),
   message: ShellMessage,
 }).make({
   onPropsChange: (props, previous) =>
-    props.route._tag === "MyIssues" && props.route !== previous.route
-      ? ShellMessage.VisitedMyIssues({ route: props.route })
-      : undefined,
+    props.route === previous.route
+      ? undefined
+      : ShellMessage.ChangedRoute({
+          route: props.route,
+          previous: previous.route,
+        }),
   init: ($) => ({
     display: $.props.display,
     myIssues:
@@ -559,6 +570,7 @@ export const Shell = Html.component({
     reveal: null,
     today: $.props.today,
     hint: noHover,
+    viewMenuOpen: false,
   }),
   update: {
     PressedOpenPalette: ($) => $.evolve({ overlay: "palette", flash: null }),
@@ -676,7 +688,7 @@ export const Shell = Html.component({
           onNone: () =>
             closed
               .evolve({
-                flash: `${issue.key} is ${issue.status.name}. It lives only in Padukan, so there's no other page to open.`,
+                flash: `${issue.key} is ${issue.status.name}. It lives only in Padukan, so there’s no other page to open.`,
               })
               .run(restoreFocus),
           onSome: (url) => closed.run(OpenInNewTab.make({ url }), restoreFocus),
@@ -706,13 +718,25 @@ export const Shell = Html.component({
     MovedFocus: ($) => $.model,
     ChangedDisplay: ($, { display }) =>
       $.evolve({ display }).run(SaveDisplay.make({ display })),
-    VisitedMyIssues: ($, { route }) =>
-      $.evolve({ myIssues: withoutSignInError(route) }),
+    // A new Issues View starts with its menus closed, so the sidebar is
+    // live again; the same View, with new filters, keeps its menu.
+    ChangedRoute: ($, { route, previous }) => {
+      const next =
+        viewKeyOf(route) === viewKeyOf(previous)
+          ? $.model
+          : { ...$.model, viewMenuOpen: false };
+
+      return route._tag === "MyIssues"
+        ? $.set({ ...next, myIssues: withoutSignInError(route) })
+        : $.set(next);
+    },
+    ChangedViewMenu: ($, { open }) => $.evolve({ viewMenuOpen: open }),
     TickedClock: ($, { today }) =>
       today === $.model.today ? $.model : $.evolve({ today }),
     FailedSignOut: ($) =>
       $.evolve({
-        notice: "Signing out failed. Check your connection and try again.",
+        notice:
+          "Signing out failed. Check your internet connection and try again.",
       }),
     EnteredHint: ($, { hint: item }) =>
       $.evolve({
@@ -724,6 +748,9 @@ export const Shell = Html.component({
     CooledHint: ($) => $.evolve({ hint: hoverCooled }),
     PlacedHint: ($) => $.model,
   },
+  // Each page sets its own title; only "Page not found" is drawn here.
+  head: ($) =>
+    $.props.route._tag === "NotFound" ? [Head.title("Page not found")] : [],
   subscriptions: ({ model }) => [
     ...hoverSubscriptions("hint", model.hint, {
       delay: HINT_DELAY,
@@ -803,15 +830,22 @@ export const Shell = Html.component({
         onEmit: {
           ChangedDisplay: ({ display }) =>
             ShellMessage.ChangedDisplay({ display }),
+          ChangedMenu: ({ open }) => ShellMessage.ChangedViewMenu({ open }),
         },
       });
 
     return h.div.class("shell").children(
-      // While an overlay is open the page behind it is inert, so Tab
-      // stays in the overlay and a screen reader reads only the overlay.
+      // Every page's heading is `#view-title`; the link skips the sidebar.
+      h.a
+        .class("skip-link")
+        .attr("href", "#view-title")
+        .onMount(SkipLink())
+        .children("Skip to content"),
+      // While an overlay or a View's modal menu is open the sidebar is
+      // inert, so Tab stays in it and a screen reader reads only it.
       h.header
         .class("sidebar")
-        .attr("inert", blocked ? "" : undefined)
+        .attr("inert", blocked || model.viewMenuOpen ? "" : undefined)
         .children(
           h.a
             .class("brand")
@@ -820,7 +854,7 @@ export const Shell = Html.component({
           h.div.class("sidebar-actions").children(
             sidebarButton(h, {
               className: "sidebar-button sidebar-button-new",
-              label: "New Issue",
+              label: "Create Issue",
               shortcut: shortcuts.create,
               mod: h.props.mod,
               message: ShellMessage.PressedCreate(),
@@ -859,7 +893,21 @@ export const Shell = Html.component({
                     label: "Unassigned",
                     current: h.props.route._tag === "Unassigned",
                     shortcut: shortcuts.goToUnassigned,
-                  }),
+                  })
+                ),
+              FollowedSourcesNav(h, {
+                props: {
+                  current:
+                    h.props.route._tag === "Source"
+                      ? h.props.route.params.id
+                      : null,
+                },
+              }),
+              // The pages that set Padukan up, apart from the Issue Views.
+              h.nav
+                .class("views sidebar-settings")
+                .attr("aria-label", "Settings")
+                .children(
                   viewLink(h, {
                     href: AppRoute.Sources.href({}),
                     label: "Sources",
@@ -880,27 +928,22 @@ export const Shell = Html.component({
                     current: h.props.route._tag === "AccessTokens",
                     shortcut: shortcuts.goToMcp,
                   })
-                ),
-              FollowedSourcesNav(h, {
-                props: {
-                  current:
-                    h.props.route._tag === "Source"
-                      ? h.props.route.params.id
-                      : null,
-                },
-              })
+                )
             ),
           h.div.class("sidebar-footer").children(
             SyncDriver(h, {}),
             sidebarButton(h, {
               className: "sidebar-button sidebar-button-shortcuts",
-              label: "Shortcuts",
+              label: shortcuts.help.label,
               shortcut: shortcuts.help,
               mod: h.props.mod,
               message: ShellMessage.PressedOpenHelp(),
             }),
             h.div.class("account").children(
-              h.span.class("user").children(h.props.user.name),
+              h.span
+                .class("user")
+                .attr("title", h.props.user.name)
+                .children(h.props.user.name),
               h.button
                 .class("link-button")
                 .attr("type", "button")
@@ -913,24 +956,26 @@ export const Shell = Html.component({
         .class("content")
         .attr("inert", blocked ? "" : undefined)
         .children(
-          model.notice === null && model.flash === null
-            ? null
-            : h.div
-                .class("shell-messages")
-                .children(
-                  model.notice === null
-                    ? null
-                    : h.p
-                        .class("alert")
-                        .attr("role", "alert")
-                        .children(model.notice),
-                  model.flash === null
-                    ? null
-                    : h.p
-                        .class("notice")
-                        .attr("role", "status")
-                        .children(model.flash)
-                ),
+          // Both live regions stay mounted, so a screen reader hears each
+          // message that appears in them.
+          h.div
+            .attr("role", "alert")
+            .children(
+              model.notice === null
+                ? null
+                : h.div
+                    .class("shell-messages")
+                    .children(h.p.class("alert").children(model.notice))
+            ),
+          h.div
+            .attr("role", "status")
+            .children(
+              model.flash === null
+                ? null
+                : h.div
+                    .class("shell-messages")
+                    .children(h.p.class("notice").children(model.flash))
+            ),
           AppRoute.match(h.props.route, {
             MyIssues: (route) => issuesView(route),
             Unassigned: (route) => issuesView(route),
@@ -963,10 +1008,13 @@ export const Shell = Html.component({
                   h.div
                     .class("empty")
                     .children(
-                      h.h1.class("empty-title").children("Page not found"),
+                      h.h1
+                        .class("empty-title")
+                        .attr("id", "view-title")
+                        .children("Page not found"),
                       h.p
                         .class("muted")
-                        .children("This address doesn't match any View."),
+                        .children("This address doesn’t match any View."),
                       h.a
                         .class("button")
                         .attr("href", AppRoute.MyIssues.href({}))
@@ -1034,26 +1082,53 @@ export const Shell = Html.component({
                       .on("click", ShellMessage.PressedClose())
                       .children("Close", h.kbd.children("Esc"))
                   ),
-                h.ul
-                  .class("help-list")
-                  .children(
-                    Object.values(shortcuts).map((shortcut) =>
-                      h.li
-                        .key(shortcut.label)
+                helpGroups.map(({ group, shortcuts: own }) =>
+                  h.section
+                    .key(group)
+                    .class("help-group")
+                    .attr("aria-labelledby", helpGroupId(group))
+                    .children(
+                      h.h3
+                        .class("help-group-title")
+                        .attr("id", helpGroupId(group))
+                        .children(group),
+                      h.ul
+                        .class("help-list")
                         .children(
-                          h.span.children(shortcut.label),
-                          h.span
-                            .class("help-keys")
-                            .children(Keycaps(h, shortcut.keys, h.props.mod))
+                          own.map((shortcut) =>
+                            h.li
+                              .key(shortcut.label)
+                              .children(
+                                h.span.children(
+                                  shortcut.label,
+                                  shortcut.where === undefined
+                                    ? null
+                                    : h.span
+                                        .class("help-where")
+                                        .children(shortcut.where)
+                                ),
+                                h.span
+                                  .class("help-keys")
+                                  .children(
+                                    Keycaps(h, shortcut.keys, h.props.mod)
+                                  )
+                              )
+                          )
                         )
                     )
-                  )
+                )
               )
           )
         : null,
       blocked
         ? null
-        : HintPopup(h, model.hint.shown, h.props.mod, ShellMessage.PlacedHint())
+        : HintPopup(
+            h,
+            model.hint.shown,
+            h.props.mod,
+            ShellMessage.PlacedHint(),
+            model.hint.warm
+          )
     );
   },
 });

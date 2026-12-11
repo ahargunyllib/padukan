@@ -1,5 +1,5 @@
-import { Issue } from "@padukan/domain";
-import { DateTime, Option, Schema } from "effect";
+import { Issue, IssueId } from "@padukan/domain";
+import { DateTime, Effect, Option, Predicate, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
@@ -48,6 +48,7 @@ export const IssuePanelMessage = UiSchema.TaggedEnum({
   Sent: {},
   FailedSend: {},
   MovedFocus: {},
+  ClickedRetry: {},
   EnteredHint: { hint: Hint },
   LeftHint: { anchor: Schema.String },
   ElapsedHint: {},
@@ -68,9 +69,32 @@ const hintEvents: HintEvents<typeof IssuePanelMessage.Type> = {
 
 const CommentBox = Html.ref("CommentBox", "textarea");
 
+const PanelRoot = Html.ref("IssuePanel", "aside");
+
 const focusCommentBox = HtmlCommand.focus(CommentBox, () =>
   Message.MovedFocus()
 );
+
+/**
+ * Whether the panel covers the whole screen, as on a phone. There it takes
+ * focus as it opens; on a wider screen the list keeps it, for `j` and `k`.
+ */
+const coversScreen = () =>
+  Predicate.isFunction(globalThis.matchMedia) &&
+  globalThis.matchMedia("(max-width: 720px)").matches;
+
+/** Reads the Issue's description and Comments from its Provider again. */
+const RetryDetail = Command.make(
+  "web/RetryIssueDetail",
+  { args: { id: IssueId } },
+  ({ id }) =>
+    IssueDetailQuery.invalidate({ params: { id } }).pipe(
+      Effect.as(Component.noop)
+    )
+);
+
+/** Widths of the description's placeholder lines, as a paragraph runs. */
+const skeletonLines = [94, 88, 91, 54];
 
 /** `⌘Enter` sends from inside the box; `Esc` leaves it. */
 const commentKeys = HtmlKeyboard.shortcuts([
@@ -106,6 +130,31 @@ const property = <M>(
     .class("issue-property")
     .children(h.dt.children(name), h.dd.children(value));
 
+/**
+ * A property the panel can change, such as Status: its value is the button,
+ * as in Linear. A click sends what the key does; the tooltip names the key.
+ */
+const propertyButton = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly anchor: string;
+    readonly name: string;
+    readonly value: string;
+    readonly action: string;
+    readonly keys: readonly string[];
+    readonly onClick: M;
+  },
+  events: HintEvents<M>
+) =>
+  withHint(
+    h.button.class("issue-property-button").attrs({
+      type: "button",
+      "aria-label": `${options.name}: ${options.value}. ${options.action}`,
+    }),
+    hint(options.anchor, options.action, options.keys),
+    events
+  ).on("click", options.onClick);
+
 /** A button for one of the panel's Actions, with its key beside it. */
 const actionButton = <M>(
   h: Html.H<M>,
@@ -123,9 +172,9 @@ const actionButton = <M>(
 /**
  * The detail panel: the focused Issue's description and Comments, read live
  * from its Provider, and a box to write a Comment. Its buttons add the Issue
- * to today's Day Plan, change its Status or assignee and open it in its
- * Provider, for whoever reaches for the pointer instead of `t`, `s`, `a`
- * and `o`.
+ * to today's Day Plan and open it in its Provider; its Status and assignee
+ * are buttons that change them. They serve whoever reaches for the pointer
+ * instead of `t`, `o`, `s` and `a`.
  */
 export const IssuePanelNoDeps = Html.component({
   name: "IssuePanel",
@@ -164,7 +213,17 @@ export const IssuePanelNoDeps = Html.component({
       hint: noHover,
     });
 
-    return $.props.compose > 0 ? model.run(focusCommentBox) : model;
+    if ($.props.compose > 0) {
+      return model.run(focusCommentBox);
+    }
+
+    return coversScreen()
+      ? model.run(
+          HtmlCommand.focus(PanelRoot, () => Message.MovedFocus(), {
+            preventScroll: true,
+          })
+        )
+      : model;
   },
   onPropsChange: (props, previous) =>
     props.compose > previous.compose ? Message.RequestedCompose() : undefined,
@@ -200,9 +259,10 @@ export const IssuePanelNoDeps = Html.component({
     FailedSend: ($) =>
       $.evolve({
         sending: false,
-        error: `Couldn't add the Comment. Press ${formatKeys(shortcuts.send.keys, $.props.mod)} to try again.`,
+        error: `Couldn’t add the Comment. Press ${formatKeys(shortcuts.send.keys, $.props.mod)} to try again.`,
       }),
     MovedFocus: ($) => $.model,
+    ClickedRetry: ($) => $.run(RetryDetail.make({ id: $.props.issue.id })),
     EnteredHint: ($, { hint: item }) =>
       $.evolve({
         hint: (hover) => hoverEntered(hover, item, { instantWhenWarm: true }),
@@ -222,17 +282,17 @@ export const IssuePanelNoDeps = Html.component({
     const { issue } = h.props;
     const { sending } = model;
 
+    // `tabindex` lets it take focus as it opens over a phone's screen.
     return h.aside
+      .ref(PanelRoot)
       .class("issue-panel")
-      .attrs({ "aria-label": `${issue.key} details` })
+      .attrs({ "aria-label": `${issue.key} details`, tabindex: "-1" })
       .children(
         h.header.class("issue-panel-header").children(
+          // The Source is a property below, beside its Connection.
           h.p
             .class("issue-panel-meta")
-            .children(
-              h.span.class("issue-key").children(issue.key),
-              h.span.children(issue.sourceName)
-            ),
+            .children(h.span.class("issue-key").children(issue.key)),
           withHint(
             h.button
               .class("button button-quiet")
@@ -275,20 +335,6 @@ export const IssuePanelNoDeps = Html.component({
               h.props.mod,
               Message.ClickedAction({ action: "plan" })
             ),
-            actionButton(
-              h,
-              "Change Status",
-              shortcuts.changeStatus.keys,
-              h.props.mod,
-              Message.ClickedAction({ action: "status" })
-            ),
-            actionButton(
-              h,
-              "Change assignee",
-              shortcuts.assign.keys,
-              h.props.mod,
-              Message.ClickedAction({ action: "assign" })
-            ),
             Option.isSome(issue.url)
               ? actionButton(
                   h,
@@ -303,12 +349,22 @@ export const IssuePanelNoDeps = Html.component({
           property(
             h,
             "Status",
-            h.span
-              .class("issue-property-status")
+            propertyButton(
+              h,
+              {
+                anchor: "hint-panel-status",
+                name: "Status",
+                value: issue.status.name,
+                action: "Change Status",
+                keys: shortcuts.changeStatus.keys,
+                onClick: Message.ClickedAction({ action: "status" }),
+              },
+              hintEvents
+            )
               .attr("data-category", issue.status.category)
               .children(
                 h.span.class("status-icon").attr("aria-hidden", "true"),
-                issue.status.name
+                h.span.class("issue-property-value").children(issue.status.name)
               )
           ),
           property(
@@ -322,7 +378,28 @@ export const IssuePanelNoDeps = Html.component({
                 priorityLabel(priorityValue(issue))
               )
           ),
-          property(h, "Assignee", assigneeLabels[issue.assignee]),
+          property(
+            h,
+            "Assignee",
+            propertyButton(
+              h,
+              {
+                anchor: "hint-panel-assignee",
+                name: "Assignee",
+                value: assigneeLabels[issue.assignee],
+                action: "Change assignee",
+                keys: shortcuts.assign.keys,
+                onClick: Message.ClickedAction({ action: "assign" }),
+              },
+              hintEvents
+            )
+              .attr("data-empty", issue.assignee === "nobody" ? "" : undefined)
+              .children(
+                h.span
+                  .class("issue-property-value")
+                  .children(assigneeLabels[issue.assignee])
+              )
+          ),
           Option.match(issue.dueOn, {
             onNone: () => null,
             onSome: (day) =>
@@ -343,12 +420,46 @@ export const IssuePanelNoDeps = Html.component({
           )
         ),
         AsyncResult.match(h.queries.detail, {
-          onInitial: () => h.p.class("muted").children("Loading…"),
-          onFailure: () =>
-            h.p
-              .class("alert")
-              .attr("role", "alert")
-              .children("Couldn't load the details from the Provider."),
+          // The description's and Comments' shape, so nothing jumps as
+          // `j` and `k` move the panel from Issue to Issue.
+          onInitial: () =>
+            h.div
+              .class("issue-panel-loading")
+              .attr("aria-busy", "true")
+              .children(
+                h.p.class("visually-hidden").children("Loading…"),
+                h.div
+                  .class("issue-panel-skeleton")
+                  .attr("aria-hidden", "true")
+                  .children(
+                    skeletonLines.map((width, index) =>
+                      h.span
+                        .key(String(index))
+                        .class("skeleton-bar")
+                        .attr("style", `width: ${width}%`)
+                    )
+                  ),
+                h.h3
+                  .class("issue-panel-section")
+                  .attr("aria-hidden", "true")
+                  .children("Comments"),
+                h.span.class("skeleton-block").attr("aria-hidden", "true")
+              ),
+          onFailure: ({ waiting }) =>
+            h.div.class("issue-panel-failure").children(
+              h.p
+                .class("alert")
+                .attr("role", "alert")
+                .children("Couldn’t load the details from its Provider."),
+              h.button
+                .class("button")
+                .attrs({
+                  type: "button",
+                  "aria-busy": waiting ? "true" : undefined,
+                })
+                .on("click", Message.ClickedRetry())
+                .children(waiting ? "Trying again…" : "Try again")
+            ),
           onSuccess: ({ value: detail }) => [
             Option.match(detail.description, {
               onNone: () => h.p.class("muted").children("No description."),
@@ -425,7 +536,13 @@ export const IssuePanelNoDeps = Html.component({
                 .children(sending ? "Sending…" : "Comment")
             )
           ),
-        HintPopup(h, model.hint.shown, h.props.mod, Message.MovedFocus())
+        HintPopup(
+          h,
+          model.hint.shown,
+          h.props.mod,
+          Message.MovedFocus(),
+          model.hint.warm
+        )
       );
   },
 });

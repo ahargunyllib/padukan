@@ -1,16 +1,31 @@
-import { Schema } from "effect";
+import { StatusCategory } from "@padukan/domain";
+import { Predicate, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 /**
- * One option in a {@link FilterMenu}. `prefix` is quiet text before the
- * label, such as an Issue's key; `hint` is quiet text at the end of the
- * row, such as a Status Category; `kbd` is a shortcut drawn as a keycap, as
- * in the command palette. Typing matches the prefix, label and group.
+ * A picture before an item's label, drawn as the Issue rows draw it: a
+ * Status Category's ring, or a priority's bars (`"1"` to `"4"`, or
+ * `"none"`). Props are data, so the menu draws it from this.
+ */
+export const FilterMenuIcon = Schema.TaggedUnion({
+  Status: { category: StatusCategory },
+  Priority: { priority: Schema.String },
+});
+
+export type FilterMenuIcon = typeof FilterMenuIcon.Type;
+
+/**
+ * One option in a {@link FilterMenu}. `icon` is a picture before the label,
+ * such as a Status's ring; `prefix` is quiet text before the label, such as
+ * an Issue's key; `hint` is quiet text at the end of the row, such as a
+ * count; `kbd` is a shortcut drawn as a keycap, as in the command palette.
+ * Typing matches the prefix, label and group.
  */
 export const FilterMenuItem = Schema.Struct({
   value: Schema.String,
   label: Schema.String,
+  icon: Schema.optional(FilterMenuIcon),
   prefix: Schema.optional(Schema.String),
   hint: Schema.optional(Schema.String),
   kbd: Schema.optional(Schema.String),
@@ -28,7 +43,8 @@ export const FilterMenuMessage = UiSchema.TaggedEnum({
   PressedClose: {},
   HoveredItem: { index: Schema.Int },
   ClickedItem: { value: Schema.String },
-  FocusedInput: {},
+  PressedTab: {},
+  MovedFocus: {},
 });
 
 export const FilterMenuEvents = UiSchema.TaggedEnum({
@@ -39,6 +55,18 @@ export const FilterMenuEvents = UiSchema.TaggedEnum({
 });
 
 const FilterInput = Html.ref("FilterMenuInput", "input");
+
+const MenuDialog = Html.ref("FilterMenuDialog", "div");
+
+const onFocus = () => FilterMenuMessage.MovedFocus();
+
+/**
+ * Whether the main pointer is a finger. There the software keyboard would
+ * cover a short list the user only wants to tap.
+ */
+const isTouch = () =>
+  Predicate.isFunction(globalThis.matchMedia) &&
+  globalThis.matchMedia("(pointer: coarse)").matches;
 
 /**
  * The items whose prefix, label or group contains every word of the filter,
@@ -64,15 +92,41 @@ export const filterItems = (
 
 const optionId = (index: number) => `filter-menu-option-${index}`;
 
+/**
+ * An item's icon in a fixed box. Once one item has an icon every item gets
+ * the box, so the labels line up. The label names the item, so the icon is
+ * hidden from screen readers.
+ */
+const iconBox = <M>(h: Html.H<M>, icon: FilterMenuIcon | undefined) => {
+  const box = h.span.class("menu-icon").attr("aria-hidden", "true");
+
+  if (icon === undefined) {
+    return box;
+  }
+
+  return FilterMenuIcon.match(icon, {
+    // The ring takes its look from the category around it, as in a row.
+    Status: ({ category }) =>
+      box.attr("data-category", category).children(h.span.class("status-icon")),
+    Priority: ({ priority }) =>
+      box.children(
+        h.span
+          .class("priority-icon")
+          .attr("data-priority", priority)
+          .children(h.span, h.span, h.span)
+      ),
+  });
+};
+
 const clamp = (index: number, length: number) =>
   length === 0 ? 0 : Math.min(Math.max(index, 0), length - 1);
 
 /**
- * Keys the input hears. `j`, `k` and the digits move and pick while the
- * filter is empty; once something is typed they are text, so a filter can
- * still contain them.
+ * Keys the input hears, and the menu itself while it holds focus. `j`, `k`
+ * and the digits move and pick while the filter is empty; once something is
+ * typed they are text, so a filter can still contain them.
  */
-const inputKeys = (filterIsEmpty: boolean) =>
+const menuKeys = (filterIsEmpty: boolean) =>
   HtmlKeyboard.shortcuts(
     [
       { key: "ArrowDown", message: FilterMenuMessage.PressedNext() },
@@ -81,6 +135,8 @@ const inputKeys = (filterIsEmpty: boolean) =>
       { key: "p", ctrl: true, message: FilterMenuMessage.PressedPrevious() },
       { key: "Enter", message: FilterMenuMessage.PressedPick() },
       { key: "Escape", message: FilterMenuMessage.PressedClose() },
+      // The menu is modal: `Tab` and `Shift+Tab` stay inside it.
+      { key: "Tab", message: FilterMenuMessage.PressedTab() },
       ...(filterIsEmpty
         ? [
             { key: "j", message: FilterMenuMessage.PressedNext() },
@@ -98,8 +154,10 @@ const inputKeys = (filterIsEmpty: boolean) =>
 /**
  * A filterable list: type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to
  * pick, `Esc` to close, `1`–`9` to pick directly. It opens with `selected`
- * highlighted and focuses its input. The parent decides what a pick does
- * and when the menu closes.
+ * highlighted and focuses its input. On a touch screen it focuses the menu
+ * instead, so the software keyboard stays closed until the input is tapped,
+ * unless `focusInputOnTouch` asks for typing first. The parent decides what
+ * a pick does and when the menu closes.
  */
 export const FilterMenu = Html.component({
   name: "FilterMenu",
@@ -113,6 +171,8 @@ export const FilterMenu = Html.component({
     /** Values drawn with a check: a menu that toggles several, such as filters. */
     checked: Schema.optional(Schema.Array(Schema.String)),
     emptyText: Schema.String,
+    /** Focuses the input on a touch screen too, for a menu used by typing. */
+    focusInputOnTouch: Schema.optional(Schema.Boolean),
   }),
   model: Schema.Struct({
     filter: Schema.String,
@@ -126,8 +186,12 @@ export const FilterMenu = Html.component({
       (item) => item.value === $.props.selected
     );
 
-    return $.set({ filter: "", highlighted: Math.max(index, 0) }).run(
-      HtmlCommand.focus(FilterInput, () => FilterMenuMessage.FocusedInput())
+    const model = $.set({ filter: "", highlighted: Math.max(index, 0) });
+
+    return model.run(
+      $.props.focusInputOnTouch !== true && isTouch()
+        ? HtmlCommand.focus(MenuDialog, onFocus)
+        : HtmlCommand.focus(FilterInput, onFocus)
     );
   },
   update: {
@@ -167,17 +231,27 @@ export const FilterMenu = Html.component({
     PressedClose: ($) => $.emit(FilterMenuEvents.Closed()),
     HoveredItem: ($, { index }) => $.evolve({ highlighted: index }),
     ClickedItem: ($, { value }) => $.emit(FilterMenuEvents.Picked({ value })),
-    FocusedInput: ($) => $.model,
+    PressedTab: ($) => $.model,
+    MovedFocus: ($) => $.model,
   },
   view: (h, model) => {
     const visible = filterItems(h.props.items, model.filter);
     const highlighted = clamp(model.highlighted, visible.length);
 
+    const keys = menuKeys(model.filter === "");
+    const hasIcons = h.props.items.some((item) => item.icon !== undefined);
+
     return h.div
+      .ref(MenuDialog)
       .class("menu")
-      .attr("role", "dialog")
-      .attr("aria-modal", "true")
-      .attr("aria-label", h.props.label)
+      .attrs({
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": h.props.label,
+        // Takes focus on a touch screen; the same keys work from here.
+        tabindex: "-1",
+      })
+      .on("keydown", keys, { preventDefault: true })
       .children(
         h.props.crumb === undefined
           ? null
@@ -198,16 +272,16 @@ export const FilterMenu = Html.component({
             "aria-activedescendant":
               visible.length === 0 ? "" : optionId(highlighted),
             autocomplete: "off",
+            autocapitalize: "off",
             spellcheck: "false",
+            enterkeyhint: "go",
             placeholder: h.props.placeholder,
           })
           .value(model.filter)
           .on("input", ({ value }) =>
             FilterMenuMessage.UpdatedFilter({ filter: value })
           )
-          .on("keydown", inputKeys(model.filter === ""), {
-            preventDefault: true,
-          }),
+          .on("keydown", keys, { preventDefault: true }),
         visible.length === 0
           ? h.p.class("menu-empty").children(h.props.emptyText)
           : h.ul
@@ -253,6 +327,7 @@ export const FilterMenu = Html.component({
                             .class("menu-check")
                             .attr("aria-hidden", "true")
                             .attr("data-checked", checked ? "" : undefined),
+                      hasIcons ? iconBox(h, item.icon) : null,
                       item.prefix === undefined
                         ? null
                         : h.span.class("menu-prefix").children(item.prefix),

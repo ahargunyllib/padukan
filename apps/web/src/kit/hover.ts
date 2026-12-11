@@ -31,6 +31,8 @@ export const hint = (
  * Where the pointer rests. `pending` waits out the delay; `shown` is on
  * screen. `warm` stays true for a moment after one closes, so moving to
  * the next element shows its Hint at once, as a row of tooltips should.
+ * While something shows, `warm` says it showed at once, so it skips its
+ * fade in too.
  */
 export const Hover = <A extends Schema.Top>(item: A) =>
   Schema.Struct({
@@ -70,11 +72,11 @@ export const hoverLeft = <A extends Anchored>(
     ? { pending: null, shown: null, warm: hover.shown !== null }
     : hover;
 
-/** The delay passed: show what waited. */
+/** The delay passed: show what waited. It fades in, since it waited. */
 export const hoverElapsed = <A>(hover: Hover<A>): Hover<A> =>
   hover.pending === null
     ? hover
-    : { pending: null, shown: hover.pending, warm: true };
+    : { pending: null, shown: hover.pending, warm: false };
 
 /** The warm moment ended. */
 export const hoverCooled = <A>(hover: Hover<A>): Hover<A> =>
@@ -171,6 +173,8 @@ export const HoverPopup = <M>(
     readonly align?: "start" | "center";
     readonly className: string;
     readonly onPlaced: M;
+    /** It showed at once, as the last one closed, so it skips its fade in. */
+    readonly warm?: boolean | undefined;
   }
 ) => {
   const args = Positioning.trackArgs(
@@ -185,6 +189,7 @@ export const HoverPopup = <M>(
     .attrs({
       role: "tooltip",
       "data-side": options.side,
+      "data-warm": options.warm === true ? "" : undefined,
       style: Positioning.positionerStyle(args.positionMethod),
     })
     .onMount(
@@ -192,12 +197,16 @@ export const HoverPopup = <M>(
     );
 };
 
-/** A tooltip: the Hint's label and its keys. */
+/**
+ * A tooltip: the Hint's label and its keys. Pass the Hover's `warm` as
+ * `warm`, so a tooltip that showed at once skips its fade in.
+ */
 export const HintPopup = <M>(
   h: Html.H<M>,
   shown: Hint | null,
   mod: ModKey,
-  onPlaced: M
+  onPlaced: M,
+  warm = false
 ) =>
   shown === null
     ? null
@@ -206,6 +215,7 @@ export const HintPopup = <M>(
         side: shown.side,
         className: "hint",
         onPlaced,
+        warm,
       }).children(
         h.span.children(shown.label),
         shown.keys.length === 0

@@ -7,6 +7,8 @@ import { Html } from "effect/ui/html";
 import { IssueDetailQuery } from "#api/queries/issue-detail";
 import { priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
+import { shortcuts } from "#domain/shortcut";
+import { Keycaps } from "#kit/keycaps";
 import { MarkdownText } from "#kit/markdown";
 
 const assigneeText: Record<Issue["assignee"], string> = {
@@ -25,9 +27,20 @@ const dueText = (day: string) => {
 };
 
 /**
+ * The keys that act on the Issue, each with what it does. They act on the
+ * focused Issue, so the card shows them only for that one.
+ */
+const keyHints = [
+  { keys: shortcuts.detail.keys, label: "Details" },
+  { keys: shortcuts.changeStatus.keys, label: "Status" },
+  { keys: shortcuts.plan.keys, label: "Today" },
+];
+
+/**
  * What hovering an Issue shows: its whole title, its facts and the start of
  * its description. The description is read live from the Provider, so the
- * card opens only after the pointer rests on the Issue.
+ * card opens only after the pointer rests on the Issue. A touch never opens
+ * it, so its keys show only to a mouse or pen.
  */
 export const IssuePreviewNoDeps = Html.component({
   name: "IssuePreview",
@@ -36,6 +49,8 @@ export const IssuePreviewNoDeps = Html.component({
     label: Schema.String,
     /** Whether the Issue is in today's Day Plan. */
     planned: Schema.Boolean,
+    /** Whether the Issue has focus, so the keys act on it. */
+    focused: Schema.optional(Schema.Boolean),
   }),
   model: Schema.Struct({}),
   message: UiSchema.TaggedEnum({}),
@@ -85,7 +100,7 @@ export const IssuePreviewNoDeps = Html.component({
         onFailure: () =>
           h.p
             .class("issue-preview-description muted")
-            .children("Couldn't load the description."),
+            .children("Couldn’t load the description."),
         onSuccess: ({ value: detail }) =>
           Option.match(detail.description, {
             onNone: () =>
@@ -98,9 +113,16 @@ export const IssuePreviewNoDeps = Html.component({
               ),
           }),
       }),
-      h.p
-        .class("issue-preview-hint")
-        .children("Click for details · right-click for Actions")
+      h.props.focused === true
+        ? h.p.class("issue-preview-hint").children(
+            keyHints.flatMap(({ keys, label }, index) => [
+              index === 0 ? null : " · ",
+              // None of these keys uses the modifier, so either draws them.
+              ...Keycaps(h, keys, "⌘"),
+              ` ${label}`,
+            ])
+          )
+        : null
     );
   },
 });

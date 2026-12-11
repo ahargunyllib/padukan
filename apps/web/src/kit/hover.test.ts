@@ -20,15 +20,16 @@ describe("a hover", () => {
     const waiting = hoverEntered<Hint>(noHover, list, tooltip);
 
     expect(waiting).toStrictEqual({ pending: list, shown: null, warm: false });
+    // It waited, so it isn't warm: it fades in.
     expect(hoverElapsed(waiting)).toStrictEqual({
       pending: null,
       shown: list,
-      warm: true,
+      warm: false,
     });
   });
 
   it("hides when the pointer leaves, and stays warm for a moment", () => {
-    const shown: Hover<Hint> = { pending: null, shown: list, warm: true };
+    const shown: Hover<Hint> = { pending: null, shown: list, warm: false };
     const gone = hoverLeft(shown, list.anchor);
 
     expect(gone).toStrictEqual({ pending: null, shown: null, warm: true });
@@ -38,7 +39,22 @@ describe("a hover", () => {
   it("shows the next tooltip at once while warm", () => {
     const warm: Hover<Hint> = { pending: null, shown: null, warm: true };
 
-    expect(hoverEntered(warm, board, tooltip).shown).toBe(board);
+    expect(hoverEntered(warm, board, tooltip)).toStrictEqual({
+      pending: null,
+      shown: board,
+      warm: true,
+    });
+  });
+
+  it("fades in a preview that waited, even while warm", () => {
+    const warm: Hover<Hint> = { pending: null, shown: null, warm: true };
+    const waiting = hoverEntered(warm, board, preview);
+
+    expect(hoverElapsed(waiting)).toStrictEqual({
+      pending: null,
+      shown: board,
+      warm: false,
+    });
   });
 
   it("makes a preview wait again, even while warm", () => {

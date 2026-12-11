@@ -7,7 +7,7 @@ import { Html, HtmlKeyboard } from "effect/ui/html";
 
 import { ListSources } from "#api/queries/list-sources";
 import { SearchIssues } from "#api/queries/search-issues";
-import { FilterMenu, FilterMenuItem } from "#kit/filter-menu";
+import { FilterMenu, FilterMenuItem, filterItems } from "#kit/filter-menu";
 
 /** Typed text shorter than this finds commands only. */
 const MIN_SEARCH = 2;
@@ -102,11 +102,31 @@ const emptyText = (
   }
 
   if (searching && AsyncResult.isFailure(matches)) {
-    return "No command matches, and Issues couldn't be searched. Check your connection and try again.";
+    return "No command matches, and Issues couldn’t be searched. Check your internet connection and try again.";
   }
 
   return "No command or Issue matches.";
 };
+
+/** What the Sources page says when it lists nothing. */
+export const sourcesEmptyText = (
+  sources: AsyncResult.AsyncResult<readonly Source[], unknown>
+) => {
+  if (AsyncResult.isFailure(sources)) {
+    return "Couldn’t load your Sources. Check your internet connection and try again.";
+  }
+
+  return AsyncResult.isSuccess(sources)
+    ? "Nothing matches."
+    : "Loading Sources…";
+};
+
+/**
+ * Said under the palette when the Issue search failed but commands still
+ * match, so the empty text, which says so, doesn't show.
+ */
+const SEARCH_FAILED_TEXT =
+  "Couldn’t search Issues. Check your internet connection and try again.";
 
 export const CommandPaletteMessage = UiSchema.TaggedEnum({
   Filtered: { filter: Schema.String },
@@ -224,7 +244,10 @@ export const CommandPaletteNoDeps = Html.component({
               // only places them when the top level shows them.
               items: page.items.map(({ group: _group, ...item }) => item),
               selected: page.selected,
-              emptyText: "Nothing matches.",
+              emptyText:
+                page.id === SOURCES_PAGE
+                  ? sourcesEmptyText(sources)
+                  : "Nothing matches.",
             },
             onEmit,
           })
@@ -240,18 +263,36 @@ export const CommandPaletteNoDeps = Html.component({
         ? matches.value.map(issueItem)
         : [];
 
+    const items = [
+      ...topItems(h.props.commands, pages, model.filter),
+      ...found,
+    ];
+
+    // The menu filters the items itself, so this counts what it will show.
+    const searchFailed =
+      searching &&
+      AsyncResult.isFailure(matches) &&
+      filterItems(items, model.filter).length > 0;
+
     return h.div.class("palette").children(
       FilterMenu(h, {
         key: "palette",
         props: {
           label: "Command palette",
           placeholder: "Type a command or search Issues…",
-          items: [...topItems(h.props.commands, pages, model.filter), ...found],
+          items,
           selected: null,
           emptyText: emptyText(searching, matches),
+          // The palette is for typing: a command's name or an Issue's.
+          focusInputOnTouch: true,
         },
         onEmit,
-      })
+      }),
+      // Stays mounted, so the failure is announced when it appears.
+      h.p
+        .class("palette-notice")
+        .attr("role", "status")
+        .children(searchFailed ? SEARCH_FAILED_TEXT : "")
     );
   },
 });

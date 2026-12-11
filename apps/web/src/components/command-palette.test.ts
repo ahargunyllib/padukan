@@ -1,7 +1,8 @@
 import type { Issue, Source } from "@padukan/domain";
 import { ConnectionId, IssueId, SourceId } from "@padukan/domain";
-import { DateTime, Effect, Option } from "effect";
+import { Cause, DateTime, Effect, Option } from "effect";
 import type { Scope } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
@@ -13,6 +14,7 @@ import {
   CommandPaletteNoDeps,
   issueItem,
   searchArgs,
+  sourcesEmptyText,
   sourcesPage,
   topItems,
 } from "./command-palette.ts";
@@ -45,7 +47,7 @@ const grouping: PalettePage = {
 
 const commands = [
   { value: "page:grouping", label: "Group by…", group: "View" },
-  { value: "help", label: "Shortcut help", group: "General" },
+  { value: "help", label: "Keyboard shortcuts", group: "General" },
 ];
 
 const props = { commands, pages: [grouping] };
@@ -109,6 +111,18 @@ describe(sourcesPage, () => {
       ["Mobile", "Followed"],
       ["Website", undefined],
     ]);
+  });
+});
+
+describe(sourcesEmptyText, () => {
+  it("says the Sources are loading, or failed, instead of nothing matching", () => {
+    expect(sourcesEmptyText(AsyncResult.initial(true))).toBe(
+      "Loading Sources…"
+    );
+    expect(sourcesEmptyText(AsyncResult.failure(Cause.fail("down")))).toMatch(
+      /^Couldn’t load your Sources/u
+    );
+    expect(sourcesEmptyText(AsyncResult.success([]))).toBe("Nothing matches.");
   });
 });
 

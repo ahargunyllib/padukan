@@ -23,7 +23,7 @@ import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
 import { issueRowId } from "#components/issue-layouts";
 import { StatusMenu } from "#components/status-menu";
-import { CopyOnKey } from "#domain/browser";
+import { CopyOnKey, RestoreFocus } from "#domain/browser";
 import { defaultDisplay } from "#domain/issue-view";
 import { FilterMenu } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
@@ -152,8 +152,10 @@ describe("Today", () => {
             .fireDocument("keydown", { key: "ArrowDown", alt: true })
             .expectExact(
               save([two.id, one.id, three.id]),
+              HtmlCommand.Focus,
               HtmlCommand.ScrollIntoView
             )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .resolve(SetDayPlan, {
               ...plan,
@@ -173,7 +175,12 @@ describe("Today", () => {
             .loaded("connections", [])
             .loaded("sources", [])
             .fireDocument("keydown", { key: "t" })
-            .expectExact(save([two.id, three.id]), HtmlCommand.ScrollIntoView)
+            .expectExact(
+              save([two.id, three.id]),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .resolve(SetDayPlan, { ...plan, issueIds: [two.id, three.id] });
         })
@@ -192,8 +199,10 @@ describe("Today", () => {
             .fireDocument("keydown", { key: "T", shift: true })
             .expectExact(
               save([one.id, two.id, three.id, four.id]),
+              HtmlCommand.Focus,
               HtmlCommand.ScrollIntoView
             )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .resolve(SetDayPlan, {
               ...plan,
@@ -215,10 +224,11 @@ describe("A Day Plan the Worker refuses", () => {
             .loaded("connections", [])
             .loaded("sources", [])
             .fireDocument("keydown", { key: "t" })
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .fail(SetDayPlan, new IssueNotFound())
             .expect(HtmlLocator.role("alert"))
-            .toHaveText(/Couldn't save today's Day Plan/u)
+            .toHaveText(/Couldn’t save today’s Day Plan/u)
             .expect(rows)
             .toHaveCount(3);
         })
@@ -243,13 +253,16 @@ describe("My Issues and the Day Plan", () => {
             .toHaveCount(1)
             // The list orders ENG-1 before ENG-4; ENG-1 is focused first.
             .fireDocument("keydown", { key: "j" })
-            .expectExact(HtmlCommand.ScrollIntoView)
+            .expectExact(HtmlCommand.Focus, HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .fireDocument("keydown", { key: "t" })
             .expectExact(
               save([one.id, two.id, three.id, four.id]),
+              HtmlCommand.Focus,
               HtmlCommand.ScrollIntoView
             )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .resolve(SetDayPlan, {
               ...plan,
@@ -295,7 +308,7 @@ describe("An Issue's right-click menu", () => {
               triggerId: issueRowId(four.id),
             })
             .expect(row(/ENG-4/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             // The Menu's own update doesn't run in a Scene, so its popup
             // stays hidden; the item is drawn all the same.
             .expect(Locator.text("Add to Today"))
@@ -303,8 +316,10 @@ describe("An Issue's right-click menu", () => {
             .childEmit(Menu, "issue-menu", { _tag: "Picked", value: "plan" })
             .expectExact(
               save([one.id, two.id, three.id, four.id]),
+              HtmlCommand.Focus,
               HtmlCommand.ScrollIntoView
             )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .resolve(SetDayPlan, {
               ...plan,
@@ -337,19 +352,25 @@ describe("A selection", () => {
             .loaded("sources", [])
             .fireDocument("keydown", { key: "x" })
             .expect(row(/ENG-1/u))
-            .toHaveAttribute("aria-checked", "true")
+            .toHaveAttribute("aria-selected", "true")
             .fireDocument("keydown", { key: "J", shift: true })
-            .expectExact(HtmlCommand.ScrollIntoView)
+            .expectExact(HtmlCommand.Focus, HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(row(/ENG-3/u))
-            .toHaveAttribute("aria-checked", "true")
+            .toHaveAttribute("aria-selected", "true")
             .expect(row(/ENG-4/u))
-            .toHaveAttribute("aria-checked", "false")
+            .toHaveAttribute("aria-selected", "false")
             .expect(Locator.text("2 selected"))
             .toExist()
             // ENG-1 and ENG-3 are both planned, so t takes both out.
             .fireDocument("keydown", { key: "t" })
-            .expectExact(save([two.id]), HtmlCommand.ScrollIntoView)
+            .expectExact(
+              save([two.id]),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .resolve(SetDayPlan, { ...plan, issueIds: [two.id] })
             .fireDocument("keydown", { key: "Escape" })
@@ -373,7 +394,7 @@ describe("A selection", () => {
             .toHaveCount(0)
             .click(checkbox(/ENG-1/u))
             .expect(row(/ENG-1/u))
-            .toHaveAttribute("aria-checked", "true")
+            .toHaveAttribute("aria-selected", "true")
             .click(checkbox(/ENG-3/u))
             .expect(Locator.text("2 selected"))
             .toExist()
@@ -383,7 +404,7 @@ describe("A selection", () => {
             .toHaveCount(0)
             .click(checkbox(/ENG-1/u))
             .expect(row(/ENG-1/u))
-            .toHaveAttribute("aria-checked", "false")
+            .toHaveAttribute("aria-selected", "false")
             .expect(Locator.text("1 selected"))
             .toExist();
         })
@@ -415,7 +436,7 @@ describe("A selection", () => {
             .toHaveAttribute("data-checked", "all")
             .click(groupCheckbox)
             .expect(
-              rows.pipe(Locator.and(Locator.attr("aria-checked", "true")))
+              rows.pipe(Locator.and(Locator.attr("aria-selected", "true")))
             )
             .toHaveCount(0)
             .expect(groupCheckbox)
@@ -439,7 +460,7 @@ describe("A selection", () => {
             .toExist()
             .fireDocument("keydown", { key: "X", shift: true })
             .expect(
-              rows.pipe(Locator.and(Locator.attr("aria-checked", "true")))
+              rows.pipe(Locator.and(Locator.attr("aria-selected", "true")))
             )
             .toHaveCount(0);
         })
@@ -458,8 +479,10 @@ describe("A selection", () => {
             .loaded("sources", [])
             .fireDocument("keydown", { key: "x" })
             .fireDocument("keydown", { key: "J", shift: true })
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .fireDocument("keydown", { key: "s" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
             .childEmit(StatusMenu, `status-${one.id},${three.id}`, {
               _tag: "Picked",
               moves: [
@@ -467,18 +490,23 @@ describe("A selection", () => {
                 { issueId: three.id, status: done },
               ],
             })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
             .expectExact(
               setStatus(one, done),
               setStatus(three, done),
-              HtmlCommand.ScrollIntoView
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
             )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
             .resolve(setStatus(one, done), { ...one, status: done })
             .fail(setStatus(three, done), new IssueNotFound())
             // Focus goes to the Issue that failed, back in the list.
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(row(/ENG-3/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             .expect(HtmlLocator.role("alert"))
             .toHaveText(
               /^Moved ENG-1 to Done. Couldn.t move ENG-3 to Done. It is back in todo./u
@@ -511,18 +539,29 @@ describe("Changing the assignee", () => {
             .loaded("connections", [])
             .loaded("sources", [])
             .fireDocument("keydown", { key: "a" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
             .childEmit(FilterMenu, `assignee-${one.id}`, {
               _tag: "Picked",
               value: "nobody",
             })
-            .expectExact(assign(one.id, "nobody"), HtmlCommand.ScrollIntoView)
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .expectExact(
+              assign(one.id, "nobody"),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
             // Focus moves on to the next Issue, as the row leaves.
             .expect(row(/ENG-4/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             .resolve(SetAssignee, { ...one, assignee: "nobody" })
             .expect(HtmlLocator.role("status"))
-            .toHaveText(/Unassigned ENG-1\.\s*Undo/u);
+            .toHaveText("Unassigned ENG-1.")
+            .expect(Locator.className("toast-action"))
+            .toHaveText(/Undo/u);
         })
       )
     ).not.toThrow();
@@ -538,18 +577,26 @@ describe("Changing the assignee", () => {
             .loaded("connections", [])
             .loaded("sources", [])
             .fireDocument("keydown", { key: "a" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
             .childEmit(FilterMenu, `assignee-${theirs.id}`, {
               _tag: "Picked",
               value: "identity",
             })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
             .expectExact(
               assign(theirs.id, "identity"),
-              HtmlCommand.ScrollIntoView
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
             )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
             .resolve(SetAssignee, { ...theirs, assignee: "identity" })
             .expect(HtmlLocator.role("status"))
-            .toHaveText("Assigned ENG-5 to you.Dismiss")
+            .toHaveText("Assigned ENG-5 to you.")
+            .expect(Locator.className("toast-action"))
+            .toBeAbsent()
             .fireDocument("keydown", { key: "z" })
             .expectIgnored();
         })
@@ -567,15 +614,21 @@ describe("Changing the assignee", () => {
             .loaded("connections", [])
             .loaded("sources", [])
             .fireDocument("keydown", { key: "a" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
             .childEmit(FilterMenu, `assignee-${theirs.id}`, {
               _tag: "Picked",
               value: "identity",
             })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
             .fail(SetAssignee, new ProviderForbidden())
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(HtmlLocator.role("alert"))
-            .toHaveText(/Couldn't assign ENG-5 to you\..*Retry/u)
+            .toHaveText(/^Couldn’t assign ENG-5 to you\./u)
+            .expect(Locator.className("toast-action"))
+            .toHaveText(/Retry/u)
             .fireDocument("keydown", { key: "z" })
             .expectExact(assign(theirs.id, "identity"))
             .resolve(SetAssignee, { ...theirs, assignee: "identity" });
@@ -603,18 +656,25 @@ describe("Changing the assignee", () => {
             .loaded("sources", [])
             .fireDocument("keydown", { key: "x" })
             .fireDocument("keydown", { key: "J", shift: true })
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .fireDocument("keydown", { key: "a" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
             .childEmit(FilterMenu, `assignee-${five.id},${six.id}`, {
               _tag: "Picked",
               value: "identity",
             })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
             .expectExact(
               assign(five.id, "identity"),
               assign(six.id, "identity"),
-              HtmlCommand.ScrollIntoView
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
             )
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
             .resolve(assign(five.id, "identity"), {
               ...five,
               assignee: "identity",
@@ -647,7 +707,7 @@ describe("Copying a link and refreshing", () => {
             .expectDefaultPrevented()
             .resolve(CopyOnKey, "text")
             .expect(HtmlLocator.role("status"))
-            .toHaveText("Copied the link to ENG-1.Dismiss");
+            .toHaveText("Copied the link to ENG-1.");
         })
       )
     ).not.toThrow();
@@ -664,8 +724,10 @@ describe("Copying a link and refreshing", () => {
             .loaded("sources", [])
             .fireDocument("keydown", { key: "c", meta: true })
             .resolve(CopyOnKey, "selection")
+            .expect(Locator.className("toast"))
+            .toBeAbsent()
             .expect(HtmlLocator.role("status"))
-            .toBeAbsent();
+            .toHaveText("");
         })
       )
     ).not.toThrow();
@@ -683,7 +745,7 @@ describe("Copying a link and refreshing", () => {
             .fireDocument("keydown", { key: "r" })
             .resolve(RefreshIssue, one)
             .expect(HtmlLocator.role("status"))
-            .toHaveText("Refreshed ENG-1.Dismiss");
+            .toHaveText("Refreshed ENG-1.");
         })
       )
     ).not.toThrow();
@@ -729,7 +791,7 @@ describe("A Native Issue", () => {
             .fireDocument("keydown", { key: "o" })
             .expect(
               Locator.text(
-                "P-1 lives only in Padukan, so there's no other page to open."
+                "P-1 lives only in Padukan, so there’s no other page to open."
               )
             )
             .toExist();
@@ -755,7 +817,7 @@ describe("A Native Issue", () => {
             .resolve(CopyOnKey, "nothing")
             .expect(
               Locator.text(
-                "P-1 lives only in Padukan, so there's no link to copy."
+                "P-1 lives only in Padukan, so there’s no link to copy."
               )
             )
             .toExist();
@@ -783,16 +845,17 @@ describe("Collapsing a group", () => {
             .loaded("connections", [])
             .loaded("sources", [])
             .expect(row(/ENG-5/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             .fireDocument("keydown", { key: "-" })
-            .expectExact(HtmlCommand.ScrollIntoView)
+            .expectExact(HtmlCommand.Focus, HtmlCommand.ScrollIntoView)
             .emitted(IssuesViewEvents.ChangedDisplay({ display: collapsed }))
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .props((current) => ({ ...current, display: collapsed }))
             .expect(rows)
             .toHaveCount(3)
             .expect(row(/ENG-1/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             .expect(groupTitle(/In Progress/u))
             .toHaveAttribute("aria-expanded", "false");
         })
@@ -818,10 +881,11 @@ describe("Collapsing a group", () => {
             .expect(groupTitle(/Todo/u))
             .toHaveText(/2/u)
             .fireDocument("keydown", { key: "j" })
-            .expectExact(HtmlCommand.ScrollIntoView)
+            .expectExact(HtmlCommand.Focus, HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.Focus, { found: true })
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(row(/ENG-6/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             .click(groupTitle(/Todo/u))
             .emitted(
               IssuesViewEvents.ChangedDisplay({
@@ -855,7 +919,7 @@ describe("An Issue picked in the palette's search", () => {
             }))
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(row(/ENG-4/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             .expect(panelOpen)
             .toExist();
         })
@@ -893,7 +957,7 @@ describe("An Issue picked in the palette's search", () => {
             }))
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(row(/ENG-4/u))
-            .toHaveAttribute("aria-selected", "true");
+            .toHaveAttribute("data-focused", "true");
         })
       )
     ).not.toThrow();
@@ -917,9 +981,55 @@ describe("An Issue picked in the palette's search", () => {
             .loaded("sources", [])
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(row(/ENG-4/u))
-            .toHaveAttribute("aria-selected", "true")
+            .toHaveAttribute("data-focused", "true")
             .expect(panelOpen)
             .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("An empty View", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+  it("waits for the Connections and Sources before it says what to do", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .expect(Locator.text("Add a Connection"))
+            .toBeAbsent()
+            .expect(Locator.attr("aria-busy", "true"))
+            .toExist()
+            .loaded("sources", [])
+            .expect(Locator.text("Add a Connection"))
+            .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("holds a Board's shape while its Issues load", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, {
+            ...props(mine),
+            display: { ...defaultDisplay, layout: "board" as const },
+          });
+
+          s.expect(Locator.className("board-column"))
+            .toHaveCount(4)
+            .expect(Locator.className("issue-row"))
+            .toHaveCount(0)
+            .keepPending("issues")
+            .keepPending("connections")
+            .keepPending("sources")
+            .keepPending("plan");
         })
       )
     ).not.toThrow();

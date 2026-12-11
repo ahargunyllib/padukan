@@ -24,9 +24,15 @@
   /* Lines that separate. Alpha in light mode so they recede on any surface. */
   --line: oklch(20% 0.01 165 / 0.08);
   --line-strong: oklch(20% 0.01 165 / 0.14);
+  /* The edge of a control a person fills in: 3:1 on any surface. */
+  --line-control: oklch(62% 0.008 165);
 
   --text: oklch(23% 0.008 165);
-  --text-muted: oklch(48% 0.01 165);
+  /*
+   * Two tiers: muted for secondary text, faint for hints. Faint stays at
+   * 4.5:1 or more on every surface, down to --bg-selected (4.72:1).
+   */
+  --text-muted: oklch(44% 0.01 165);
   --text-faint: oklch(52% 0.008 165);
 
   --accent: oklch(54% 0.12 162);
@@ -52,6 +58,9 @@
   /* One elevation system: a ring that stands in for a border, plus depth. */
   --shadow-raised:
     0 0 0 1px oklch(20% 0.01 165 / 0.09), 0 1px 2px oklch(20% 0.01 165 / 0.06);
+  /* A raised surface under the pointer: a firmer ring and a little lift. */
+  --shadow-raised-hover:
+    0 0 0 1px var(--line-strong), 0 2px 6px oklch(20% 0.01 165 / 0.08);
   --shadow-overlay:
     0 0 0 1px oklch(20% 0.01 165 / 0.08),
     0 4px 8px -2px oklch(20% 0.01 165 / 0.06),
@@ -63,14 +72,16 @@
   --text-md: 13px;
   --text-lg: 15px;
   --text-xl: 18px;
-  --text-2xl: 20px;
 
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
 
   --row-height: 36px;
+  /* Buttons, fields and select triggers share one height. */
   --control-height: 30px;
+  /* A page's one main Action, such as "Sign in with Google". */
+  --control-height-lg: 36px;
   --gutter: 24px;
   --sidebar-width: 232px;
 
@@ -91,14 +102,19 @@
     --bg-sidebar: oklch(15.8% 0.004 165);
     --bg: oklch(17.8% 0.004 165);
     --bg-raised: oklch(21.5% 0.005 165);
-    --bg-hover: oklch(21.5% 0.005 165);
-    --bg-selected: oklch(24.5% 0.007 165);
+    /*
+     * Hover sits a step above --bg-raised and below --bg-selected, so the
+     * three read apart. Faint text keeps 4.56:1 on --bg-selected.
+     */
+    --bg-hover: oklch(24% 0.006 165);
+    --bg-selected: oklch(26.5% 0.007 165);
     --bg-checked: oklch(24% 0.03 162);
     --bg-inset: oklch(15.5% 0.004 165);
 
     /* Solid in dark mode: alpha white lines glow. */
     --line: oklch(25.5% 0.005 165);
     --line-strong: oklch(32% 0.006 165);
+    --line-control: oklch(55% 0.006 165);
 
     --text: oklch(93% 0.004 165);
     --text-muted: oklch(70% 0.008 165);
@@ -124,6 +140,7 @@
 
     /* Shadows can't be seen on dark surfaces, so depth becomes a ring. */
     --shadow-raised: 0 0 0 1px oklch(100% 0 0 / 0.08);
+    --shadow-raised-hover: 0 0 0 1px oklch(100% 0 0 / 0.14);
     --shadow-overlay:
       0 0 0 1px oklch(100% 0 0 / 0.09), 0 24px 48px -12px oklch(0% 0 0 / 0.6);
     --scrim: oklch(0% 0 0 / 0.45);
@@ -158,6 +175,13 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* Taps show the app's own :active states, not the system's grey flash. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 h1,
@@ -209,6 +233,31 @@ kbd {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The first Tab stop: hidden until focused, then it jumps past the sidebar. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: var(--z-toast);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* The skip link focuses the heading; a mouse click there shows no ring. */
+#view-title:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .loading {
@@ -294,7 +343,7 @@ kbd {
 }
 
 .button-large {
-  height: 36px;
+  height: var(--control-height-lg);
   padding: 0 16px;
 }
 
@@ -354,7 +403,7 @@ a.button[aria-busy="true"]::before {
   }
 
   .button-quiet:hover {
-    background: var(--bg-hover);
+    background: color-mix(in oklch, var(--bg-raised) 94%, var(--text));
     color: var(--text);
   }
 
@@ -368,9 +417,9 @@ a.button[aria-busy="true"]::before {
 .input {
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: var(--control-height);
   padding: 0 10px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-control);
   border-radius: var(--radius);
   background: var(--bg-raised);
   color: var(--text);
@@ -406,6 +455,26 @@ textarea.input {
   font-weight: var(--weight-medium);
 }
 
+/* A field's error, under the field it names. */
+.field-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: var(--text-sm);
+}
+
+/* A button whose action is running: it keeps focus, so it isn't disabled. */
+.button[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.button[aria-disabled="true"]:active {
+  transform: none;
+}
+
 /* Sign in */
 
 .sign-in {
@@ -424,7 +493,7 @@ textarea.input {
 
 .sign-in-title {
   margin: 0;
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
   letter-spacing: -0.015em;
 }
@@ -507,7 +576,7 @@ textarea.input {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  height: var(--control-height);
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
@@ -552,9 +621,7 @@ textarea.input {
 
   .sidebar-button-new:hover {
     background: var(--bg-raised);
-    box-shadow:
-      0 0 0 1px var(--line-strong),
-      0 1px 2px oklch(20% 0.01 165 / 0.08);
+    box-shadow: var(--shadow-raised-hover);
   }
 
   .view-link[aria-current="page"]:hover {
@@ -562,13 +629,14 @@ textarea.input {
   }
 }
 
-.sidebar-footer {
-  margin-top: auto;
-}
-
-/* The Views and Followed Sources: a wrapper only on narrow screens. */
+/* The Views, Followed Sources and settings: a wrapper only on narrow screens. */
 .sidebar-nav {
   display: contents;
+}
+
+/* Sources, Connections and MCP sit at the foot, apart from the Issue Views. */
+.sidebar-settings {
+  margin-top: auto;
 }
 
 /* Followed Sources, under the Views. Shown once a Source is followed. */
@@ -596,7 +664,7 @@ textarea.input {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  height: var(--control-height);
   padding: 0 2px 0 8px;
 }
 
@@ -718,7 +786,9 @@ textarea.input {
 
 .leftover-item {
   display: grid;
-  grid-template-columns: 14px 64px minmax(0, 1fr) auto;
+  grid-template-columns:
+    14px clamp(64px, var(--key-width), 120px) minmax(0, 1fr)
+    auto;
   align-items: center;
   gap: 10px;
   height: 28px;
@@ -731,7 +801,9 @@ textarea.input {
 }
 
 .view > .alert,
-.view > .notice {
+.view > .notice,
+.view > .live-region > .alert,
+.view > .live-region > .notice {
   margin: 0 var(--gutter) 12px;
 }
 
@@ -763,13 +835,13 @@ textarea.input {
 /* My Issues */
 
 .issue-group + .issue-group {
-  margin-top: 20px;
+  margin-top: 24px;
 }
 
 .issue-group-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   height: 32px;
   margin: 0;
   padding: 0 var(--gutter);
@@ -788,9 +860,10 @@ textarea.input {
 }
 
 .group-toggle {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   height: 100%;
   padding: 0 var(--gutter);
@@ -812,19 +885,31 @@ textarea.input {
   }
 }
 
-/* Points down while the group is open, right while it is collapsed. */
+/*
+ * Points down while the group is open, right while it is collapsed. Its box
+ * is as wide as the rows' priority icons, so the group's Status ring lines
+ * up with the rows' rings.
+ */
 .group-chevron {
+  display: grid;
   flex: none;
-  width: 5px;
-  height: 5px;
-  margin: 0 1px 2px;
-  border-right: 1.5px solid currentcolor;
-  border-bottom: 1.5px solid currentcolor;
-  transform: rotate(45deg);
-  transition: transform 150ms var(--ease-out);
+  place-items: center;
+  width: 14px;
+  height: 14px;
 }
 
-.group-toggle[aria-expanded="false"] .group-chevron {
+.group-chevron::before {
+  width: 5px;
+  height: 5px;
+  margin-bottom: 2px;
+  border-right: 1.5px solid currentcolor;
+  border-bottom: 1.5px solid currentcolor;
+  content: "";
+  /* No transition: "-" collapses a group, and keys get no motion. */
+  transform: rotate(45deg);
+}
+
+.group-toggle[aria-expanded="false"] .group-chevron::before {
   margin: 0 2px 0 0;
   transform: rotate(-45deg);
 }
@@ -848,9 +933,24 @@ textarea.input {
   container: issue-column / inline-size;
 }
 
+/*
+ * The key column fits the longest key shown: the View sets --key-width in
+ * characters, and it resolves where it is set, so a row and the show-more
+ * button below it agree. A key past the cap ends in an ellipsis.
+ */
+@property --key-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 64px;
+}
+
+/* The checkbox sits in the left gutter, so the icons start at the header's edge. */
 .issue-row {
+  position: relative;
   display: grid;
-  grid-template-columns: 14px 14px 14px 64px minmax(0, 1fr) auto;
+  grid-template-columns:
+    14px 14px clamp(64px, var(--key-width), 120px) minmax(0, 1fr)
+    auto;
   align-items: center;
   gap: 10px;
   height: var(--row-height);
@@ -864,37 +964,40 @@ textarea.input {
   }
 }
 
-/* The focused Issue shows with aria-selected; a row's own DOM focus adds nothing. */
+/* The focused Issue shows with data-focused; a row's own DOM focus adds nothing. */
 .issue-row:focus-visible,
 .board-card:focus-visible {
   outline: none;
 }
 
-.issue-row[aria-selected="true"] {
+.issue-row[data-focused="true"] {
   background: var(--bg-selected);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.issue-row[aria-checked="true"] {
+.issue-row[aria-selected="true"] {
   background: var(--bg-checked);
 }
 
-.issue-row[aria-checked="true"] .issue-key {
+.issue-row[aria-selected="true"] .issue-key {
   color: var(--accent-text);
 }
 
 /*
  * A row's or group title's checkbox: hidden until the pointer rests on it,
- * and shown everywhere while a Selection exists. Its hit area fills the
+ * and shown everywhere while a Selection exists. It sits in the left gutter,
+ * outside the row's columns, and its hit area fills the gutter and the
  * row's height.
  */
 .issue-check {
-  position: relative;
+  position: absolute;
+  top: calc(50% - 7px);
+  left: 5px;
   flex: none;
   width: 14px;
   height: 14px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
   opacity: 0;
   transition: opacity 80ms ease;
 }
@@ -906,16 +1009,14 @@ textarea.input {
 }
 
 .issue-group[data-selecting="true"] .issue-check,
-.issue-row[aria-checked="true"] .issue-check {
+.issue-row[aria-selected="true"] .issue-check {
   opacity: 1;
 }
 
-/* Lines the group's Status ring up with its rows' priority icons. */
-.issue-group-title .issue-check {
-  margin-right: 2px;
-}
-
-/* A collapsed group keeps the checkbox's place, so its chevron stays put. */
+/*
+ * A collapsed group keeps a hidden checkbox: where the checkbox joins the
+ * title's flow, on a phone during a Selection, its chevron stays put.
+ */
 .group-toggle .issue-check:not([data-checked]) {
   visibility: hidden;
 }
@@ -931,14 +1032,14 @@ textarea.input {
   }
 }
 
-.issue-row[aria-checked="true"] .issue-check,
+.issue-row[aria-selected="true"] .issue-check,
 .issue-check:is([data-checked="all"], [data-checked="some"]) {
   background: var(--accent);
   box-shadow: none;
 }
 
 /* The tick: two borders of a box, turned. */
-.issue-row[aria-checked="true"] .issue-check::after,
+.issue-row[aria-selected="true"] .issue-check::after,
 .issue-check[data-checked="all"]::after {
   position: absolute;
   top: 2px;
@@ -1075,7 +1176,7 @@ textarea.input {
   border-radius: var(--radius-sm);
   box-shadow: inset 0 0 0 1px
     color-mix(in oklch, var(--accent) 45%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   white-space: nowrap;
@@ -1108,7 +1209,7 @@ textarea.input {
 /* The title is what people scan; the panel names the rest. */
 @container issue-column (max-width: 620px) {
   .issue-row {
-    grid-template-columns: 14px 14px 14px minmax(0, 1fr);
+    grid-template-columns: 14px 14px minmax(0, 1fr);
   }
 
   .issue-row .issue-key,
@@ -1194,14 +1295,18 @@ textarea.input {
   gap: 8px;
 }
 
-/* Show the rest of a long group, a page at a time. */
+/*
+ * Show the rest of a long group, a page at a time. Its text starts in the
+ * rows' title column: two icons, the key and three gaps past the gutter.
+ */
 .show-more {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   height: 32px;
-  padding: 0 var(--gutter) 0 calc(var(--gutter) + 72px);
+  padding: 0 var(--gutter) 0
+    calc(var(--gutter) + 58px + clamp(64px, var(--key-width), 120px));
   border: 0;
   background: none;
   color: var(--text-muted);
@@ -1210,6 +1315,13 @@ textarea.input {
   font-weight: var(--weight-medium);
   text-align: left;
   cursor: pointer;
+}
+
+/* A narrow column hides the key, so the titles start after the icons. */
+@container issue-column (max-width: 620px) {
+  .show-more {
+    padding-left: calc(var(--gutter) + 48px);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1227,6 +1339,42 @@ textarea.input {
   background: var(--bg-hover);
 }
 
+/* The panel's description and Comments while its details load. */
+.issue-panel-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.issue-panel-skeleton {
+  display: grid;
+  gap: 10px;
+  padding-block: 4px;
+}
+
+.skeleton-block {
+  display: block;
+  height: 96px;
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+}
+
+.issue-panel-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.issue-panel-failure .alert {
+  flex: 1 1 auto;
+}
+
+/* The placeholder title has no chevron, so its ring keeps the chevron's room. */
+.issue-group-title.skeleton {
+  padding-left: calc(var(--gutter) + 24px);
+}
+
 .issue-group-title.skeleton .skeleton-bar {
   height: 8px;
 }
@@ -1235,8 +1383,9 @@ textarea.input {
   border-color: var(--line-strong);
 }
 
-.skeleton .issue-check {
-  visibility: hidden;
+/* A Board's placeholder cards take no hover and no clicks. */
+.board-column.skeleton .board-card {
+  pointer-events: none;
 }
 
 /* Display: layout, grouping and ordering, at the right of the header */
@@ -1324,9 +1473,9 @@ textarea.input {
   gap: 8px;
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: var(--control-height);
   padding: 0 8px 0 10px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-control);
   border-radius: var(--radius);
   background: var(--bg-raised);
   color: var(--text);
@@ -1417,8 +1566,10 @@ textarea.input {
   min-width: max(var(--anchor-width, 0px), 200px);
   max-width: min(420px, var(--available-width, 420px));
   max-height: min(360px, var(--available-height, 360px));
-  padding: 4px;
+  /* The items' 6px corners sit 6px inside the popup's 12px ones. */
+  padding: 6px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   box-shadow: var(--shadow-overlay);
@@ -1449,7 +1600,7 @@ textarea.input {
   padding: 6px 10px 4px;
   color: var(--text-faint);
   font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-medium);
 }
 
 .select-item {
@@ -1496,6 +1647,12 @@ textarea.input {
   }
 }
 
+/* Moving from one hint to the next shows it at once, with no fade. */
+.hint[data-warm]:popover-open,
+.hover-card[data-warm]:popover-open {
+  transition: none;
+}
+
 .hint {
   display: inline-flex;
   align-items: center;
@@ -1504,9 +1661,7 @@ textarea.input {
   padding: 4px 8px;
   border-radius: var(--radius);
   background: var(--bg-raised);
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--shadow-overlay);
+  box-shadow: var(--shadow-overlay);
   font-size: var(--text-sm);
   line-height: 1.35;
 }
@@ -1527,9 +1682,7 @@ textarea.input {
   padding: 12px 14px;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--shadow-overlay);
+  box-shadow: var(--shadow-overlay);
 }
 
 .issue-preview > * {
@@ -1551,6 +1704,7 @@ textarea.input {
 }
 
 .issue-preview-title {
+  overflow-wrap: anywhere;
   font-weight: var(--weight-semibold);
   line-height: 1.35;
 }
@@ -1634,8 +1788,8 @@ textarea.input {
   width: 5px;
   height: 9px;
   margin: 0 3px 3px 0;
-  border-right: 2px solid var(--accent-text);
-  border-bottom: 2px solid var(--accent-text);
+  border-right: 1.5px solid var(--accent-text);
+  border-bottom: 1.5px solid var(--accent-text);
   transform: rotate(45deg);
 }
 
@@ -1774,7 +1928,7 @@ textarea.input {
 @media (hover: hover) and (pointer: fine) {
   .search-clear:hover,
   .filter-chip-remove:hover {
-    background: var(--bg-hover);
+    background: color-mix(in oklch, var(--bg-raised) 94%, var(--text));
     color: var(--text);
   }
 }
@@ -1799,7 +1953,8 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  height: 26px;
+  /* A step under the toolbar's controls, so it sits inside the toolbar. */
+  height: calc(var(--control-height) - 4px);
   padding-right: 3px;
   border-radius: var(--radius);
   background: var(--bg-raised);
@@ -1844,6 +1999,7 @@ textarea.input {
   min-height: 60vh;
   padding: 16px var(--gutter);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scroll-padding-inline: var(--gutter);
 }
 
@@ -1863,7 +2019,8 @@ textarea.input {
   gap: 8px;
   height: 40px;
   margin: 0;
-  padding: 0 12px;
+  /* The cards' 6px inset plus their 12px padding: titles line up with text. */
+  padding: 0 18px;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
@@ -1896,30 +2053,32 @@ textarea.input {
   box-shadow: var(--shadow-raised);
   cursor: pointer;
   scroll-margin: 12px;
-  transition: box-shadow 120ms ease;
+}
+
+.board-card[data-focused="true"] {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    var(--shadow-raised);
 }
 
 .board-card[aria-selected="true"] {
-  box-shadow:
-    0 0 0 2px var(--accent),
-    0 1px 2px oklch(20% 0.01 165 / 0.08);
-}
-
-.board-card[aria-checked="true"] {
   background: var(--bg-checked);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .board-card:hover {
-    box-shadow:
-      0 0 0 1px var(--line-strong),
-      0 2px 6px oklch(20% 0.01 165 / 0.08);
+  /* Only the pointer's hover fades in; h/j/k/l moves the ring at once. */
+  .board-card:hover:not([data-focused="true"]) {
+    transition: box-shadow 120ms ease;
   }
 
-  .board-card[aria-selected="true"]:hover {
+  .board-card:hover {
+    box-shadow: var(--shadow-raised-hover);
+  }
+
+  .board-card[data-focused="true"]:hover {
     box-shadow:
       0 0 0 2px var(--accent),
-      0 2px 6px oklch(20% 0.01 165 / 0.08);
+      var(--shadow-raised-hover);
   }
 }
 
@@ -1974,7 +2133,7 @@ textarea.input {
 }
 
 .board-column .show-more {
-  padding: 0 12px;
+  padding: 0 18px;
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
@@ -2009,6 +2168,7 @@ textarea.input {
   height: 100dvh;
   padding: 14px var(--gutter) 24px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-left: 1px solid var(--line);
   background: var(--bg);
 }
@@ -2062,6 +2222,7 @@ textarea.input {
 
 .issue-panel-title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
   letter-spacing: -0.012em;
@@ -2192,6 +2353,9 @@ textarea.input {
   display: block;
   max-width: 100%;
   height: auto;
+  /* Providers send no image sizes, so this caps how far one can shift the panel. */
+  max-height: 360px;
+  object-fit: contain;
   border-radius: var(--radius);
   box-shadow: var(--shadow-raised);
 }
@@ -2254,10 +2418,57 @@ textarea.input {
   white-space: nowrap;
 }
 
-.issue-property-status {
+/*
+ * A property the panel can change, such as Status: the value is the
+ * button. The cell moves left by the button's padding, so its text lines
+ * up with the other values.
+ */
+.issue-property dd:has(> .issue-property-button) {
+  margin-left: -8px;
+}
+
+.issue-property-button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out);
+}
+
+/* The cell clips, so the focus outline sits inside the button. */
+.issue-property-button:focus-visible {
+  outline-offset: -2px;
+}
+
+.issue-property-button[data-empty] {
+  color: var(--text-muted);
+}
+
+.issue-property-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .issue-property-button:hover {
+    background: color-mix(in oklch, var(--bg-inset) 92%, var(--text));
+  }
+}
+
+@media (pointer: coarse) {
+  .issue-property-button {
+    height: 40px;
+  }
 }
 
 .issue-panel-section {
@@ -2331,10 +2542,6 @@ textarea.input {
   border-bottom: 1px solid var(--line);
 }
 
-.connection[data-highlight] {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
 /* The whole row opens the Connection's page. */
 .connection-link {
   display: flex;
@@ -2347,8 +2554,9 @@ textarea.input {
   transition: background-color 120ms ease;
 }
 
+/* The Connection just made: a bar on the link, so hover doesn't cover it. */
 .connection[data-highlight] .connection-link {
-  padding-left: 14px;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2441,7 +2649,6 @@ textarea.input {
   align-items: center;
   gap: 4px 10px;
   min-width: 0;
-  font-size: var(--text-xl);
 }
 
 .connection-rename,
@@ -2449,11 +2656,15 @@ textarea.input {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .connection-rename {
   flex: 1;
+}
+
+.connection-rename .field-error {
+  flex-basis: 100%;
 }
 
 .connection-rename .input {
@@ -2463,8 +2674,23 @@ textarea.input {
 }
 
 .connection-page > .notice,
-.confirm {
+.connection-page > .live-region > .alert,
+.connection-page > .live-region > .notice {
   margin: 0 var(--gutter) 16px;
+}
+
+/* Disconnect: one line on what it does, then the button. */
+.connection-disconnect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 0 8px;
+}
+
+.connection-disconnect p {
+  margin: 0;
 }
 
 .confirm {
@@ -2485,11 +2711,11 @@ textarea.input {
 
 .confirm-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .page-section {
-  margin: 0 var(--gutter) 28px;
+  margin: 0 var(--gutter) 24px;
 }
 
 .page-section-header {
@@ -2551,8 +2777,29 @@ textarea.input {
 
 .access-token-create {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
+}
+
+/* The server URL with its Copy button beside it. */
+.code-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.code-copy .code {
+  flex: 1;
+  min-width: 0;
+}
+
+.access-token-field {
+  margin-bottom: 12px;
+}
+
+.access-token-field .access-token-create {
+  margin-bottom: 0;
 }
 
 .access-token-create .input {
@@ -2580,7 +2827,7 @@ textarea.input {
 .access-token-secret-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .access-token-list {
@@ -2645,9 +2892,7 @@ textarea.input {
 
 @media (hover: hover) and (pointer: fine) {
   .stat:hover {
-    box-shadow:
-      0 0 0 1px var(--line-strong),
-      0 2px 6px oklch(20% 0.01 165 / 0.08);
+    box-shadow: var(--shadow-raised-hover);
   }
 }
 
@@ -2660,7 +2905,7 @@ textarea.input {
 }
 
 .stat-value {
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -2676,7 +2921,8 @@ textarea.input {
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
   gap: 16px;
-  padding: 9px 0;
+  /* Rows on settings pages inset their text 8px from the section title. */
+  padding: 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -2839,7 +3085,7 @@ textarea.input {
 
 .toast {
   position: fixed;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: 16px;
   left: calc(50% + var(--sidebar-width) / 2);
   z-index: var(--z-toast);
   display: flex;
@@ -2859,21 +3105,26 @@ textarea.input {
 
 /* The selection bar takes the toast's place, so the toast sits above it. */
 .view:has(.selection-bar) .toast {
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
+  bottom: calc(16px + var(--control-height) + 22px);
+}
+
+/* Room to scroll the last rows out from under the selection bar. */
+.view:has(.selection-bar) {
+  padding-bottom: calc(16px + var(--control-height) + 44px);
 }
 
 /* What acts on the selected Issues: s, t and Esc */
 
 .selection-bar {
   position: fixed;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: 16px;
   left: calc(50% + var(--sidebar-width) / 2);
   z-index: var(--z-toast);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  max-width: min(560px, calc(100% - 32px));
+  max-width: min(640px, calc(100% - 32px));
   padding: 6px 6px 6px 14px;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
@@ -2909,6 +3160,11 @@ textarea.input {
   background: var(--scrim);
 }
 
+/* The page behind an overlay doesn't scroll. */
+html:has(.overlay) {
+  overflow: hidden;
+}
+
 /* Catches taps on the dimmed area; the overlay's content sits above it. */
 .overlay-scrim {
   position: absolute;
@@ -2938,6 +3194,33 @@ textarea.input {
 /* The palette's wrapper only listens for keys; the menu inside lays out. */
 .palette {
   display: contents;
+}
+
+/* The menu, then the notice under it. */
+.overlay:has(> .palette) {
+  flex-direction: column;
+  align-items: center;
+}
+
+.palette-notice {
+  width: min(560px, 100%);
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.palette-notice:empty {
+  display: none;
+}
+
+/* Containers that take focus whole; the highlight shows where you are. */
+.menu[tabindex="-1"]:focus,
+.issue-panel:focus {
+  outline: none;
 }
 
 /* The palette page a menu shows, such as "Group by", above its input. */
@@ -2983,6 +3266,7 @@ textarea.input {
   margin: 0;
   padding: 6px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 
@@ -3005,6 +3289,15 @@ textarea.input {
   color: var(--text-faint);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+}
+
+/* An item's ring or bars, in a box every item shares so labels line up. */
+.menu-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
 }
 
 .menu-label {
@@ -3056,6 +3349,7 @@ textarea.input {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px;
 }
 
@@ -3068,6 +3362,7 @@ textarea.input {
 .help {
   padding: 20px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .help:focus-visible {
@@ -3088,10 +3383,29 @@ textarea.input {
   font-weight: var(--weight-semibold);
 }
 
+/* One group per command palette group, under its own heading. */
+.help-group + .help-group {
+  margin-top: 16px;
+}
+
+.help-group-title {
+  margin: 0 0 2px;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
 .help-list {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* The one View a shortcut works in, such as Today. */
+.help-where {
+  margin-left: 8px;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
 }
 
 .help-list li {
@@ -3156,6 +3470,71 @@ textarea.input {
 
   .link-button {
     min-height: 44px;
+  }
+
+  .button-large,
+  .issue-group-title,
+  .show-more,
+  .follow-switch {
+    height: 44px;
+  }
+
+  .source-row,
+  .follow-row {
+    min-height: 48px;
+  }
+
+  .filter-chip {
+    height: 44px;
+  }
+
+  .filter-chip-remove {
+    width: 36px;
+    height: 100%;
+  }
+
+  .search-clear {
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The checkbox's hit area fills the taller row. */
+  .issue-check::before {
+    inset: -15px -10px;
+  }
+
+  /*
+   * No hover reveals the checkbox, so outside a Selection it takes no taps:
+   * a tap at a row's edge opens the Issue, and on a group title it collapses.
+   */
+  .issue-group:not([data-selecting="true"]) .issue-check {
+    pointer-events: none;
+  }
+
+  /* With the tap flash gone, these show the press. */
+  .issue-row:active,
+  .board-card:active,
+  .view-link:active,
+  .sidebar-button:active,
+  .menu-item:active,
+  .select-item:active,
+  .group-toggle:active,
+  .filter-chip-body:active,
+  .source-row:active,
+  .connection-link:active,
+  .show-more:active {
+    background: var(--bg-selected);
+  }
+
+  /* A long press on a control shouldn't select its label. */
+  button,
+  .view-link,
+  .menu-item,
+  .select-item {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /* Keycaps teach shortcuts; a phone has no keyboard to use them on. */
@@ -3271,10 +3650,15 @@ textarea.input {
     max-width: 180px;
   }
 
-  .sidebar-sources .views {
+  .sidebar-sources .views,
+  .sidebar-nav .sidebar-settings {
     margin-left: 6px;
     padding-left: 8px;
     border-left: 1px solid var(--line);
+  }
+
+  .sidebar-nav .sidebar-settings {
+    margin-top: 0;
   }
 
   /* The divider stands for the heading; screen readers still get it. */
@@ -3299,10 +3683,18 @@ textarea.input {
     grid-template-columns: 14px 14px minmax(0, 1fr);
   }
 
-  /* No hover to reveal it, so the checkbox takes room only during a Selection. */
-  .issue-group:not([data-selecting="true"]) .issue-check,
-  .skeleton .issue-check {
+  /*
+   * No hover to reveal it, so the checkbox shows only during a Selection.
+   * The gutter is too narrow to hold it, so then it takes a column.
+   */
+  .issue-group:not([data-selecting="true"]) .issue-check {
     display: none;
+  }
+
+  .issue-group[data-selecting="true"] .issue-check {
+    position: relative;
+    top: auto;
+    left: auto;
   }
 
   .issue-group[data-selecting="true"] .issue-row {
@@ -3330,10 +3722,6 @@ textarea.input {
     display: none;
   }
 
-  .show-more {
-    padding-left: var(--gutter);
-  }
-
   .fact {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
@@ -3341,6 +3729,19 @@ textarea.input {
 
   .issue-layout[data-panel="open"] {
     display: block;
+  }
+
+  /*
+   * The panel covers the screen, so what lies under it leaves the Tab
+   * order and screen readers, and the page stops scrolling behind it.
+   */
+  .issue-layout[data-panel="open"] .issue-column,
+  .shell:has(.issue-layout[data-panel="open"]) .sidebar {
+    visibility: hidden;
+  }
+
+  html:has(.issue-layout[data-panel="open"]) {
+    overflow: hidden;
   }
 
   .issue-panel,
@@ -3362,11 +3763,16 @@ textarea.input {
   }
 }
 
+/*
+ * Reduced motion keeps fades and color changes, which carry feedback, and
+ * drops movement: nothing transitions its transform.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    transition-duration: 0ms !important;
+    transition-property:
+      opacity, color, background-color, border-color, box-shadow !important;
   }
 
   .button:active {

@@ -5,12 +5,12 @@ const errorText: Record<SignInErrorCode, string> = {
   access_denied: "You cancelled the Google sign-in.",
   state_mismatch:
     "The sign-in took too long or started in another tab. Try again.",
-  invalid_code: "Google couldn't confirm the sign-in. Try again.",
-  email_not_verified: "Your Google email isn't verified yet.",
+  invalid_code: "Google couldn’t confirm the sign-in. Try again.",
+  email_not_verified: "Your Google email isn’t verified yet.",
   email_taken:
     "This email already belongs to a different Google account in Padukan.",
   not_allowlisted:
-    "Padukan is invite-only for now, and this email isn't on the list.",
+    "Padukan is invite-only for now, and this email isn’t on the list.",
 };
 
 /** The page a signed-out visitor sees. It has no state of its own. */

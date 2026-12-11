@@ -13,7 +13,7 @@ import {
   shownCount,
 } from "#domain/issue-view";
 
-/** The focused row or card, which focus scrolls to. */
+/** The focused row or card, which takes DOM focus and scrolls into view. */
 export const FocusedIssue = Html.ref("FocusedIssue", "div");
 
 const ROW_ID_PREFIX = "issue-row-";
@@ -98,7 +98,7 @@ const hoverable = <M>(props: IssueLayoutProps<M>, target: IssueHover) => ({
 /**
  * A row's checkbox, which a mouse reveals and a Selection keeps shown. A
  * click selects or deselects the Issue and, with ⇧, the range to it. The row
- * already says whether it is checked, so the box stays out of the a11y tree.
+ * already says whether it is selected, so the box stays out of the a11y tree.
  */
 const checkbox = <M>(h: Html.H<M>, props: IssueLayoutProps<M>, issue: Issue) =>
   h.span
@@ -152,6 +152,15 @@ export const priorityIcon = <M>(h: Html.H<M>, issue: Issue) => {
 
 const statusRing = <M>(h: Html.H<M>) =>
   h.span.class("status-icon").attr("aria-hidden", "true");
+
+/**
+ * A row's Status ring, which names the Status: a narrow column hides the
+ * row's Status text, so the ring is all that says it.
+ */
+const namedStatusRing = <M>(h: Html.H<M>, issue: Issue) =>
+  h.span
+    .class("status-icon")
+    .attrs({ role: "img", "aria-label": issue.status.name });
 
 const dueChip = <M>(h: Html.H<M>, issue: Issue) =>
   Option.match(issue.dueOn, {
@@ -312,10 +321,11 @@ const issueList = <M>(
               .attrs({
                 id: issueRowId(issue.id),
                 role: "option",
-                // Keys act on the focused Issue, so rows stay out of the Tab order.
+                // Keys move DOM focus between rows, so rows stay out of the
+                // Tab order.
                 tabindex: "-1",
-                "aria-selected": `${issue.id === props.focused}`,
-                "aria-checked": `${props.selected(issue)}`,
+                "aria-selected": `${props.selected(issue)}`,
+                "data-focused": `${issue.id === props.focused}`,
                 "data-category": issue.status.category,
               })
           )
@@ -326,7 +336,7 @@ const issueList = <M>(
           .children(
             checkbox(h, props, issue),
             priorityIcon(h, issue),
-            statusRing(h),
+            namedStatusRing(h, issue),
             h.span.class("issue-key").children(issue.key),
             h.span
               .class("issue-title")
@@ -436,8 +446,8 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                               id: issueRowId(issue.id),
                               role: "option",
                               tabindex: "-1",
-                              "aria-selected": `${issue.id === props.focused}`,
-                              "aria-checked": `${props.selected(issue)}`,
+                              "aria-selected": `${props.selected(issue)}`,
+                              "data-focused": `${issue.id === props.focused}`,
                               "data-category": issue.status.category,
                             })
                         )

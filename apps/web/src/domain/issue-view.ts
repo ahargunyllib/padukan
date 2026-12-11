@@ -582,6 +582,21 @@ export const shownCount = (
   focusedIndex: number
 ): number => Math.min(total, Math.max(pages * PAGE_SIZE, focusedIndex + 1));
 
+/**
+ * The style that sizes a list's key column to its longest key, in
+ * characters, so `padukan-web#142` keeps its number. The CSS clamps it, so
+ * one long key can't squeeze the titles.
+ */
+export const keyWidthStyle = (issues: Iterable<Issue>): string => {
+  let longest = 0;
+
+  for (const issue of issues) {
+    longest = Math.max(longest, issue.key.length);
+  }
+
+  return `--key-width: ${longest}ch`;
+};
+
 // Moving focus.
 
 export interface FocusPosition {

@@ -20,6 +20,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Credential**: One authorization a user granted to Padukan in a **Provider**. A single **Credential** can back several **Connections**: one Jira grant covering several sites, or one GitHub sign-in covering several installations. _Avoid_: Token, auth, login
 
+**Access**: Whether a **Connection**'s **Credential** still works: Active, or Needs reconnect. _Avoid_: Status (that is an **Issue**'s), health, state
+
 **Identity**: Who the user is inside one **Connection**: their user id and display name in that **Provider**. "Assigned to me" always means assigned to the **Identity** of the **Connection** the **Issue** came from. _Avoid_: Me, viewer, profile
 
 **Source**: A container of **Issues** inside a **Connection**: a Linear team, a Jira project, a GitHub repository, a Trello board, or a **Native** list. _Avoid_: Project (overloaded across Providers), board, repo, team

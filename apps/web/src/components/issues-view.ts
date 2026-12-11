@@ -8,10 +8,18 @@ import {
   PlanDate,
   SourceId,
   Status,
+  StatusCategory,
 } from "@padukan/domain";
 import { Function, Option, Predicate, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
+import {
+  Command,
+  Component,
+  Head,
+  Router,
+  Subscription,
+  UiSchema,
+} from "effect/ui";
 import {
   Html,
   HtmlCommand,
@@ -41,7 +49,13 @@ import {
 import { IssuePanel } from "#components/issue-panel";
 import { IssuePreview } from "#components/issue-preview";
 import { StatusMenu } from "#components/status-menu";
-import { CopyOnKey, CopyText, KeyCopy, OpenInNewTab } from "#domain/browser";
+import {
+  CopyOnKey,
+  CopyText,
+  KeyCopy,
+  OpenInNewTab,
+  RestoreFocus,
+} from "#domain/browser";
 import type { PlanChange } from "#domain/day-plan";
 import {
   carryOver,
@@ -51,7 +65,12 @@ import {
   plannedIssues,
   togglePlanned,
 } from "#domain/day-plan";
-import type { FilterField, IssueFilters, IssueGroup } from "#domain/issue-view";
+import type {
+  FilterField,
+  FilterOption,
+  IssueFilters,
+  IssueGroup,
+} from "#domain/issue-view";
 import {
   collapses,
   connectionLabel,
@@ -67,6 +86,7 @@ import {
   Grouping,
   groupingLabels,
   hasFilters,
+  keyWidthStyle,
   Layout,
   layoutLabels,
   moveHorizontally,
@@ -87,6 +107,7 @@ import type { Shortcut } from "#domain/shortcut";
 import { ModKey, shortcuts } from "#domain/shortcut";
 import { isOpenCategory, sharedStatusKey } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
+import type { FilterMenuIcon } from "#kit/filter-menu";
 import { FilterMenu } from "#kit/filter-menu";
 import type { HintEvents, Hint as HintType } from "#kit/hover";
 import {
@@ -238,6 +259,17 @@ type Toast = typeof Toast.Type;
  */
 const Flash = Schema.Struct({ seq: Schema.Int, text: Schema.String });
 
+/**
+ * What holds a "Moved …" toast on screen: the pointer resting on it, or
+ * focus inside it. A hidden page holds it too, which the Model keeps apart.
+ */
+const ToastHold = Schema.Struct({
+  pointer: Schema.Boolean,
+  focus: Schema.Boolean,
+});
+
+const noToastHold = { pointer: false, focus: false };
+
 /** A failure stays until handled, and offers Retry; a success offers Undo. */
 const toastKind = (toast: Toast) =>
   toast.failed.length > 0 ? ("failed" as const) : ("moved" as const);
@@ -312,13 +344,26 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   ClickedFollow: { followed: Schema.Boolean },
   Followed: { followed: Schema.Boolean },
   FailedFollow: {},
+  HeldToast: {
+    by: Schema.Literals(["pointer", "focus"]),
+    held: Schema.Boolean,
+  },
+  ChangedVisibility: { visible: Schema.Boolean },
 });
 
 const Message = IssuesViewMessage;
 
 export const IssuesViewEvents = UiSchema.TaggedEnum({
   ChangedDisplay: { display: Display },
+  /** A modal menu opened or closed, so the Shell's sidebar follows. */
+  ChangedMenu: { open: Schema.Boolean },
 });
+
+/** The event for a change of `menu`, or none when it stays open or closed. */
+const menuChange = (from: typeof Menu.Type, to: typeof Menu.Type) =>
+  (from === "none") === (to === "none")
+    ? []
+    : [IssuesViewEvents.ChangedMenu({ open: to !== "none" })];
 
 /** The message a palette pick sends. */
 const requestMessage = (action: typeof IssueRequest.Type.action) =>
@@ -708,7 +753,7 @@ const selectionStep = (
 
 /** What a Native Issue says when asked for a page it doesn't have. */
 const noPageNotice = (key: string, what: string) =>
-  `${key} lives only in Padukan, so there's no ${what}.`;
+  `${key} lives only in Padukan, so there’s no ${what}.`;
 
 /** Copies an Issue's link from the palette or the menu, where no text is selected. */
 const copyLink = (key: string, url: string) =>
@@ -837,11 +882,33 @@ const currentStatusKey = (targets: readonly Issue[]): string | null => {
 const issueCount = (count: number) =>
   count === 1 ? "1 Issue" : `${count} Issues`;
 
+const openIssuesAre = (count: number) =>
+  count === 1 ? "1 open Issue is" : `${count} open Issues are`;
+
 const scroll = HtmlCommand.scrollIntoView(
   FocusedIssue,
   () => Message.ScrolledToFocus(),
   { block: "nearest", inline: "nearest" }
 );
+
+/**
+ * Moves DOM focus to the focused row or card, so a screen reader follows
+ * `j`/`k`, then scrolls it into view. Focus itself doesn't scroll, so the
+ * page scrolls once. Only a key or a closing menu or panel moves focus: an
+ * answer that comes later would take it from wherever the User is.
+ */
+const focusRow = [
+  HtmlCommand.focus(FocusedIssue, () => Message.MovedFocus(), {
+    preventScroll: true,
+  }),
+  scroll,
+];
+
+/**
+ * Closing a menu gives focus back to what opened it, such as a button, or
+ * else to the focused row, since the row the menu opened from may be gone.
+ */
+const afterMenu = [...focusRow, RestoreFocus.make({})];
 
 /** Whether the View's Issues have loaded: the Day Plan's in Today. */
 const issuesLoaded = (queries: ViewQueries, route: IssuesRoute) =>
@@ -939,7 +1006,7 @@ const revealStep = (
     return {
       model: {
         reveal: null,
-        notice: "That Issue isn't open in this Source anymore.",
+        notice: "That Issue isn’t open in this Source anymore.",
       },
       commands: [],
       display: unchanged,
@@ -1078,6 +1145,7 @@ const startBatch = (options: {
       batchSeq: seq,
       batch: { seq, changes, failed: [], settled: 0 },
       toast: null,
+      toastHold: noToastHold,
       focused:
         options.focused === null
           ? null
@@ -1468,10 +1536,49 @@ const IssueMenuArea = <M>(
 };
 
 /** The tooltip and the Issue preview the pointer rests on, if any. */
+const isStatusCategory = Schema.is(StatusCategory);
+
+/** The ring or bars a filter value shows, drawn as in the Issue rows. */
+const filterIcon = (
+  option: FilterOption,
+  issues: readonly Issue[]
+): FilterMenuIcon | undefined => {
+  switch (option.field) {
+    case "category": {
+      return isStatusCategory(option.value)
+        ? { _tag: "Status", category: option.value }
+        : undefined;
+    }
+
+    case "status": {
+      const category = issues.find(
+        (issue) => issue.status.name === option.value
+      )?.status.category;
+
+      return category === undefined ? undefined : { _tag: "Status", category };
+    }
+
+    case "priority": {
+      return { _tag: "Priority", priority: option.value };
+    }
+
+    case "connection":
+    case "source": {
+      return undefined;
+    }
+
+    default: {
+      return option.field satisfies never;
+    }
+  }
+};
+
 const hoverLayer = (
   h: Html.H<typeof IssuesViewMessage.Type>,
   options: {
     readonly hint: HintType | null;
+    /** Whether the tooltip showed at once, so it skips its fade in. */
+    readonly hintWarm: boolean;
     readonly preview: IssueHover | null;
     readonly issues: readonly Issue[];
     readonly menuOpen: typeof Menu.Type;
@@ -1498,7 +1605,13 @@ const hoverLayer = (
       : options.issues.find((i) => i.id === target.issueId);
 
   return [
-    HintPopup(h, options.hint, options.mod, Message.PlacedHover()),
+    HintPopup(
+      h,
+      options.hint,
+      options.mod,
+      Message.PlacedHover(),
+      options.hintWarm
+    ),
     target === null || issue === undefined
       ? null
       : HoverPopup(h, {
@@ -1514,6 +1627,8 @@ const hoverLayer = (
               issue,
               label: options.labelOf(issue),
               planned: options.planned(issue),
+              // Its keys act on the focused Issue, so only that one lists them.
+              focused: issue.id === options.focused?.id,
             },
           })
         ),
@@ -1532,7 +1647,6 @@ const skeleton = <M>(h: Html.H<M>) =>
         .class("issue-group-title skeleton")
         .attr("aria-hidden", "true")
         .children(
-          h.span.class("issue-check"),
           h.span.class("status-icon"),
           h.span.class("skeleton-bar").attr("style", "width: 72px")
         ),
@@ -1542,11 +1656,58 @@ const skeleton = <M>(h: Html.H<M>) =>
           .class("issue-row skeleton")
           .attr("aria-hidden", "true")
           .children(
-            h.span.class("issue-check"),
             h.span,
             h.span.class("status-icon"),
             h.span.class("skeleton-bar").attr("style", "width: 44px"),
             h.span.class("skeleton-bar").attr("style", `width: ${width}%`)
+          )
+      )
+    );
+
+/** Placeholder cards per column, in the Board's real shape. */
+const boardSkeletonColumns = [
+  [70, 52, 64],
+  [58, 76],
+  [66, 48, 60],
+  [54, 72],
+];
+
+/** Placeholder columns and cards while a Board loads, so nothing jumps. */
+const boardSkeleton = <M>(h: Html.H<M>) =>
+  h.div
+    .class("board")
+    .attrs({
+      role: "group",
+      "aria-busy": "true",
+      "aria-label": "Loading Issues",
+    })
+    .children(
+      boardSkeletonColumns.map((cards, column) =>
+        h.section
+          .key(String(column))
+          .class("board-column skeleton")
+          .attr("aria-hidden", "true")
+          .children(
+            h.div
+              .class("board-column-title")
+              .children(
+                h.span.class("status-icon"),
+                h.span.class("skeleton-bar").attr("style", "width: 72px")
+              ),
+            h.div.class("board-cards").children(
+              cards.map((width, index) =>
+                h.div
+                  .key(String(index))
+                  .class("board-card")
+                  .children(
+                    h.span.class("skeleton-bar").attr("style", "width: 44px"),
+                    h.span
+                      .class("skeleton-bar")
+                      .attr("style", `width: ${width}%`),
+                    h.span.class("skeleton-bar").attr("style", "width: 36%")
+                  )
+              )
+            )
           )
       )
     );
@@ -1587,14 +1748,14 @@ const failedStatusText = (changes: readonly StatusChange[]) => {
   }
 
   if (changes.length === 1) {
-    return `Couldn't move ${first.key} to ${first.to.name}. It is back in ${first.from.name}.`;
+    return `Couldn’t move ${first.key} to ${first.to.name}. It is back in ${first.from.name}.`;
   }
 
   const what = issueCount(changes.length);
 
   return to === undefined
-    ? `Couldn't move ${what}. They are back where they were.`
-    : `Couldn't move ${what} to ${to}. They are back where they were.`;
+    ? `Couldn’t move ${what}. They are back where they were.`
+    : `Couldn’t move ${what} to ${to}. They are back where they were.`;
 };
 
 /** Where the changes put the assignee, when they all put it in one place. */
@@ -1642,12 +1803,12 @@ const failedAssigneeText = (changes: readonly AssigneeChange[]) => {
   const to = sharedAssignee(changes);
 
   if (to === "identity") {
-    return `Couldn't assign ${what} to you. ${back}`;
+    return `Couldn’t assign ${what} to you. ${back}`;
   }
 
   return to === "nobody"
-    ? `Couldn't unassign ${what}. ${back}`
-    : `Couldn't change the assignee of ${what}. ${back}`;
+    ? `Couldn’t unassign ${what}. ${back}`
+    : `Couldn’t change the assignee of ${what}. ${back}`;
 };
 
 const statusChanges = (changes: readonly Change[]) =>
@@ -1688,7 +1849,9 @@ const toastAction = (toast: Toast | null) => {
 
 /**
  * The message at the bottom: a change's toast with Undo or Retry, else a
- * short confirmation such as "Copied …".
+ * short confirmation such as "Copied …". Screen readers hear it through
+ * `announcements`, so the toast itself is no live region. The pointer on a
+ * change's toast or focus in it holds it on screen.
  */
 const toastLayer = (
   h: Html.H<typeof IssuesViewMessage.Type>,
@@ -1701,7 +1864,7 @@ const toastLayer = (
       ? null
       : h.div
           .class("toast")
-          .attrs({ role: "status", "data-kind": "moved" })
+          .attr("data-kind", "moved")
           .children(
             h.span.class("toast-text").children(flash.text),
             h.button
@@ -1716,10 +1879,15 @@ const toastLayer = (
 
   return h.div
     .class("toast")
-    .attrs({
-      role: toastKind(toast) === "failed" ? "alert" : "status",
-      "data-kind": toastKind(toast),
-    })
+    .attr("data-kind", toastKind(toast))
+    .on("pointerenter", Message.HeldToast({ by: "pointer", held: true }))
+    .on("pointerleave", Message.HeldToast({ by: "pointer", held: false }))
+    .on("focusin", ({ within }) =>
+      within ? undefined : Message.HeldToast({ by: "focus", held: true })
+    )
+    .on("focusout", ({ within }) =>
+      within ? undefined : Message.HeldToast({ by: "focus", held: false })
+    )
     .children(
       h.span.class("toast-text").children(toastText(toast)),
       action === null
@@ -1735,6 +1903,58 @@ const toastLayer = (
         .on("click", Message.DismissedToast())
         .children("Dismiss")
     );
+};
+
+/**
+ * The View's live regions, always in the page so a screen reader hears
+ * each new text: a polite one for confirmations, and an assertive one for
+ * failures and notices. Each text is keyed, so the same words said again
+ * are heard again.
+ */
+const announcements = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly toast: Toast | null;
+    readonly flash: typeof Flash.Type | null;
+    readonly notice: string | null;
+    /** How many Issues are selected, which the selection bar shows. */
+    readonly selected: number;
+  }
+) => {
+  const { toast, flash, notice, selected } = options;
+  const failed = toast !== null && toastKind(toast) === "failed";
+
+  const toastSaid =
+    toast === null
+      ? null
+      : h.span.key(`toast-${toast.seq}`).children(toastText(toast));
+
+  // The confirmation shows only while no change toast does.
+  const flashSaid =
+    flash === null
+      ? null
+      : h.span.key(`flash-${flash.seq}`).children(flash.text);
+
+  return [
+    h.div
+      .key("announce-polite")
+      .class("visually-hidden")
+      .attr("role", "status")
+      .children(
+        failed ? null : (toastSaid ?? flashSaid),
+        selected === 0
+          ? null
+          : h.span.key("selected").children(`${selected} selected`)
+      ),
+    h.div
+      .key("announce-alert")
+      .class("visually-hidden")
+      .attr("role", "alert")
+      .children(
+        failed ? toastSaid : null,
+        notice === null ? null : h.span.key("notice").children(notice)
+      ),
+  ];
 };
 
 /** The two choices of the assignee menu, in the order `1` and `2` pick. */
@@ -1803,15 +2023,17 @@ const selectionBar = <M>(
     readonly onRequest: (action: IssueAction) => M;
   }
 ) => {
+  // Short labels keep the bar on one row; the accessible name says it all.
   const button = (
     label: string,
+    name: string,
     action: IssueAction,
     keys: readonly string[]
   ) =>
     h.button
       .key(action)
       .class("button button-quiet")
-      .attr("type", "button")
+      .attrs({ type: "button", "aria-label": name })
       .on("click", options.onRequest(action))
       .children(label, Keycaps(h, keys, options.mod));
 
@@ -1819,18 +2041,39 @@ const selectionBar = <M>(
     .class("selection-bar")
     .attrs({ role: "toolbar", "aria-label": "Selected Issues" })
     .children(
-      h.span
-        .class("selection-count")
-        .attr("role", "status")
-        .children(`${options.count} selected`),
-      button("Change Status", "status", shortcuts.changeStatus.keys),
-      button("Change assignee", "assign", shortcuts.assign.keys),
+      // `announcements` says the count; this span only shows it.
+      h.span.class("selection-count").children(`${options.count} selected`),
       button(
-        options.allPlanned ? "Remove from Today" : "Add to Today",
-        "plan",
-        shortcuts.plan.keys
+        "Status",
+        "Change Status of the selected Issues",
+        "status",
+        shortcuts.changeStatus.keys
       ),
-      button("Clear", "clearSelection", shortcuts.clearSelection.keys)
+      button(
+        "Assignee",
+        "Change the assignee of the selected Issues",
+        "assign",
+        shortcuts.assign.keys
+      ),
+      options.allPlanned
+        ? button(
+            "Remove from Today",
+            "Remove the selected Issues from Today",
+            "plan",
+            shortcuts.plan.keys
+          )
+        : button(
+            "Today",
+            "Add the selected Issues to Today",
+            "plan",
+            shortcuts.plan.keys
+          ),
+      button(
+        "Clear",
+        "Clear the Selection",
+        "clearSelection",
+        shortcuts.clearSelection.keys
+      )
     );
 };
 
@@ -1884,7 +2127,7 @@ const followButton = <M>(
           "hint-follow",
           source.followed
             ? "Show only your Issues from this Source"
-            : "Show everyone's open Issues from this Source"
+            : "Show everyone’s open Issues from this Source"
         ),
         onHint
       )
@@ -1901,12 +2144,11 @@ const viewNotes = <M>(
     ? h.p
         .class("view-banner")
         .children(
-          `You don't follow ${source.name}, so only its Issues assigned to you show here. Follow it to see everyone's.`
+          `You don’t follow ${source.name}, so only its Issues assigned to you show here. Follow it to see everyone’s.`
         )
     : null,
-  notice === null
-    ? null
-    : h.p.class("alert view-note").attr("role", "alert").children(notice),
+  // `announcements` says the notice to screen readers.
+  notice === null ? null : h.p.class("alert view-note").children(notice),
 ];
 
 /**
@@ -1946,25 +2188,29 @@ const leftoverOffer = <M>(
             `${count} left over from ${planDateLabel(plan.leftover.value.date)}.`
           ),
         h.button
-          .class("button button-quiet")
+          // The leftovers box's main action, so it isn't quiet.
+          .class("button")
           .attr("type", "button")
           .on("click", onCarryOver)
           .children("Carry over", Keycaps(h, shortcuts.carryOver.keys, mod))
       ),
-      h.ul.class("leftover-list").children(
-        issues.map((issue) =>
-          h.li
-            .key(issue.id)
-            .class("leftover-item")
-            .attr("data-category", issue.status.category)
-            .children(
-              h.span.class("status-icon").attr("aria-hidden", "true"),
-              h.span.class("issue-key").children(issue.key),
-              h.span.class("issue-title").children(issue.title),
-              h.span.class("issue-connection").children(labelOf(issue))
-            )
+      h.ul
+        .class("leftover-list")
+        .attr("style", keyWidthStyle(issues))
+        .children(
+          issues.map((issue) =>
+            h.li
+              .key(issue.id)
+              .class("leftover-item")
+              .attr("data-category", issue.status.category)
+              .children(
+                h.span.class("status-icon").attr("aria-hidden", "true"),
+                h.span.class("issue-key").children(issue.key),
+                h.span.class("issue-title").children(issue.title),
+                h.span.class("issue-connection").children(labelOf(issue))
+              )
+          )
         )
-      )
     );
 };
 
@@ -2047,11 +2293,11 @@ const emptyView = <M>(
 
   if (options.connections === 0) {
     return empty(
-      "Connect a workspace",
-      "Padukan lists Issues from every Connection. Connect a Linear workspace or a GitHub account to start.",
+      "Add a Connection",
+      "Padukan lists Issues from every Connection. Add a Connection to Linear or GitHub to start.",
       {
         href: AppRoute.Connections.href({}),
-        label: "See Connections",
+        label: "Add a Connection",
       }
     );
   }
@@ -2080,7 +2326,7 @@ const emptyView = <M>(
     case "Today": {
       return empty(
         "Plan your day",
-        "Press t on any Issue, or right-click it, to add it to today's Day Plan. Its Status stays live here, so finishing it in its Provider shows it as done.",
+        "Press t on any Issue, or right-click it, to add it to today’s Day Plan. Its Status stays live here, so finishing it in its Provider shows it as done.",
         { href: AppRoute.MyIssues.href({}), label: "Go to My Issues" }
       );
     }
@@ -2088,7 +2334,7 @@ const emptyView = <M>(
     case "Source": {
       return options.source === undefined
         ? empty(
-            "This Source isn't here",
+            "This Source isn’t here",
             "Its Connection may have been disconnected.",
             { href: AppRoute.Sources.href({}), label: "See your Sources" }
           )
@@ -2139,6 +2385,10 @@ export const IssuesViewNoDeps = Html.component({
     menu: Menu,
     select: OpenSelect,
     toast: Schema.NullOr(Toast),
+    /** What keeps a "Moved …" toast from leaving on its own for now. */
+    toastHold: ToastHold,
+    /** The page is hidden, which holds a "Moved …" toast too. */
+    pageHidden: Schema.Boolean,
     /** The Status changes on their way, which become the toast. */
     batch: Schema.NullOr(ChangeBatch),
     /** Bumped per batch, so a late answer to an old one is ignored. */
@@ -2204,6 +2454,8 @@ export const IssuesViewNoDeps = Html.component({
       menu: "none" as const,
       select: "none" as const,
       toast: null,
+      toastHold: noToastHold,
+      pageHidden: false,
       batch: null,
       batchSeq: 0,
       flash: null,
@@ -2259,7 +2511,7 @@ export const IssuesViewNoDeps = Html.component({
 
       return next === null
         ? $.model
-        : $.evolve({ focused: next.id, compose: 0 }).run(scroll);
+        : $.evolve({ focused: next.id, compose: 0 }).run(...focusRow);
     },
     PressedPrevious: ($) => {
       const data = viewData(
@@ -2278,7 +2530,7 @@ export const IssuesViewNoDeps = Html.component({
 
       return previous === null
         ? $.model
-        : $.evolve({ focused: previous.id, compose: 0 }).run(scroll);
+        : $.evolve({ focused: previous.id, compose: 0 }).run(...focusRow);
     },
     PressedLeft: ($) => {
       const data = viewData(
@@ -2292,7 +2544,7 @@ export const IssuesViewNoDeps = Html.component({
 
       return left === null
         ? $.model
-        : $.evolve({ focused: left.id, compose: 0 }).run(scroll);
+        : $.evolve({ focused: left.id, compose: 0 }).run(...focusRow);
     },
     PressedRight: ($) => {
       const data = viewData(
@@ -2306,7 +2558,7 @@ export const IssuesViewNoDeps = Html.component({
 
       return right === null
         ? $.model
-        : $.evolve({ focused: right.id, compose: 0 }).run(scroll);
+        : $.evolve({ focused: right.id, compose: 0 }).run(...focusRow);
     },
     PressedExtendNext: ($) => {
       const data = viewData(
@@ -2335,7 +2587,7 @@ export const IssuesViewNoDeps = Html.component({
         compose: 0,
         selected: extendSelection(data.rows, $.model, from.id, to.id),
         anchor: $.model.anchor ?? from.id,
-      }).run(scroll);
+      }).run(...focusRow);
     },
     PressedExtendPrevious: ($) => {
       const data = viewData(
@@ -2364,12 +2616,12 @@ export const IssuesViewNoDeps = Html.component({
         compose: 0,
         selected: extendSelection(data.rows, $.model, from.id, to.id),
         anchor: $.model.anchor ?? from.id,
-      }).run(scroll);
+      }).run(...focusRow);
     },
     // Esc closes the panel first, then clears the selection.
     PressedEscape: ($) =>
       $.model.panel
-        ? $.evolve({ panel: false, compose: 0 })
+        ? $.evolve({ panel: false, compose: 0 }).run(...focusRow)
         : $.evolve({ selected: [], anchor: null }),
     PressedToggleLayout: ($) =>
       $.props.route._tag === "Today"
@@ -2403,7 +2655,14 @@ export const IssuesViewNoDeps = Html.component({
           compose: $.model.compose,
         });
 
-        return $.evolve(step.model).run(...step.commands);
+        return $.evolve(step.model)
+          .emit(
+            ...menuChange(
+              $.model.menu,
+              "menu" in step.model ? step.model.menu : $.model.menu
+            )
+          )
+          .run(...step.commands);
       }
 
       if (isSelectionAction(action)) {
@@ -2421,7 +2680,9 @@ export const IssuesViewNoDeps = Html.component({
         case "filter": {
           return $.props.route._tag === "Today"
             ? $.model
-            : $.evolve({ menu: "filter", select: "none" });
+            : $.evolve({ menu: "filter", select: "none" }).emit(
+                ...menuChange($.model.menu, "filter")
+              );
         }
 
         case "search": {
@@ -2463,9 +2724,10 @@ export const IssuesViewNoDeps = Html.component({
 
           const save = planSave(step.plan, step.change);
 
+          // A key moves focus with the Issue; a button in the panel keeps it.
           return $.evolve({ focused: step.focused, notice: save.notice }).run(
             ...save.commands,
-            scroll
+            ...(only === undefined ? focusRow : [scroll])
           );
         }
 
@@ -2497,7 +2759,7 @@ export const IssuesViewNoDeps = Html.component({
 
       return $.evolve(step.model)
         .emit(IssuesViewEvents.ChangedDisplay({ display: step.display }))
-        .run(scroll);
+        .run(...focusRow);
     },
     Revealed: ($, target) => {
       const step = revealStep(
@@ -2507,10 +2769,14 @@ export const IssuesViewNoDeps = Html.component({
         target
       );
 
-      const next = $.evolve(step.model).run(
-        ...dropIssueParam($.props.route),
-        ...step.commands
-      );
+      const next = $.evolve(step.model)
+        .emit(
+          ...menuChange(
+            $.model.menu,
+            "menu" in step.model ? step.model.menu : $.model.menu
+          )
+        )
+        .run(...dropIssueParam($.props.route), ...step.commands);
 
       return step.display === null
         ? next
@@ -2528,7 +2794,14 @@ export const IssuesViewNoDeps = Html.component({
         $.model.reveal
       );
 
-      const next = $.evolve(step.model).run(...step.commands);
+      const next = $.evolve(step.model)
+        .emit(
+          ...menuChange(
+            $.model.menu,
+            "menu" in step.model ? step.model.menu : $.model.menu
+          )
+        )
+        .run(...step.commands);
 
       return step.display === null
         ? next
@@ -2576,7 +2849,9 @@ export const IssuesViewNoDeps = Html.component({
         $.props.display
       );
 
-      const closed = $.evolve({ menu: "none", statusTargets: [] });
+      const closed = $.evolve({ menu: "none", statusTargets: [] }).emit(
+        ...menuChange($.model.menu, "none")
+      );
 
       const changes = moves.flatMap(({ issueId, status }) => {
         const issue = data.rows.find((row) => row.id === issueId);
@@ -2596,7 +2871,7 @@ export const IssuesViewNoDeps = Html.component({
       });
 
       if (changes.length === 0) {
-        return closed;
+        return closed.run(...afterMenu);
       }
 
       const batch = startBatch({
@@ -2607,7 +2882,7 @@ export const IssuesViewNoDeps = Html.component({
         changes,
       });
 
-      return closed.evolve(batch.model).run(...batch.commands, scroll);
+      return closed.evolve(batch.model).run(...batch.commands, ...afterMenu);
     },
     // Each target goes to the picked assignee; one already there stays out
     // of the batch.
@@ -2620,10 +2895,13 @@ export const IssuesViewNoDeps = Html.component({
       );
 
       const targets = $.model.assigneeTargets;
-      const closed = $.evolve({ menu: "none", assigneeTargets: [] });
+
+      const closed = $.evolve({ menu: "none", assigneeTargets: [] }).emit(
+        ...menuChange($.model.menu, "none")
+      );
 
       if (!isAssignTo(value)) {
-        return closed;
+        return closed.run(...afterMenu);
       }
 
       const changes = data.rows.flatMap((issue) =>
@@ -2641,7 +2919,7 @@ export const IssuesViewNoDeps = Html.component({
       );
 
       if (changes.length === 0) {
-        return closed;
+        return closed.run(...afterMenu);
       }
 
       const batch = startBatch({
@@ -2652,11 +2930,13 @@ export const IssuesViewNoDeps = Html.component({
         changes,
       });
 
-      return closed.evolve(batch.model).run(...batch.commands, scroll);
+      return closed.evolve(batch.model).run(...batch.commands, ...afterMenu);
     },
     ClosedMenu: ($) =>
-      $.evolve({ menu: "none", statusTargets: [], assigneeTargets: [] }),
-    ClosedPanel: ($) => $.evolve({ panel: false, compose: 0 }),
+      $.evolve({ menu: "none", statusTargets: [], assigneeTargets: [] })
+        .emit(...menuChange($.model.menu, "none"))
+        .run(...afterMenu),
+    ClosedPanel: ($) => $.evolve({ panel: false, compose: 0 }).run(...focusRow),
     Changed: ($, { seq, change }) => {
       const next = settle($.model.batch, seq, change, true);
 
@@ -2698,7 +2978,7 @@ export const IssuesViewNoDeps = Html.component({
         changes,
       });
 
-      return $.evolve(batch.model).run(...batch.commands, scroll);
+      return $.evolve(batch.model).run(...batch.commands, ...focusRow);
     },
     PressedRetry: ($) => {
       const { toast } = $.model;
@@ -2724,7 +3004,7 @@ export const IssuesViewNoDeps = Html.component({
 
       return $.evolve(batch.model).run(...batch.commands);
     },
-    DismissedToast: ($) => $.evolve({ toast: null }),
+    DismissedToast: ($) => $.evolve({ toast: null, toastHold: noToastHold }),
     PressedCopy: ($) => {
       const issue = focusedIssue(
         viewData($.queries, $.props.route, $.model.query, $.props.display),
@@ -2763,7 +3043,7 @@ export const IssuesViewNoDeps = Html.component({
 
         case "failed": {
           return $.evolve({
-            notice: "The browser didn't let Padukan copy. Try again.",
+            notice: "The browser didn’t let Padukan copy. Try again.",
           });
         }
 
@@ -2781,7 +3061,7 @@ export const IssuesViewNoDeps = Html.component({
       $.evolve({
         notice: gone
           ? `${key} is gone from its Provider, or you can no longer see it.`
-          : `Couldn't refresh ${key}. Try again in a moment.`,
+          : `Couldn’t refresh ${key}. Try again in a moment.`,
       }),
     DismissedFlash: ($) => $.evolve({ flash: null }),
     TypedSearch: ($, { text }) => $.evolve({ query: text }),
@@ -2891,7 +3171,7 @@ export const IssuesViewNoDeps = Html.component({
     FailedPlan: ($) =>
       $.evolve({
         notice:
-          "Couldn't save today's Day Plan. Check your connection and try again.",
+          "Couldn’t save today’s Day Plan. Check your internet connection and try again.",
       }),
     // A right click focuses the Issue, so the menu's Actions act on it as
     // their keys do.
@@ -2978,6 +3258,9 @@ export const IssuesViewNoDeps = Html.component({
         following: false,
         notice: "Changing whether you follow this Source failed. Try again.",
       }),
+    HeldToast: ($, { by, held }) =>
+      $.evolve({ toastHold: (hold) => ({ ...hold, [by]: held }) }),
+    ChangedVisibility: ($, { visible }) => $.evolve({ pageHidden: !visible }),
   },
   subscriptions: ({ props, model }) => [
     ...hoverSubscriptions("hint", model.hint, {
@@ -3003,16 +3286,27 @@ export const IssuesViewNoDeps = Html.component({
           ),
         ]),
     // A confirmation leaves on its own; a failure stays until handled.
+    // The pointer on it, focus in it or a hidden page pause the clock, and
+    // it starts over once they let go.
     ...(model.toast !== null && toastKind(model.toast) === "moved"
       ? [
-          Subscription.make(
-            `toast-${model.toast.seq}`,
-            Stream.tick(TOAST_FOR).pipe(
-              Stream.drop(1),
-              Stream.take(1),
-              Stream.map(() => Message.DismissedToast())
-            )
+          HtmlSubscription.onVisibility((visible) =>
+            Message.ChangedVisibility({ visible })
           ),
+          ...(model.toastHold.pointer ||
+          model.toastHold.focus ||
+          model.pageHidden
+            ? []
+            : [
+                Subscription.make(
+                  `toast-${model.toast.seq}`,
+                  Stream.tick(TOAST_FOR).pipe(
+                    Stream.drop(1),
+                    Stream.take(1),
+                    Stream.map(() => Message.DismissedToast())
+                  )
+                ),
+              ]),
         ]
       : []),
     ...(props.active &&
@@ -3107,6 +3401,12 @@ export const IssuesViewNoDeps = Html.component({
           ]),
         ]
       : []),
+  ],
+  // The tab says what the View's header says.
+  head: ($) => [
+    Head.title(
+      viewTitle($.props.route, viewedSource($.props.route, $.queries.sources))
+    ),
   ],
   view: (h, model) => {
     const { route, display: savedDisplay } = h.props;
@@ -3367,14 +3667,17 @@ export const IssuesViewNoDeps = Html.component({
       onPick: (action) => Message.Requested({ action }),
     });
 
+    const placeholder = () =>
+      display.layout === "board" ? boardSkeleton(h) : skeleton(h);
+
     const body = AsyncResult.match(loaded, {
-      onInitial: () => skeleton(h),
+      onInitial: placeholder,
       onFailure: () =>
         h.p
           .class("alert view-note")
           .attr("role", "alert")
           .children(
-            `Couldn't load ${isToday ? "today's Day Plan" : "your Issues"}. Reload to try again.`
+            `Couldn’t load ${isToday ? "today’s Day Plan" : "your Issues"}. Reload to try again.`
           ),
       onSuccess: () => {
         if (data.total === 0) {
@@ -3388,7 +3691,7 @@ export const IssuesViewNoDeps = Html.component({
                 h.p
                   .class("muted")
                   .children(
-                    `${openCount} open Issues are in this View. Change the filters or the search to see them.`
+                    `${openIssuesAre(openCount)} in this View. Change the filters or the search to see them.`
                   ),
                 h.button
                   .class("button")
@@ -3396,6 +3699,15 @@ export const IssuesViewNoDeps = Html.component({
                   .on("click", Message.ClickedClearFilters())
                   .children("Clear filters")
               );
+          }
+
+          // Which empty state fits depends on the Connections and Sources,
+          // so it waits for both. One that fails falls through.
+          if (
+            AsyncResult.isInitial(h.queries.connections) ||
+            AsyncResult.isInitial(h.queries.sources)
+          ) {
+            return placeholder();
           }
 
           return emptyView(h, {
@@ -3412,6 +3724,9 @@ export const IssuesViewNoDeps = Html.component({
 
     const panelOpen = model.panel && focused !== undefined;
 
+    // A modal menu makes the View behind it inert, the bars at the bottom too.
+    const inert = model.menu === "none" ? undefined : "";
+
     return h.main
       .class("view")
       .attr("aria-labelledby", "view-title")
@@ -3420,11 +3735,14 @@ export const IssuesViewNoDeps = Html.component({
         h.div
           .class("issue-layout")
           .attr("data-panel", panelOpen ? "open" : "closed")
-          // A modal menu makes the View behind it inert.
-          .attr("inert", model.menu === "none" ? undefined : "")
+          .attr("inert", inert)
           .children(
             h.div
               .class("issue-column")
+              .attr(
+                "style",
+                keyWidthStyle(data.drawn.flatMap((group) => group.issues))
+              )
               .children(
                 header,
                 ...viewNotes(h, source, model.notice),
@@ -3490,7 +3808,7 @@ export const IssuesViewNoDeps = Html.component({
               allPlanned: selected.every((issue) => plannedIds.has(issue.id)),
               mod: h.props.mod,
               onRequest: (action) => Message.Requested({ action }),
-            }),
+            }).attr("inert", inert),
         model.menu === "filter"
           ? Backdrop(
               h,
@@ -3507,6 +3825,7 @@ export const IssuesViewNoDeps = Html.component({
                     label: option.label,
                     group: filterFieldLabels[option.field],
                     hint: String(option.count),
+                    icon: filterIcon(option, data.all),
                   })),
                   selected: null,
                   checked: filterFields.flatMap((field) =>
@@ -3527,9 +3846,19 @@ export const IssuesViewNoDeps = Html.component({
               })
             )
           : null,
-        toastLayer(h, model.toast, model.flash, h.props.mod),
+        toastLayer(h, model.toast, model.flash, h.props.mod)?.attr(
+          "inert",
+          inert
+        ) ?? null,
+        ...announcements(h, {
+          toast: model.toast,
+          flash: model.flash,
+          notice: model.notice,
+          selected: selected.length,
+        }),
         ...hoverLayer(h, {
           hint: model.hint.shown,
+          hintWarm: model.hint.warm,
           preview: model.preview.shown,
           issues: data.rows,
           menuOpen: model.menu,
