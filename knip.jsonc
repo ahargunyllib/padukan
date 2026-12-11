@@ -9,9 +9,9 @@
       // effect-solutions is invoked by AGENTS.md; the language service is virtual.
       "ignoreDependencies": ["effect-solutions", "@effect/language-service"],
     },
-    // Alchemy deploys the Worker from its stack file.
+    // Alchemy deploys the Worker from its stack file. Scripts run by hand with vpx.
     "apps/api": {
-      "entry": ["alchemy.run.ts", "src/worker.ts"],
+      "entry": ["alchemy.run.ts", "src/worker.ts", "scripts/*.ts"],
     },
     // Vite builds the web app from index.html, which loads src/main.ts.
     "apps/web": {

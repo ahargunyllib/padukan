@@ -7,6 +7,7 @@ import * as Etag from "effect/http/Etag";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 
@@ -69,31 +70,45 @@ export default Cloudflare.Worker(
     const authOptions = yield* Auth.config;
     const connectionsOptions = yield* Connections.config;
 
-    return {
-      fetch: yield* HttpRouter.toHttpEffect(
-        Layer.mergeAll(
-          Api.layer,
-          Providers.fakeRoutes(connectionsOptions.providers)
-        ).pipe(
-          Layer.provide(Auth.layerWithOptions(authOptions)),
-          Layer.provide(Issues.layer),
-          Layer.provide(Connections.layerWithOptions(connectionsOptions)),
-          Layer.provide([
-            HttpPlatform.layer,
-            Etag.layer,
-            FetchHttpClient.layer,
-            SecureRandom.layerWebCrypto,
-            Digest.layerWebCrypto,
-          ]),
-          Layer.provide(
-            SQL.D1Layer(d1, {
-              transformQueryNames: Str.camelToSnake,
-              transformResultNames: Str.snakeToCamel,
-            })
-          )
+    const fetch = yield* HttpRouter.toHttpEffect(
+      Layer.mergeAll(
+        Api.layer,
+        Providers.fakeRoutes(connectionsOptions.providers)
+      ).pipe(
+        Layer.provide(Auth.layerWithOptions(authOptions)),
+        Layer.provide(Issues.layer),
+        Layer.provide(Connections.layerWithOptions(connectionsOptions)),
+        Layer.provide([
+          HttpPlatform.layer,
+          Etag.layer,
+          FetchHttpClient.layer,
+          SecureRandom.layerWebCrypto,
+          Digest.layerWebCrypto,
+        ]),
+        Layer.provide(
+          SQL.D1Layer(d1, {
+            transformQueryNames: Str.camelToSnake,
+            transformResultNames: Str.snakeToCamel,
+          })
         )
+      )
+    );
+
+    // Serve one `/health` during init, so V8 compiles the router and
+    // response path before the first real request. Init runs at isolate
+    // startup only once Alchemy's `prewarm: true` ships (alchemy#4174);
+    // until then it runs in the first event, which pays for both.
+    // Its result is dropped: a failure here must not stop the Worker.
+    yield* fetch.pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(new Request("https://warm-up.invalid/health"))
       ),
-    };
+      Effect.scoped,
+      Effect.exit
+    );
+
+    return { fetch };
   }).pipe(
     Effect.provide([
       Cloudflare.Telemetry({
