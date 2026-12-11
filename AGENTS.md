@@ -31,11 +31,25 @@ The planned packages and the call graph are in [docs/architecture.md](docs/archi
 
 ## Decisions and issues
 
-- Issues live in GitHub Issues on `ahargunyllib/padukan`. See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md) and [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
+- Issues live in GitHub Issues on `ahargunyllib/padukan`. See [Agent skills](#agent-skills).
 - Record only decisions the owner made. An ADR drafted for an open decision carries `**Status:** proposed` until the owner accepts it.
 - When a person corrects how you built something, apply the fix and add the reusable rule to this file in the same task. State the rule for every feature and give the corrected case as its example. Refine an existing rule rather than add a second one. Domain vocabulary goes to `GLOSSARY.md`, and a decision goes to an ADR.
 - Commits and pull requests carry the owner's authorship only: no `Co-Authored-By` trailer for an AI tool and no "Generated with" line. Put this rule in the brief of any session or subagent you start.
 - Write pull request descriptions with [.github/pull_request_template.md](.github/pull_request_template.md).
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues on `ahargunyllib/padukan`, through the `gh` CLI. See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+The five default triage labels, each named after its role: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human` and `wontfix`. See [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See [docs/agents/domain.md](docs/agents/domain.md).
 
 ## Writing
 
