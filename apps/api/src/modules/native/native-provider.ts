@@ -191,6 +191,8 @@ export const make = Effect.gen(function* () {
 
         return {
           issues: rows.slice(0, PAGE_SIZE).map(toIssue),
+          // Only the User writes in the Native tracker, so nothing mentions them.
+          mentioned: [],
           nextPage:
             rows.length > PAGE_SIZE
               ? Option.some(String(offset + PAGE_SIZE))

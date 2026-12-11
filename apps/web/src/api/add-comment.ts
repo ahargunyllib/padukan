@@ -3,6 +3,7 @@ import { UiHttpApi } from "effect/ui";
 
 import { ApiClient } from "./api-client.ts";
 import { IssueDetailQuery } from "./queries/issue-detail.ts";
+import { ListIssues } from "./queries/list-issues.ts";
 
 export class AddComment extends UiHttpApi.CommandService<AddComment>()(
   "web/api/AddComment",
@@ -11,6 +12,10 @@ export class AddComment extends UiHttpApi.CommandService<AddComment>()(
     client: ApiClient,
     group: "issues",
     endpoint: "addComment",
-    invalidates: ({ params }) => [IssueDetailQuery.entry({ params })],
+    // Needs reply drops an Issue once the User's Comment is the newest.
+    invalidates: ({ params }) => [
+      IssueDetailQuery.entry({ params }),
+      ListIssues,
+    ],
   }
 ) {}

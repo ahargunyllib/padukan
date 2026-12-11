@@ -58,14 +58,15 @@ export type CreateIssuePayload = typeof CreateIssuePayload.Type;
 
 /**
  * Which built-in View to list: My Issues, Unassigned, one Source (with
- * `source`), or Snoozed. Each lists open Issues only, and only Snoozed
- * lists snoozed ones.
+ * `source`), Snoozed, or Needs reply. Each lists open Issues only, and only
+ * Snoozed lists snoozed ones.
  */
 export const IssueView = Schema.Literals([
   "mine",
   "unassigned",
   "source",
   "snoozed",
+  "needsReply",
 ]);
 
 export type IssueView = typeof IssueView.Type;

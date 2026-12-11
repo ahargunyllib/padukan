@@ -104,7 +104,7 @@ const ListSources = Tool.make("list_sources", {
 
 const ListIssues = Tool.make("list_issues", {
   description:
-    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'snoozed': the snoozed Issues, soonest back first; the other views leave them out. 'unread' means someone else changed its Status, assignee or Comments since the User last read it, or its Snooze date just passed. 'snooze' holds when a snoozed Issue comes back: 'until' is an instant, or null for when it changes.",
+    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'snoozed': the snoozed Issues, soonest back first; the other views leave them out. 'needsReply': Issues waiting on the User's Comment: someone else wrote the newest Comment on an Issue assigned to the User, or an Issue mentions the User and the User hasn't commented since; newest first. 'unread' means someone else changed its Status, assignee or Comments since the User last read it, or its Snooze date just passed. 'snooze' holds when a snoozed Issue comes back: 'until' is an instant, or null for when it changes.",
   parameters: Schema.Struct({
     view: IssueView,
     sourceId: SourceId.pipe(Schema.optionalKey),

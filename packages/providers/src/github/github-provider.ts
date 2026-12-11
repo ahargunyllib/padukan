@@ -29,6 +29,7 @@ import type {
   PullRequest,
   TokenSet,
 } from "../provider";
+import { MENTION_LIMIT } from "../provider";
 
 export const AUTHORIZE_ENDPOINT = "https://github.com/login/oauth/authorize";
 export const TOKEN_ENDPOINT = "https://github.com/login/oauth/access_token";
@@ -855,6 +856,40 @@ export const make = (options: GitHubOptions) =>
       );
 
     /**
+     * The Issues that mention the Identity, updated since the pull's
+     * `since`, newest first (ADR 0014). `GET /notifications` refuses GitHub
+     * App user tokens, so `GET /issues?filter=mentioned` stands in. It
+     * reads mentions in descriptions and Comments alike.
+     */
+    const readMentioned = (
+      connection: ProviderConnection,
+      request: PullRequest
+    ) =>
+      Effect.map(
+        rest(
+          connection.accessToken,
+          "/issues",
+          {
+            filter: "mentioned",
+            state: Option.isNone(request.since) ? "open" : "all",
+            sort: "updated",
+            direction: "desc",
+            per_page: String(MENTION_LIMIT),
+            since: Option.getOrElse(Option.map(request.since, iso), () => ""),
+          },
+          RestIssues
+        ),
+        (items) =>
+          items.flatMap((item) =>
+            item.pull_request === undefined &&
+            item.repository !== undefined &&
+            item.repository.owner.node_id === connection.externalAccountId
+              ? [fromRest(item, item.repository, connection)]
+              : []
+          )
+      );
+
+    /**
      * Every Followed Source still to read, the tracked Issues, and the
      * newest Comment of the `latest` Issues (assigned ones, read over REST),
      * at once.
@@ -963,10 +998,20 @@ export const make = (options: GitHubOptions) =>
                 yield* readAssigned(connection, token, token.assigned)
               );
 
-        const latest = Option.match(restAssigned, {
-          onNone: () => [],
-          onSome: (read) => read.issues.map((issue) => issue.externalId),
-        });
+        // Mentions are read once per pull, on its first page.
+        const restMentioned = Option.isNone(request.page)
+          ? yield* readMentioned(connection, request)
+          : [];
+
+        const latest = [
+          ...new Set([
+            ...Option.match(restAssigned, {
+              onNone: () => [],
+              onSome: (read) => read.issues.map((issue) => issue.externalId),
+            }),
+            ...restMentioned.map((issue) => issue.externalId),
+          ]),
+        ];
 
         const nodes =
           token.sources.length > 0 ||
@@ -986,6 +1031,11 @@ export const make = (options: GitHubOptions) =>
             latestComment:
               nodes.comments.get(issue.externalId) ?? Option.none(),
           })),
+        }));
+
+        const mentioned = restMentioned.map((issue) => ({
+          ...issue,
+          latestComment: nodes.comments.get(issue.externalId) ?? Option.none(),
         }));
 
         const reads: readonly Read[] = [
@@ -1076,6 +1126,7 @@ export const make = (options: GitHubOptions) =>
           issues: [...byId.values()].toSorted((a, b) =>
             DateTime.Order(a.updatedAt, b.updatedAt)
           ),
+          mentioned,
           nextPage: done ? Option.none() : Option.some(encodePageToken(next)),
         };
       });

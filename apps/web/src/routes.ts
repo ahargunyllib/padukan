@@ -29,6 +29,7 @@ export const AppRoute = Route.union({
   Unassigned: Route.make("/unassigned", { search: issueSearch }),
   Today: Route.make("/today"),
   Snoozed: Route.make("/snoozed", { search: issueSearch }),
+  NeedsReply: Route.make("/needs-reply", { search: issueSearch }),
   Sources: Route.make("/sources"),
   Source: Route.make("/sources/:id", {
     params: { id: SourceId },
@@ -65,8 +66,8 @@ export const UnassignedRoute = AppRoute.cases.Unassigned;
 export type UnassignedRoute = typeof UnassignedRoute.Type;
 
 /**
- * A route that lists Issues: My Issues, Unassigned, one Source, Today or
- * Snoozed.
+ * A route that lists Issues: My Issues, Unassigned, one Source, Today,
+ * Snoozed or Needs reply.
  */
 export const IssuesRoute = Schema.Union([
   AppRoute.cases.MyIssues,
@@ -74,6 +75,7 @@ export const IssuesRoute = Schema.Union([
   AppRoute.cases.Source,
   AppRoute.cases.Today,
   AppRoute.cases.Snoozed,
+  AppRoute.cases.NeedsReply,
 ]);
 
 export type IssuesRoute = typeof IssuesRoute.Type;

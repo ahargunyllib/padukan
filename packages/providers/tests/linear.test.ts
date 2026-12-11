@@ -102,6 +102,10 @@ const connect = (
   });
 
 /** An Issue's newest Comment, as "<time> mine" or "<time> theirs". */
+const mentionedKeys = (page: {
+  readonly mentioned: readonly ProviderIssue[];
+}) => page.mentioned.map((issue) => issue.key);
+
 const newest = (issue: ProviderIssue | undefined) =>
   Option.map(
     issue?.latestComment ?? Option.none(),
@@ -372,6 +376,44 @@ describe("the fake Linear", () => {
         changed: ["ENG-142"],
         after: Option.some("2026-12-11T09:00:00.000Z theirs"),
       })
+    );
+  });
+
+  it("reads the Issues that mention the Identity on a pull's first page only", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+        const pull = { followed: [], tracked: [] };
+
+        const first = yield* provider.pull(connection, {
+          ...pull,
+          since: Option.none(),
+          page: Option.none(),
+        });
+
+        const later = yield* provider.pull(connection, {
+          ...pull,
+          since: Option.none(),
+          page: Option.some("1"),
+        });
+
+        const since = yield* provider.pull(connection, {
+          ...pull,
+          since: Option.some(DateTime.makeUnsafe("2026-12-09T07:00:00.000Z")),
+          page: Option.none(),
+        });
+
+        return {
+          first: mentionedKeys(first),
+          later: mentionedKeys(later),
+          since: mentionedKeys(since),
+        };
+      })
+    );
+
+    // ENG-170 is Jonas's; a notification that it was assigned isn't a mention.
+    expect(exit).toStrictEqual(
+      Exit.succeed({ first: ["ENG-170"], later: [], since: [] })
     );
   });
 

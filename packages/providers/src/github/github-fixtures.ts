@@ -204,7 +204,14 @@ export const issues: readonly FixtureIssue[] = [
     stateReason: null,
     assigneeIds: [5_810_003],
     updatedAt: "2026-12-09T14:10:00Z",
-    comments: [],
+    comments: [
+      comment(
+        3_900_000_102,
+        "jonas-berg",
+        "2026-12-09T14:10:00Z",
+        "@sam-rivera which image sizes does the CDN serve?"
+      ),
+    ],
   },
   {
     id: 2_700_000_103,

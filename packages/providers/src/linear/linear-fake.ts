@@ -183,11 +183,40 @@ const PullFilter = Schema.Struct({
 
 type PullFilter = typeof PullFilter.Type;
 
+/** The subset of Linear's `NotificationFilter` that `Linear.pull` sends. */
+const NotificationFilter = Schema.Struct({
+  type: Schema.Struct({ in: Ids }),
+  createdAt: Schema.optional(Schema.Struct({ gt: Schema.String })),
+});
+
 const PullVariables = Schema.Struct({
   filter: PullFilter,
   first: Schema.Finite,
   after: Schema.NullOr(Schema.String),
+  mentions: Schema.optional(NotificationFilter),
 });
+
+/** The `mentions` alias: the viewer's notifications, newest first. */
+const mentionNodes = (
+  workspace: Workspace,
+  filter: typeof NotificationFilter.Type
+) =>
+  workspace.notifications
+    .filter(
+      (notification) =>
+        filter.type.in.includes(notification.type) &&
+        notification.createdAt > (filter.createdAt?.gt ?? "")
+    )
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .flatMap((notification) => {
+      const issue = workspace.issues.find(
+        (candidate) => candidate.id === notification.issueId
+      );
+
+      return issue === undefined
+        ? []
+        : [{ issue: issueNode(workspace, issue) }];
+    });
 
 const IdVariables = Schema.Struct({ id: Schema.String });
 
@@ -312,7 +341,8 @@ const operations = {
     ),
 
   Pull: (call: Call) =>
-    Effect.map(variables(PullVariables, call), ({ filter, first, after }) => {
+    Effect.map(variables(PullVariables, call), (pull) => {
+      const { filter, first, after } = pull;
       const start = after === null ? 0 : Number(after);
 
       const all = call.workspace.issues
@@ -321,7 +351,7 @@ const operations = {
 
       const hasNextPage = start + first < all.length;
 
-      return data(call, {
+      const issues = {
         issues: {
           nodes: all
             .slice(start, start + first)
@@ -331,7 +361,17 @@ const operations = {
             endCursor: hasNextPage ? String(start + first) : null,
           },
         },
-      });
+      };
+
+      return data(
+        call,
+        pull.mentions === undefined
+          ? issues
+          : {
+              ...issues,
+              mentions: { nodes: mentionNodes(call.workspace, pull.mentions) },
+            }
+      );
     }),
 
   // Linear answers an unknown id with an error, not a null Issue.

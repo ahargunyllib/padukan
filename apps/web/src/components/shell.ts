@@ -85,6 +85,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedGoToUnassigned: {},
   PressedGoToToday: {},
   PressedGoToSnoozed: {},
+  PressedGoToNeedsReply: {},
   PressedGoToSources: {},
   PressedGoToConnections: {},
   PressedGoToMcp: {},
@@ -149,6 +150,7 @@ const PaletteCommand = Schema.Literals([
   "goToUnassigned",
   "goToToday",
   "goToSnoozed",
+  "goToNeedsReply",
   "goToSources",
   "goToConnections",
   "goToMcp",
@@ -230,6 +232,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
   fromShortcut("goToMyIssues", shortcuts.goToMyIssues, "always"),
   fromShortcut("goToToday", shortcuts.goToToday, "always"),
   fromShortcut("goToSnoozed", shortcuts.goToSnoozed, "always"),
+  fromShortcut("goToNeedsReply", shortcuts.goToNeedsReply, "always"),
   fromShortcut("goToUnassigned", shortcuts.goToUnassigned, "always"),
   fromShortcut("goToSources", shortcuts.goToSources, "always"),
   fromShortcut("goToConnections", shortcuts.goToConnections, "always"),
@@ -504,6 +507,8 @@ const goToToday = AppNavigation.Today.push({}).pipe(Command.asNoop);
 
 const goToSnoozed = AppNavigation.Snoozed.push({}).pipe(Command.asNoop);
 
+const goToNeedsReply = AppNavigation.NeedsReply.push({}).pipe(Command.asNoop);
+
 const goToMcp = AppNavigation.AccessTokens.push({}).pipe(Command.asNoop);
 
 /** How often to check whether the date has changed, so Today rolls over. */
@@ -606,6 +611,8 @@ export const Shell = Html.component({
       $.evolve({ overlay: "none" }).run(goToUnassigned),
     PressedGoToToday: ($) => $.evolve({ overlay: "none" }).run(goToToday),
     PressedGoToSnoozed: ($) => $.evolve({ overlay: "none" }).run(goToSnoozed),
+    PressedGoToNeedsReply: ($) =>
+      $.evolve({ overlay: "none" }).run(goToNeedsReply),
     PressedGoToSources: ($) => $.evolve({ overlay: "none" }).run(goToSources),
     PressedGoToConnections: ($) =>
       $.evolve({ overlay: "none" }).run(
@@ -670,6 +677,10 @@ export const Shell = Html.component({
 
         case "goToSnoozed": {
           return closed.run(goToSnoozed);
+        }
+
+        case "goToNeedsReply": {
+          return closed.run(goToNeedsReply);
         }
 
         case "goToSources": {
@@ -817,6 +828,10 @@ export const Shell = Html.component({
               message: ShellMessage.PressedGoToSnoozed(),
             },
             {
+              keys: ["g", "r"] as const,
+              message: ShellMessage.PressedGoToNeedsReply(),
+            },
+            {
               keys: ["g", "s"] as const,
               message: ShellMessage.PressedGoToSources(),
             },
@@ -914,6 +929,12 @@ export const Shell = Html.component({
                     label: "Today",
                     current: h.props.route._tag === "Today",
                     shortcut: shortcuts.goToToday,
+                  }),
+                  viewLink(h, {
+                    href: AppRoute.NeedsReply.href({}),
+                    label: "Needs reply",
+                    current: h.props.route._tag === "NeedsReply",
+                    shortcut: shortcuts.goToNeedsReply,
                   }),
                   viewLink(h, {
                     href: AppRoute.Unassigned.href({}),
@@ -1015,6 +1036,7 @@ export const Shell = Html.component({
             Source: (route) => issuesView(route),
             Today: (route) => issuesView(route),
             Snoozed: (route) => issuesView(route),
+            NeedsReply: (route) => issuesView(route),
             Sources: () =>
               SourcesPage(h, {
                 props: {

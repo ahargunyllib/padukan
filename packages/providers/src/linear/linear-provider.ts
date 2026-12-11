@@ -25,6 +25,7 @@ import type {
   ProviderStatus,
   TokenSet,
 } from "../provider";
+import { MENTION_LIMIT } from "../provider";
 
 export const AUTHORIZE_ENDPOINT = "https://linear.app/oauth/authorize";
 export const TOKEN_ENDPOINT = "https://api.linear.app/oauth/token";
@@ -71,12 +72,28 @@ const VIEWER_QUERY = `query Viewer { viewer { id name } organization { id name }
 
 const TEAMS_QUERY = `query Teams { teams(first: 100) { nodes { id key name } } }`;
 
-const PULL_QUERY = `query Pull($filter: IssueFilter, $after: String, $first: Int) {
+/**
+ * The pull. A pull's first page also reads the Issues that mention the
+ * Identity, from its notifications, in the same request (ADR 0014).
+ */
+const pullQuery = (
+  mentions: boolean
+) => `query Pull($filter: IssueFilter, $after: String, $first: Int${mentions ? ", $mentions: NotificationFilter" : ""}) {
   issues(first: $first, after: $after, filter: $filter, includeArchived: true, sort: [{ updatedAt: { order: Ascending } }]) {
     nodes { ${ISSUE_FIELDS} }
     pageInfo { hasNextPage endCursor }
+  }${
+    mentions
+      ? `
+  mentions: notifications(first: ${MENTION_LIMIT}, filter: $mentions) {
+    nodes { ... on IssueNotification { issue { ${ISSUE_FIELDS} } } }
+  }`
+      : ""
   }
 }`;
+
+/** The notification types of a mention in an Issue's description or a Comment. */
+const MENTION_TYPES = ["issueMention", "issueCommentMention"];
 
 const ISSUE_QUERY = `query Issue($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`;
 
@@ -180,6 +197,12 @@ const PullData = Schema.Struct({
       endCursor: Schema.NullOr(Schema.String),
     }),
   }),
+  /** Another kind of notification has no `issue` here. */
+  mentions: Schema.optional(
+    Schema.Struct({
+      nodes: Schema.Array(Schema.Struct({ issue: Schema.optional(IssueNode) })),
+    })
+  ),
 });
 
 const IssueData = Schema.Struct({ issue: Schema.NullOr(IssueNode) });
@@ -551,23 +574,43 @@ export const make = (options: LinearOptions) =>
           },
         });
 
+        const firstPage = Option.isNone(request.page);
+
+        const mentions = Option.match(request.since, {
+          onNone: () => ({ type: { in: MENTION_TYPES } }),
+          onSome: (since) => ({
+            type: { in: MENTION_TYPES },
+            createdAt: { gt: DateTime.formatIso(since) },
+          }),
+        });
+
+        const page = {
+          filter,
+          first: PAGE_SIZE,
+          after: Option.getOrNull(request.page),
+        };
+
+        // The query declares $mentions on the first page only.
+        const variables = firstPage ? { ...page, mentions } : page;
+
         return Effect.map(
           graphql(
             connection.accessToken,
-            PULL_QUERY,
-            {
-              filter,
-              first: PAGE_SIZE,
-              after: Option.getOrNull(request.page),
-            },
+            pullQuery(firstPage),
+            variables,
             PullData
           ),
-          ({ issues }) => ({
-            issues: issues.nodes.map((node) =>
+          (data) => ({
+            issues: data.issues.nodes.map((node) =>
               toIssue(node, connection.identityExternalId)
             ),
-            nextPage: issues.pageInfo.hasNextPage
-              ? Option.fromNullishOr(issues.pageInfo.endCursor)
+            mentioned: (data.mentions?.nodes ?? []).flatMap(({ issue }) =>
+              issue === undefined
+                ? []
+                : [toIssue(issue, connection.identityExternalId)]
+            ),
+            nextPage: data.issues.pageInfo.hasNextPage
+              ? Option.fromNullishOr(data.issues.pageInfo.endCursor)
               : Option.none(),
           })
         );
