@@ -1,6 +1,13 @@
 import { Issue, PlanDate, User } from "@padukan/domain";
 import { Effect, Schema, Stream } from "effect";
-import { Command, Router, Subscription, UiSchema } from "effect/ui";
+import {
+  Command,
+  Component,
+  Mount,
+  Router,
+  Subscription,
+  UiSchema,
+} from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
@@ -305,6 +312,55 @@ const paletteItems = (mod: ModKey): readonly FilterMenuItem[] => [
 ];
 
 const isIssueRequest = Schema.is(IssueRequest.fields.action);
+
+/** Scrolls the strip so its current link shows, clear of the end fade. */
+const revealCurrent = (strip: HTMLElement) => {
+  const link = strip.querySelector('[aria-current="page"]');
+
+  if (link === null || strip.scrollWidth <= strip.clientWidth) {
+    return;
+  }
+
+  const box = strip.getBoundingClientRect();
+  const at = link.getBoundingClientRect();
+
+  if (at.left < box.left) {
+    strip.scrollLeft += at.left - box.left;
+  } else if (at.right > box.right) {
+    strip.scrollLeft += at.right - box.right + 24;
+  }
+};
+
+/**
+ * On a narrow screen the Views scroll sideways in one strip. This keeps the
+ * current View's link in it, so the strip shows where you are. It watches
+ * the strip, as Followed Sources arrive after the strip mounts.
+ */
+export const RevealCurrentView = Mount.make(
+  "RevealCurrentView",
+  {},
+  (strip: HTMLElement) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const observer = new MutationObserver(() => {
+          revealCurrent(strip);
+        });
+
+        observer.observe(strip, {
+          subtree: true,
+          childList: true,
+          attributeFilter: ["aria-current"],
+        });
+        revealCurrent(strip);
+
+        return observer;
+      }),
+      (observer) =>
+        Effect.sync(() => {
+          observer.disconnect();
+        })
+    ).pipe(Effect.andThen(Effect.never), Effect.as(Component.noop))
+);
 
 /** A sidebar button that shows its shortcut, which is how people learn it. */
 const sidebarButton = <M>(
@@ -660,57 +716,63 @@ export const Shell = Html.component({
               message: ShellMessage.PressedOpenPalette(),
             })
           ),
-          h.nav
-            .class("views")
-            .attr("aria-label", "Views")
+          // One strip that scrolls sideways on a narrow screen.
+          h.div
+            .class("sidebar-nav")
+            .onMount(RevealCurrentView())
             .children(
-              viewLink(h, {
-                href: AppRoute.print(model.myIssues),
-                label: "My Issues",
-                current: h.props.route._tag === "MyIssues",
-                shortcut: shortcuts.goToMyIssues,
-              }),
-              viewLink(h, {
-                href: AppRoute.Today.href({}),
-                label: "Today",
-                current: h.props.route._tag === "Today",
-                shortcut: shortcuts.goToToday,
-              }),
-              viewLink(h, {
-                href: AppRoute.Unassigned.href({}),
-                label: "Unassigned",
-                current: h.props.route._tag === "Unassigned",
-                shortcut: shortcuts.goToUnassigned,
-              }),
-              viewLink(h, {
-                href: AppRoute.Sources.href({}),
-                label: "Sources",
-                current: h.props.route._tag === "Sources",
-                shortcut: shortcuts.goToSources,
-              }),
-              viewLink(h, {
-                href: AppRoute.Connections.href({}),
-                label: "Connections",
-                current:
-                  h.props.route._tag === "Connections" ||
-                  h.props.route._tag === "Connection",
-                shortcut: shortcuts.goToConnections,
-              }),
-              viewLink(h, {
-                href: AppRoute.AccessTokens.href({}),
-                label: "MCP",
-                current: h.props.route._tag === "AccessTokens",
-                shortcut: shortcuts.goToMcp,
+              h.nav
+                .class("views")
+                .attr("aria-label", "Views")
+                .children(
+                  viewLink(h, {
+                    href: AppRoute.print(model.myIssues),
+                    label: "My Issues",
+                    current: h.props.route._tag === "MyIssues",
+                    shortcut: shortcuts.goToMyIssues,
+                  }),
+                  viewLink(h, {
+                    href: AppRoute.Today.href({}),
+                    label: "Today",
+                    current: h.props.route._tag === "Today",
+                    shortcut: shortcuts.goToToday,
+                  }),
+                  viewLink(h, {
+                    href: AppRoute.Unassigned.href({}),
+                    label: "Unassigned",
+                    current: h.props.route._tag === "Unassigned",
+                    shortcut: shortcuts.goToUnassigned,
+                  }),
+                  viewLink(h, {
+                    href: AppRoute.Sources.href({}),
+                    label: "Sources",
+                    current: h.props.route._tag === "Sources",
+                    shortcut: shortcuts.goToSources,
+                  }),
+                  viewLink(h, {
+                    href: AppRoute.Connections.href({}),
+                    label: "Connections",
+                    current:
+                      h.props.route._tag === "Connections" ||
+                      h.props.route._tag === "Connection",
+                    shortcut: shortcuts.goToConnections,
+                  }),
+                  viewLink(h, {
+                    href: AppRoute.AccessTokens.href({}),
+                    label: "MCP",
+                    current: h.props.route._tag === "AccessTokens",
+                    shortcut: shortcuts.goToMcp,
+                  })
+                ),
+              FollowedSourcesNav(h, {
+                props: {
+                  current:
+                    h.props.route._tag === "Source"
+                      ? h.props.route.params.id
+                      : null,
+                },
               })
             ),
-          FollowedSourcesNav(h, {
-            props: {
-              current:
-                h.props.route._tag === "Source"
-                  ? h.props.route.params.id
-                  : null,
-            },
-          }),
           h.div.class("sidebar-footer").children(
             SyncDriver(h, {}),
             sidebarButton(h, {
