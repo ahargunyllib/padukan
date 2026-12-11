@@ -6,6 +6,7 @@ import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
 import { App } from "./app.ts";
 import { loadDisplay, trackFocusOutsideOverlays } from "./domain/browser.ts";
+import { localPlanDate } from "./domain/day-plan.ts";
 import { AppRoute } from "./routes.ts";
 
 const mod = /Mac|iPhone|iPad/u.test(globalThis.navigator.userAgent)
@@ -28,6 +29,7 @@ const Main = Layer.suspend(() =>
       ...props,
       mod,
       display: loadDisplay(localStorageOrUndefined()),
+      today: localPlanDate(new Date()),
     })),
     globalThis.document.querySelector("#app") ?? globalThis.document.body
   )

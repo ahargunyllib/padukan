@@ -1,0 +1,137 @@
+import { D1Client } from "@effect/sql-d1";
+import type { DayPlan, IssueId, PlanDate, UserId } from "@padukan/domain";
+import { IssueNotFound, PlanDate as PlanDateSchema } from "@padukan/domain";
+import { Context, Effect, Layer, Option, Schema } from "effect";
+
+import {
+  ISSUE_COLUMNS,
+  IssueRow,
+  OPEN,
+  persistenceDefect,
+  toIssue,
+} from "../issues/store.ts";
+
+export interface StoreShape {
+  /**
+   * The Day Plan of one date, in order, with the unfinished Issues of the
+   * last Day Plan before it that aren't in this one. A date with no plan is
+   * an empty plan.
+   */
+  readonly get: (input: {
+    readonly userId: UserId;
+    readonly date: PlanDate;
+  }) => Effect.Effect<DayPlan>;
+  /**
+   * Replaces the Day Plan of one date with these Issues, in this order. A
+   * repeated Issue keeps its first place. Fails with IssueNotFound, and
+   * changes nothing, if an Issue isn't in one of the User's Connections.
+   */
+  readonly set: (input: {
+    readonly userId: UserId;
+    readonly date: PlanDate;
+    readonly issueIds: readonly IssueId[];
+  }) => Effect.Effect<DayPlan, IssueNotFound>;
+}
+
+export class Store extends Context.Service<Store, StoreShape>()(
+  "@api/day-plans/store"
+) {}
+
+const LastDateRow = Schema.Struct({
+  date: Schema.NullOr(PlanDateSchema),
+});
+
+export const make = Effect.gen(function* () {
+  const d1 = yield* D1Client.D1Client;
+  const decodeRows = Schema.decodeUnknownEffect(Schema.Array(IssueRow));
+  const decodeLastDate = Schema.decodeUnknownEffect(Schema.Array(LastDateRow));
+
+  /** The Issues planned for one date, in order. `extra` narrows them. */
+  const planned = (userId: UserId, date: PlanDate, extra = d1`1 = 1`) =>
+    d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
+        FROM day_plan_entry e
+        JOIN issue i ON i.id = e.issue_id
+        JOIN source s ON s.id = i.source_id
+        WHERE e.user_id = ${userId} AND e.plan_date = ${date} AND ${extra}
+        ORDER BY e.position`.pipe(
+      Effect.flatMap(decodeRows),
+      Effect.flatMap((rows) => Effect.forEach(rows, toIssue))
+    );
+
+  const get: StoreShape["get"] = ({ userId, date }) =>
+    Effect.gen(function* () {
+      const issues = yield* planned(userId, date);
+
+      const [last] = yield* d1`SELECT MAX(plan_date) AS date
+          FROM day_plan_entry
+          WHERE user_id = ${userId} AND plan_date < ${date}`.pipe(
+        Effect.flatMap(decodeLastDate)
+      );
+
+      const lastDate = Option.fromNullishOr(last?.date);
+
+      const leftover = Option.isNone(lastDate)
+        ? []
+        : yield* planned(
+            userId,
+            lastDate.value,
+            d1`i.removed = 0 AND ${d1.literal(OPEN)}
+              AND e.issue_id NOT IN (SELECT issue_id FROM day_plan_entry
+                WHERE user_id = ${userId} AND plan_date = ${date})`
+          );
+
+      return {
+        date,
+        issueIds: issues.map((issue) => issue.id),
+        issues,
+        leftover: Option.filter(
+          Option.map(lastDate, (from) => ({ date: from, issues: leftover })),
+          () => leftover.length > 0
+        ),
+      };
+    }).pipe(
+      Effect.catchTags({
+        SqlError: persistenceDefect("dayPlans.store.get"),
+        SchemaError: persistenceDefect("dayPlans.store.get"),
+      })
+    );
+
+  return Store.of({
+    get,
+    set: ({ userId, date, issueIds }) =>
+      Effect.gen(function* () {
+        const ids = [...new Set(issueIds)];
+
+        if (ids.length > 0) {
+          const owned = yield* d1<{ id: string }>`SELECT i.id FROM issue i
+              JOIN connection c ON c.id = i.connection_id
+              WHERE c.user_id = ${userId} AND i.id IN ${d1.in(ids)}`;
+
+          if (owned.length !== ids.length) {
+            return yield* new IssueNotFound();
+          }
+        }
+
+        // One row per statement keeps each under D1's bound parameter limit.
+        yield* d1.batch([
+          d1`DELETE FROM day_plan_entry
+              WHERE user_id = ${userId} AND plan_date = ${date}`,
+          ...ids.map(
+            (issueId, position) =>
+              d1`INSERT INTO day_plan_entry ${d1.insert({
+                userId,
+                planDate: date,
+                issueId,
+                position,
+              })}`
+          ),
+        ]);
+
+        return yield* get({ userId, date });
+      }).pipe(
+        Effect.catchTag("SqlError", persistenceDefect("dayPlans.store.set"))
+      ),
+  });
+});
+
+export const layer = Layer.effect(Store, make);

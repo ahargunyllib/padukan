@@ -20,6 +20,8 @@ export interface IssueLayoutProps<M> {
   readonly focused: IssueId | null;
   /** Whether to say who owns each Issue, for a View that mixes owners. */
   readonly showAssignee: boolean;
+  /** Whether an Issue is in today's Day Plan, which its row marks. */
+  readonly planned: (issue: Issue) => boolean;
   /** Pages shown per group key. A group not listed shows one page. */
   readonly pages: Readonly<Record<string, number>>;
   /** Names a Connection, such as "Work · Linear". */
@@ -80,6 +82,19 @@ const assigneeChip = <M>(
         .class("issue-assignee")
         .attrs({ "data-assignee": issue.assignee, title: "Assignee" })
         .children(assigneeLabels[issue.assignee])
+    : null;
+
+/** Marks an Issue that is in today's Day Plan. */
+const plannedChip = <M>(
+  h: Html.H<M>,
+  props: IssueLayoutProps<M>,
+  issue: Issue
+) =>
+  props.planned(issue)
+    ? h.span
+        .class("issue-planned")
+        .attr("title", "In today's Day Plan")
+        .children("Today")
     : null;
 
 const groupId = (group: IssueGroup) => `group-${group.key}`;
@@ -175,6 +190,7 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
                   h.span
                     .class("issue-meta")
                     .children(
+                      plannedChip(h, props, issue),
                       assigneeChip(h, props, issue),
                       dueChip(h, issue),
                       showStatus
@@ -249,6 +265,7 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                               h.span
                                 .class("board-card-status")
                                 .children(statusRing(h), issue.status.name),
+                              plannedChip(h, props, issue),
                               assigneeChip(h, props, issue),
                               dueChip(h, issue),
                               h.span

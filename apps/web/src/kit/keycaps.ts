@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html";
 
 import type { ModKey } from "#domain/shortcut";
-import { formatKeys } from "#domain/shortcut";
+import { formatKeys, keyLabel } from "#domain/shortcut";
 
 /**
  * Draws a shortcut as keycaps. A chord with `mod` is one cap (`⌘K`); a
@@ -15,5 +15,7 @@ export const Keycaps = <M>(
   keys.includes("mod")
     ? [h.kbd.children(formatKeys(keys, mod))]
     : keys.map((key) =>
-        key === "/" ? h.span.class("muted").children("/") : h.kbd.children(key)
+        key === "/"
+          ? h.span.class("muted").children("/")
+          : h.kbd.children(keyLabel(key, mod))
       );

@@ -52,4 +52,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Day Plan**: An ordered list of **Issues** the user commits to working on for one calendar date. It is Padukan's own data. It is never written back to a **Provider**. _Avoid_: Agenda, schedule, today list, focus list
 
+**Today**: The **View** of today's **Day Plan**, in its order, each **Issue** with its live **Status**. "Today" is the date in the browser's timezone. _Avoid_: Daily view, planner
+
+**Leftover**: The unfinished **Issues** of the last **Day Plan** before today that aren't in today's yet. Today offers to carry them over. _Avoid_: Backlog, rollover, spillover
+
 **Action**: Something the user does to an **Issue** that changes it in its **Provider**: change **Status**, add a **Comment**, create an **Issue**. _Avoid_: Mutation, operation, command

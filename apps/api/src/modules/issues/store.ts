@@ -18,7 +18,7 @@ import { SecureRandom } from "effect/crypto";
 import type { SqlError } from "effect/sql";
 
 /** One `issue` row, flat as D1 returns it. */
-const IssueRow = Schema.Struct({
+export const IssueRow = Schema.Struct({
   id: IssueId,
   connectionId: Schema.String,
   sourceId: SourceId,
@@ -49,7 +49,7 @@ const assigneeOf = (row: IssueRow): Assignee => {
 
 const decodeIssue = Schema.decodeUnknownEffect(Issue);
 
-const toIssue = (row: IssueRow) =>
+export const toIssue = (row: IssueRow) =>
   decodeIssue({
     id: row.id,
     connectionId: row.connectionId,
@@ -115,13 +115,14 @@ export interface SyncSource {
   readonly followed: boolean;
 }
 
-const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
+/** The columns `IssueRow` reads, from `issue i` joined to `source s`. */
+export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
   i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
   i.due_on, i.external_updated_at`;
 
 /** Open means not Done and not Canceled. */
-const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
+export const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
 
 export interface StoreShape {
   /**
@@ -199,7 +200,7 @@ export class Store extends Context.Service<Store, StoreShape>()(
 /** Kept under D1's 100 bound parameters per query. */
 export const TRACKED_LIMIT = 90;
 
-const persistenceDefect =
+export const persistenceDefect =
   (op: string) =>
   (e: SqlError.SqlError | Schema.SchemaError): Effect.Effect<never> =>
     Effect.die(PersistenceError.make({ op, cause: e }));

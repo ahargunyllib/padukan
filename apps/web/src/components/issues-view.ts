@@ -1,6 +1,12 @@
 import type { ListIssuesQuery } from "@padukan/api";
-import type { Connection, Issue, Source } from "@padukan/domain";
-import { IssueId, Status } from "@padukan/domain";
+import type {
+  Connection,
+  DayPlan,
+  Issue,
+  Source,
+  StatusCategory,
+} from "@padukan/domain";
+import { DAY_PLAN_LIMIT, IssueId, PlanDate, Status } from "@padukan/domain";
 import { Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
@@ -12,9 +18,11 @@ import {
 } from "effect/ui/html";
 
 import { FollowSource } from "#api/follow-source";
+import { GetDayPlan } from "#api/queries/get-day-plan";
 import { ListConnections } from "#api/queries/list-connections";
 import { ListIssues } from "#api/queries/list-issues";
 import { ListSources } from "#api/queries/list-sources";
+import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
 import { SyncConnection } from "#api/sync-connection";
 import {
@@ -25,6 +33,15 @@ import {
 import { IssuePanel } from "#components/issue-panel";
 import { StatusMenu } from "#components/status-menu";
 import { OpenInNewTab } from "#domain/browser";
+import type { PlanChange } from "#domain/day-plan";
+import {
+  carryOver,
+  leftoverIssues,
+  movePlanned,
+  planDateLabel,
+  plannedIssues,
+  togglePlanned,
+} from "#domain/day-plan";
 import type { FilterField, IssueFilters, IssueGroup } from "#domain/issue-view";
 import {
   connectionLabel,
@@ -57,12 +74,20 @@ import { Keycaps } from "#kit/keycaps";
 import { SelectField } from "#kit/select";
 import { AppRoute, IssuesRoute } from "#routes";
 
-/** An Action on the focused Issue, or on the View, from a key or the palette. */
+/**
+ * An Action on the focused Issue, or on the View, from a key or the palette.
+ * `plan` adds the focused Issue to today's Day Plan or takes it out;
+ * `moveUp`, `moveDown` and `carryOver` act in Today only.
+ */
 export const IssueAction = Schema.Literals([
   "detail",
   "status",
   "comment",
   "open",
+  "plan",
+  "moveUp",
+  "moveDown",
+  "carryOver",
   "filter",
   "search",
   "clearFilters",
@@ -128,6 +153,8 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PickedGrouping: { grouping: Grouping },
   PickedOrdering: { ordering: Ordering },
   PressedShowMore: { group: Schema.String },
+  SavedPlan: {},
+  FailedPlan: {},
   ClickedFollow: { followed: Schema.Boolean },
   Followed: { followed: Schema.Boolean },
   FailedFollow: {},
@@ -143,21 +170,30 @@ const SearchInput = Html.ref("IssueSearch", "input");
 
 // Filters live in the URL, so a filtered View can be bookmarked or linked.
 
-const filtersOf = (route: IssuesRoute, text: string): IssueFilters => ({
-  text,
-  values: {
-    category: route.search.category ?? [],
-    status: route.search.status ?? [],
-    priority: route.search.priority ?? [],
-    connection: route.search.connection ?? [],
-    source: route.search.source ?? [],
-  },
-});
+/** The Views that filter and search. Today keeps the plan's own order. */
+type FilteredRoute = Exclude<IssuesRoute, { readonly _tag: "Today" }>;
+
+const filteredRoute = (route: IssuesRoute): FilteredRoute | null =>
+  route._tag === "Today" ? null : route;
+
+const filtersOf = (route: IssuesRoute, text: string): IssueFilters =>
+  route._tag === "Today"
+    ? noFilters
+    : {
+        text,
+        values: {
+          category: route.search.category ?? [],
+          status: route.search.status ?? [],
+          priority: route.search.priority ?? [],
+          connection: route.search.connection ?? [],
+          source: route.search.source ?? [],
+        },
+      };
 
 const orUndefined = (values: readonly string[]) =>
   values.length === 0 ? undefined : values;
 
-const writeFilters = (route: IssuesRoute, filters: IssueFilters) =>
+const writeFilters = (route: FilteredRoute, filters: IssueFilters) =>
   Router.patchSearch(AppRoute, route, {
     category: orUndefined(filters.values.category),
     status: orUndefined(filters.values.status),
@@ -180,8 +216,8 @@ const splitFilterValue = (
     : { field, value: value.slice(at + 1) };
 };
 
-/** What the Worker lists for a route. */
-const listArgs = (route: IssuesRoute) => {
+/** What the Worker lists for a route. Today reads the Day Plan instead. */
+const listArgs = (route: FilteredRoute) => {
   switch (route._tag) {
     case "MyIssues": {
       return { query: { view: "mine" } satisfies ListIssuesQuery };
@@ -235,6 +271,10 @@ const viewTitle = (route: IssuesRoute, source: Source | undefined) => {
       return source === undefined ? "Source" : sourceTitle(source);
     }
 
+    case "Today": {
+      return "Today";
+    }
+
     default: {
       return route satisfies never;
     }
@@ -242,6 +282,8 @@ const viewTitle = (route: IssuesRoute, source: Source | undefined) => {
 };
 
 interface ViewData {
+  /** Today's Day Plan, once it has loaded. */
+  readonly plan: DayPlan | null;
   readonly all: readonly Issue[];
   readonly connections: readonly Connection[];
   readonly filters: IssueFilters;
@@ -249,20 +291,51 @@ interface ViewData {
   readonly rows: readonly Issue[];
 }
 
+interface ViewQueries {
+  readonly issues: AsyncResult.AsyncResult<readonly Issue[], unknown>;
+  readonly connections: AsyncResult.AsyncResult<readonly Connection[], unknown>;
+  readonly plan: AsyncResult.AsyncResult<DayPlan, unknown>;
+}
+
+/** Today is a List in the plan's order, whatever the saved Display says. */
+const displayOf = (route: IssuesRoute, display: Display): Display =>
+  route._tag === "Today"
+    ? { layout: "list", grouping: "none", ordering: display.ordering }
+    : display;
+
 /** Everything a render and an update derive from the queries and the URL. */
 const viewData = (
-  issues: AsyncResult.AsyncResult<readonly Issue[], unknown>,
-  connectionsResult: AsyncResult.AsyncResult<readonly Connection[], unknown>,
+  queries: ViewQueries,
   route: IssuesRoute,
   query: string,
-  display: Display
+  savedDisplay: Display
 ): ViewData => {
-  const all = AsyncResult.isSuccess(issues) ? issues.value : [];
+  const plan = AsyncResult.isSuccess(queries.plan) ? queries.plan.value : null;
 
-  const connections = AsyncResult.isSuccess(connectionsResult)
-    ? connectionsResult.value
+  const connections = AsyncResult.isSuccess(queries.connections)
+    ? queries.connections.value
     : [];
 
+  // Today lists every planned Issue in the plan's order, Done ones too, so
+  // the day's progress shows.
+  if (route._tag === "Today") {
+    const all = plan === null ? [] : plannedIssues(plan);
+
+    return {
+      plan,
+      all,
+      connections,
+      filters: noFilters,
+      groups:
+        all.length === 0
+          ? []
+          : [{ key: "plan", label: "Today", category: null, issues: all }],
+      rows: all,
+    };
+  }
+
+  const display = displayOf(route, savedDisplay);
+  const all = AsyncResult.isSuccess(queries.issues) ? queries.issues.value : [];
   const filters = filtersOf(route, query);
 
   const groups = groupIssues(
@@ -273,6 +346,7 @@ const viewData = (
   );
 
   return {
+    plan,
     all,
     connections,
     filters,
@@ -324,6 +398,114 @@ const focusAfter = (data: ViewData, leaving: IssueId): IssueId | null => {
       : focusAfterLeaving(group.issues, leaving);
 
   return inGroup ?? focusAfterLeaving(data.rows, leaving);
+};
+
+/** Whether an Issue moved to this Status Category stays in the View. */
+const staysInView = (route: IssuesRoute, category: StatusCategory) =>
+  route._tag === "Today" || isOpenCategory(category);
+
+/** The plan holds at most this many, which `t` and `⇧T` say when it is full. */
+const fullPlanNotice = `A Day Plan holds at most ${DAY_PLAN_LIMIT} Issues. Take one out first.`;
+
+/** Saves a Day Plan's new order. The plan shows it at once. */
+const savePlanCommand = (date: PlanDate, issueIds: readonly IssueId[]) =>
+  SetDayPlan.make({ params: { date }, payload: { issueIds } }).pipe(
+    Command.match({
+      onSuccess: () => Message.SavedPlan(),
+      onFailure: () => Message.FailedPlan(),
+    })
+  );
+
+/** What a change to the Day Plan does: a notice to show and what to save. */
+const planSave = (plan: DayPlan, change: PlanChange) => {
+  switch (change._tag) {
+    case "Unchanged": {
+      return { notice: null, commands: [] };
+    }
+
+    case "Full": {
+      return { notice: fullPlanNotice, commands: [] };
+    }
+
+    case "Changed": {
+      return {
+        notice: null,
+        commands: [savePlanCommand(plan.date, change.issueIds)],
+      };
+    }
+
+    default: {
+      return change satisfies never;
+    }
+  }
+};
+
+/** The Day Plan Actions: `t`, and in Today `⌥↑`, `⌥↓` and `⇧T`. */
+type PlanAction = Extract<
+  IssueAction,
+  "plan" | "moveUp" | "moveDown" | "carryOver"
+>;
+
+/**
+ * What a Day Plan Action changes, and where focus goes, or `null` when it
+ * does nothing here: the plan hasn't loaded, nothing is focused, or the
+ * Action belongs to Today.
+ */
+const planStep = (
+  route: IssuesRoute,
+  data: ViewData,
+  focusedId: IssueId | null,
+  action: PlanAction
+) => {
+  const { plan } = data;
+  const inToday = route._tag === "Today";
+
+  if (plan === null) {
+    return null;
+  }
+
+  if (action === "carryOver") {
+    return inToday
+      ? {
+          plan,
+          focused: focusedId,
+          change: carryOver(
+            plan.issueIds,
+            leftoverIssues(plan).map((issue) => issue.id)
+          ),
+        }
+      : null;
+  }
+
+  const issue = focusedIssue(data, focusedId);
+
+  if (issue === undefined) {
+    return null;
+  }
+
+  if (action === "plan") {
+    const change = togglePlanned(plan.issueIds, issue.id);
+    // Taken out of Today, the Issue leaves the View.
+    const leaving = inToday && change._tag === "Changed";
+
+    return {
+      plan,
+      focused: leaving ? focusAfter(data, issue.id) : issue.id,
+      change,
+    };
+  }
+
+  return inToday
+    ? {
+        plan,
+        focused: issue.id,
+        change: movePlanned(
+          plan.issueIds,
+          issue.id,
+          action === "moveUp" ? -1 : 1
+        ),
+      }
+    : null;
 };
 
 /** Placeholder rows in the list's real shape, so nothing jumps when it loads. */
@@ -430,6 +612,114 @@ const viewNotes = <M>(
     : h.p.class("alert view-note").attr("role", "alert").children(notice),
 ];
 
+/**
+ * In Today: the unfinished Issues of the last Day Plan, offered to carry
+ * over with `⇧T`.
+ */
+const leftoverOffer = <M>(
+  h: Html.H<M>,
+  plan: DayPlan | null,
+  labelOf: (issue: Issue) => string,
+  mod: ModKey,
+  onCarryOver: M
+) => {
+  if (plan === null || Option.isNone(plan.leftover)) {
+    return null;
+  }
+
+  const issues = leftoverIssues(plan);
+
+  if (issues.length === 0) {
+    return null;
+  }
+
+  const count =
+    issues.length === 1
+      ? "1 unfinished Issue"
+      : `${issues.length} unfinished Issues`;
+
+  return h.section
+    .class("leftover")
+    .attr("aria-label", "Left over from the last Day Plan")
+    .children(
+      h.div.class("leftover-header").children(
+        h.p
+          .class("leftover-text")
+          .children(
+            `${count} left over from ${planDateLabel(plan.leftover.value.date)}.`
+          ),
+        h.button
+          .class("button button-quiet")
+          .attr("type", "button")
+          .on("click", onCarryOver)
+          .children("Carry over", Keycaps(h, shortcuts.carryOver.keys, mod))
+      ),
+      h.ul.class("leftover-list").children(
+        issues.map((issue) =>
+          h.li
+            .key(issue.id)
+            .class("leftover-item")
+            .attr("data-category", issue.status.category)
+            .children(
+              h.span.class("status-icon").attr("aria-hidden", "true"),
+              h.span.class("issue-key").children(issue.key),
+              h.span.class("issue-title").children(issue.title),
+              h.span.class("issue-connection").children(labelOf(issue))
+            )
+        )
+      )
+    );
+};
+
+/** The Issues in today's Day Plan, which other Views mark. */
+const plannedSet = (data: ViewData): ReadonlySet<IssueId> =>
+  new Set(data.plan === null ? undefined : data.plan.issueIds);
+
+/**
+ * Beside the View's title: Today's date and progress, or how many open
+ * Issues the View has and how many pass the filters.
+ */
+const headingFacts = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly route: IssuesRoute;
+    readonly today: PlanDate;
+    readonly loaded: boolean;
+    readonly data: ViewData;
+    readonly filtered: boolean;
+    readonly openCount: number;
+  }
+) => {
+  const { data } = options;
+
+  if (options.route._tag !== "Today") {
+    return [
+      options.loaded
+        ? h.span
+            .class("view-count")
+            .children(
+              options.filtered
+                ? `${data.rows.length} of ${options.openCount}`
+                : String(options.openCount)
+            )
+        : null,
+    ];
+  }
+
+  const done = data.all.filter(
+    (issue) => issue.status.category === "done"
+  ).length;
+
+  return [
+    h.span.class("view-date").children(planDateLabel(options.today)),
+    options.loaded && data.all.length > 0
+      ? h.span
+          .class("view-count")
+          .children(`${done} of ${data.all.length} done`)
+      : null,
+  ];
+};
+
 /** What an Issues View says when it has no Issues and no filters. */
 const emptyView = <M>(
   h: Html.H<M>,
@@ -490,6 +780,14 @@ const emptyView = <M>(
           );
     }
 
+    case "Today": {
+      return empty(
+        "Plan your day",
+        "Press t on any Issue to add it to today's Day Plan. Its Status stays live here, so finishing it in its Provider shows it as done.",
+        { href: AppRoute.MyIssues.href({}), label: "Go to My Issues" }
+      );
+    }
+
     case "Source": {
       return options.source === undefined
         ? empty(
@@ -529,6 +827,8 @@ export const IssuesViewNoDeps = Html.component({
     request: Schema.NullOr(IssueRequest),
     route: IssuesRoute,
     display: Display,
+    /** Today's date where the User is, which names today's Day Plan. */
+    today: PlanDate,
   }),
   model: Schema.Struct({
     focused: Schema.NullOr(IssueId),
@@ -549,9 +849,20 @@ export const IssuesViewNoDeps = Html.component({
   message: IssuesViewMessage,
   events: IssuesViewEvents,
   queries: {
-    issues: { query: ListIssues, args: ($) => listArgs($.props.route) },
+    issues: {
+      query: ListIssues,
+      args: ($) => {
+        const route = filteredRoute($.props.route);
+
+        return route === null ? undefined : listArgs(route);
+      },
+    },
     connections: { query: ListConnections, args: () => ({}) },
     sources: { query: ListSources, args: () => ({}) },
+    plan: {
+      query: GetDayPlan,
+      args: ($) => ({ params: { date: $.props.today } }),
+    },
   },
 }).make({
   init: () => ({
@@ -573,8 +884,7 @@ export const IssuesViewNoDeps = Html.component({
   update: {
     PressedNext: ($) => {
       const data = viewData(
-        $.queries.issues,
-        $.queries.connections,
+        $.queries,
         $.props.route,
         $.model.query,
         $.props.display
@@ -583,7 +893,7 @@ export const IssuesViewNoDeps = Html.component({
       const next = moveVertically(
         data.groups,
         $.model.focused,
-        $.props.display.layout,
+        displayOf($.props.route, $.props.display).layout,
         1
       );
 
@@ -593,8 +903,7 @@ export const IssuesViewNoDeps = Html.component({
     },
     PressedPrevious: ($) => {
       const data = viewData(
-        $.queries.issues,
-        $.queries.connections,
+        $.queries,
         $.props.route,
         $.model.query,
         $.props.display
@@ -603,7 +912,7 @@ export const IssuesViewNoDeps = Html.component({
       const previous = moveVertically(
         data.groups,
         $.model.focused,
-        $.props.display.layout,
+        displayOf($.props.route, $.props.display).layout,
         -1
       );
 
@@ -613,8 +922,7 @@ export const IssuesViewNoDeps = Html.component({
     },
     PressedLeft: ($) => {
       const data = viewData(
-        $.queries.issues,
-        $.queries.connections,
+        $.queries,
         $.props.route,
         $.model.query,
         $.props.display
@@ -628,8 +936,7 @@ export const IssuesViewNoDeps = Html.component({
     },
     PressedRight: ($) => {
       const data = viewData(
-        $.queries.issues,
-        $.queries.connections,
+        $.queries,
         $.props.route,
         $.model.query,
         $.props.display
@@ -643,29 +950,59 @@ export const IssuesViewNoDeps = Html.component({
     },
     PressedEscape: ($) => $.evolve({ panel: false, compose: 0 }),
     PressedToggleLayout: ($) =>
-      $.emit(
-        IssuesViewEvents.ChangedDisplay({
-          display: {
-            ...$.props.display,
-            layout: $.props.display.layout === "list" ? "board" : "list",
-          },
-        })
-      ),
+      $.props.route._tag === "Today"
+        ? $.model
+        : $.emit(
+            IssuesViewEvents.ChangedDisplay({
+              display: {
+                ...$.props.display,
+                layout: $.props.display.layout === "list" ? "board" : "list",
+              },
+            })
+          ),
     Requested: ($, { action }) => {
       switch (action) {
+        // Today keeps the plan's own order, with no filters or search.
         case "filter": {
-          return $.evolve({ menu: "filter", select: "none" });
+          return $.props.route._tag === "Today"
+            ? $.model
+            : $.evolve({ menu: "filter", select: "none" });
         }
 
         case "search": {
-          return $.run(
-            HtmlCommand.focus(SearchInput, () => Message.MovedFocus())
-          );
+          return $.props.route._tag === "Today"
+            ? $.model
+            : $.run(HtmlCommand.focus(SearchInput, () => Message.MovedFocus()));
         }
 
         case "clearFilters": {
-          return $.evolve({ query: "" }).run(
-            writeFilters($.props.route, noFilters)
+          const filtered = filteredRoute($.props.route);
+
+          return filtered === null
+            ? $.model
+            : $.evolve({ query: "" }).run(writeFilters(filtered, noFilters));
+        }
+
+        case "plan":
+        case "moveUp":
+        case "moveDown":
+        case "carryOver": {
+          const step = planStep(
+            $.props.route,
+            viewData($.queries, $.props.route, $.model.query, $.props.display),
+            $.model.focused,
+            action
+          );
+
+          if (step === null) {
+            return $.model;
+          }
+
+          const save = planSave(step.plan, step.change);
+
+          return $.evolve({ focused: step.focused, notice: save.notice }).run(
+            ...save.commands,
+            scroll
           );
         }
 
@@ -674,8 +1011,7 @@ export const IssuesViewNoDeps = Html.component({
         case "comment":
         case "open": {
           const data = viewData(
-            $.queries.issues,
-            $.queries.connections,
+            $.queries,
             $.props.route,
             $.model.query,
             $.props.display
@@ -715,8 +1051,7 @@ export const IssuesViewNoDeps = Html.component({
     MovedFocus: ($) => $.model,
     PickedStatus: ($, { status }) => {
       const data = viewData(
-        $.queries.issues,
-        $.queries.connections,
+        $.queries,
         $.props.route,
         $.model.query,
         $.props.display
@@ -742,7 +1077,7 @@ export const IssuesViewNoDeps = Html.component({
       return closed
         .evolve({
           toast: null,
-          focused: isOpenCategory(status.category)
+          focused: staysInView($.props.route, status.category)
             ? issue.id
             : focusAfter(data, issue.id),
         })
@@ -780,8 +1115,7 @@ export const IssuesViewNoDeps = Html.component({
       }
 
       const data = viewData(
-        $.queries.issues,
-        $.queries.connections,
+        $.queries,
         $.props.route,
         $.model.query,
         $.props.display
@@ -789,7 +1123,7 @@ export const IssuesViewNoDeps = Html.component({
 
       return $.evolve({
         toast: null,
-        focused: isOpenCategory(toast.change.to.category)
+        focused: staysInView($.props.route, toast.change.to.category)
           ? toast.change.issueId
           : focusAfter(data, toast.change.issueId),
       }).run(changeStatus(toast.change));
@@ -804,16 +1138,17 @@ export const IssuesViewNoDeps = Html.component({
       ),
     PickedFilter: ($, { value }) => {
       const picked = splitFilterValue(value);
+      const route = filteredRoute($.props.route);
 
-      if (picked === null) {
+      if (picked === null || route === null) {
         return $.model;
       }
 
       return $.run(
         writeFilters(
-          $.props.route,
+          route,
           toggleFilter(
-            filtersOf($.props.route, $.model.query),
+            filtersOf(route, $.model.query),
             picked.field,
             picked.value
           )
@@ -821,17 +1156,28 @@ export const IssuesViewNoDeps = Html.component({
       );
     },
     RemovedFilter: ($, { field }) => {
-      const filters = filtersOf($.props.route, $.model.query);
+      const route = filteredRoute($.props.route);
+
+      if (route === null) {
+        return $.model;
+      }
+
+      const filters = filtersOf(route, $.model.query);
 
       return $.run(
-        writeFilters($.props.route, {
+        writeFilters(route, {
           ...filters,
           values: { ...filters.values, [field]: [] },
         })
       );
     },
-    ClickedClearFilters: ($) =>
-      $.evolve({ query: "" }).run(writeFilters($.props.route, noFilters)),
+    ClickedClearFilters: ($) => {
+      const route = filteredRoute($.props.route);
+
+      return route === null
+        ? $.model
+        : $.evolve({ query: "" }).run(writeFilters(route, noFilters));
+    },
     PatchedSearch: ($) => $.model,
     PickedLayout: ($, { layout }) =>
       $.emit(
@@ -855,6 +1201,13 @@ export const IssuesViewNoDeps = Html.component({
     PressedShowMore: ($, { group }) =>
       $.evolve({
         pages: (pages) => ({ ...pages, [group]: (pages[group] ?? 1) + 1 }),
+      }),
+    SavedPlan: ($) => $.model,
+    // The patch has dropped, so the plan is back as it was.
+    FailedPlan: ($) =>
+      $.evolve({
+        notice:
+          "Couldn't save today's Day Plan. Check your connection and try again.",
       }),
     // Following clears the Connection's sync cursor, so a sync right away
     // starts filling in the Source's Issues.
@@ -921,7 +1274,7 @@ export const IssuesViewNoDeps = Html.component({
             { key: "ArrowDown", message: Message.PressedNext() },
             { key: "k", message: Message.PressedPrevious() },
             { key: "ArrowUp", message: Message.PressedPrevious() },
-            ...(props.display.layout === "board"
+            ...(displayOf(props.route, props.display).layout === "board"
               ? [
                   { key: "h", message: Message.PressedLeft() },
                   { key: "ArrowLeft", message: Message.PressedLeft() },
@@ -933,9 +1286,36 @@ export const IssuesViewNoDeps = Html.component({
             { key: "Enter", message: Message.Requested({ action: "detail" }) },
             { key: "s", message: Message.Requested({ action: "status" }) },
             { key: "m", message: Message.Requested({ action: "comment" }) },
-            { key: "f", message: Message.Requested({ action: "filter" }) },
-            { key: "/", message: Message.Requested({ action: "search" }) },
-            { key: "v", message: Message.PressedToggleLayout() },
+            { key: "t", message: Message.Requested({ action: "plan" }) },
+            ...(props.route._tag === "Today"
+              ? [
+                  {
+                    key: "ArrowUp",
+                    alt: true,
+                    message: Message.Requested({ action: "moveUp" }),
+                  },
+                  {
+                    key: "ArrowDown",
+                    alt: true,
+                    message: Message.Requested({ action: "moveDown" }),
+                  },
+                  {
+                    key: "T",
+                    shift: true,
+                    message: Message.Requested({ action: "carryOver" }),
+                  },
+                ]
+              : [
+                  {
+                    key: "f",
+                    message: Message.Requested({ action: "filter" }),
+                  },
+                  {
+                    key: "/",
+                    message: Message.Requested({ action: "search" }),
+                  },
+                  { key: "v", message: Message.PressedToggleLayout() },
+                ]),
             ...(model.panel
               ? [{ key: "Escape", message: Message.PressedEscape() }]
               : []),
@@ -955,15 +1335,10 @@ export const IssuesViewNoDeps = Html.component({
       : []),
   ],
   view: (h, model) => {
-    const { display, route } = h.props;
+    const { route, display: savedDisplay } = h.props;
+    const display = displayOf(route, savedDisplay);
 
-    const data = viewData(
-      h.queries.issues,
-      h.queries.connections,
-      route,
-      model.query,
-      display
-    );
+    const data = viewData(h.queries, route, model.query, savedDisplay);
 
     const labels = new Map(
       data.connections.map((c) => [c.id, connectionLabel(c)])
@@ -980,82 +1355,92 @@ export const IssuesViewNoDeps = Html.component({
       isOpenCategory(issue.status.category)
     ).length;
 
+    const isToday = route._tag === "Today";
+
+    /** What the body waits on: the Day Plan in Today, the list elsewhere. */
+    const loaded: AsyncResult.AsyncResult<unknown, unknown> = isToday
+      ? h.queries.plan
+      : h.queries.issues;
+
+    const plannedIds = plannedSet(data);
+
     const header = h.header.class("view-header").children(
       h.div.class("view-heading").children(
         h.h1
           .class("view-title")
           .attr("id", "view-title")
           .children(viewTitle(route, source)),
-        AsyncResult.isSuccess(h.queries.issues)
-          ? h.span
-              .class("view-count")
-              .children(
-                filtered
-                  ? `${data.rows.length} of ${openCount}`
-                  : String(openCount)
-              )
-          : null,
+        ...headingFacts(h, {
+          route,
+          today: h.props.today,
+          loaded: AsyncResult.isSuccess(loaded),
+          data,
+          filtered,
+          openCount,
+        }),
         followButton(h, source, model.following, (followed) =>
           Message.ClickedFollow({ followed })
         )
       ),
-      h.div
-        .class("display-controls")
-        .attr("role", "group")
-        .attr("aria-label", "Display")
-        .children(
-          h.div
-            .class("segmented")
+      isToday
+        ? null
+        : h.div
+            .class("display-controls")
             .attr("role", "group")
-            .attr("aria-label", "Layout")
+            .attr("aria-label", "Display")
             .children(
-              Layout.literals.map((layout) =>
-                h.button
-                  .key(layout)
-                  .class("segmented-button")
-                  .attrs({
-                    type: "button",
-                    "aria-pressed": `${display.layout === layout}`,
-                    title: `${layoutLabels[layout]} (v)`,
-                  })
-                  .on("click", Message.PickedLayout({ layout }))
-                  .children(
-                    h.span
-                      .class(`layout-icon layout-icon-${layout}`)
-                      .attr("aria-hidden", "true"),
-                    layoutLabels[layout]
+              h.div
+                .class("segmented")
+                .attr("role", "group")
+                .attr("aria-label", "Layout")
+                .children(
+                  Layout.literals.map((layout) =>
+                    h.button
+                      .key(layout)
+                      .class("segmented-button")
+                      .attrs({
+                        type: "button",
+                        "aria-pressed": `${display.layout === layout}`,
+                        title: `${layoutLabels[layout]} (v)`,
+                      })
+                      .on("click", Message.PickedLayout({ layout }))
+                      .children(
+                        h.span
+                          .class(`layout-icon layout-icon-${layout}`)
+                          .attr("aria-hidden", "true"),
+                        layoutLabels[layout]
+                      )
                   )
-              )
-            ),
-          SelectField(h, {
-            key: "grouping",
-            label: "Group",
-            inline: true,
-            open: model.select === "grouping",
-            value: display.grouping,
-            options: groupingOptions,
-            onOpenChange: (open) =>
-              Message.ToggledSelect({ select: open ? "grouping" : "none" }),
-            onPick: (value) =>
-              isGrouping(value)
-                ? Message.PickedGrouping({ grouping: value })
-                : Message.ToggledSelect({ select: "none" }),
-          }),
-          SelectField(h, {
-            key: "ordering",
-            label: "Order",
-            inline: true,
-            open: model.select === "ordering",
-            value: display.ordering,
-            options: orderingOptions,
-            onOpenChange: (open) =>
-              Message.ToggledSelect({ select: open ? "ordering" : "none" }),
-            onPick: (value) =>
-              isOrdering(value)
-                ? Message.PickedOrdering({ ordering: value })
-                : Message.ToggledSelect({ select: "none" }),
-          })
-        )
+                ),
+              SelectField(h, {
+                key: "grouping",
+                label: "Group",
+                inline: true,
+                open: model.select === "grouping",
+                value: display.grouping,
+                options: groupingOptions,
+                onOpenChange: (open) =>
+                  Message.ToggledSelect({ select: open ? "grouping" : "none" }),
+                onPick: (value) =>
+                  isGrouping(value)
+                    ? Message.PickedGrouping({ grouping: value })
+                    : Message.ToggledSelect({ select: "none" }),
+              }),
+              SelectField(h, {
+                key: "ordering",
+                label: "Order",
+                inline: true,
+                open: model.select === "ordering",
+                value: display.ordering,
+                options: orderingOptions,
+                onOpenChange: (open) =>
+                  Message.ToggledSelect({ select: open ? "ordering" : "none" }),
+                onPick: (value) =>
+                  isOrdering(value)
+                    ? Message.PickedOrdering({ ordering: value })
+                    : Message.ToggledSelect({ select: "none" }),
+              })
+            )
     );
 
     const activeFields = filterFields.filter(
@@ -1148,6 +1533,8 @@ export const IssuesViewNoDeps = Html.component({
       groups: data.groups,
       grouping: display.grouping,
       showAssignee: route._tag === "Source",
+      // Today lists only planned Issues, so the mark would say nothing there.
+      planned: (issue: Issue) => !isToday && plannedIds.has(issue.id),
       focused: focused?.id ?? null,
       pages: model.pages,
       connectionLabel: labelOf,
@@ -1155,13 +1542,15 @@ export const IssuesViewNoDeps = Html.component({
       onShowMore: (group: string) => Message.PressedShowMore({ group }),
     };
 
-    const body = AsyncResult.match(h.queries.issues, {
+    const body = AsyncResult.match(loaded, {
       onInitial: () => skeleton(h),
       onFailure: () =>
         h.p
           .class("alert view-note")
           .attr("role", "alert")
-          .children("Couldn't load your Issues. Reload to try again."),
+          .children(
+            `Couldn't load ${isToday ? "today's Day Plan" : "your Issues"}. Reload to try again.`
+          ),
       onSuccess: () => {
         if (data.rows.length === 0) {
           if (filtered) {
@@ -1216,7 +1605,15 @@ export const IssuesViewNoDeps = Html.component({
               .children(
                 header,
                 ...viewNotes(h, source, model.notice),
-                toolbar,
+                isToday
+                  ? leftoverOffer(
+                      h,
+                      data.plan,
+                      labelOf,
+                      h.props.mod,
+                      Message.Requested({ action: "carryOver" })
+                    )
+                  : toolbar,
                 body
               ),
             panelOpen
@@ -1322,5 +1719,7 @@ export const IssuesView = IssuesViewNoDeps.pipe(
   Component.provide(FollowSource.layer),
   Component.provide(SyncConnection.layer),
   Component.provide(ListConnections.layer),
-  Component.provide(SetStatus.layer)
+  Component.provide(SetStatus.layer),
+  Component.provide(GetDayPlan.layer),
+  Component.provide(SetDayPlan.layer)
 );

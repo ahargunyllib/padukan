@@ -2,6 +2,7 @@ import { Api } from "@padukan/api";
 import { UiHttpApi } from "effect/ui";
 
 import { ApiClient } from "./api-client.ts";
+import { GetDayPlan } from "./queries/get-day-plan.ts";
 import { ListIssues } from "./queries/list-issues.ts";
 import { ListSources } from "./queries/list-sources.ts";
 
@@ -17,7 +18,7 @@ export class FollowSource extends UiHttpApi.CommandService<FollowSource>()(
     client: ApiClient,
     group: "issues",
     endpoint: "followSource",
-    invalidates: () => [ListSources, ListIssues],
+    invalidates: () => [ListSources, ListIssues, GetDayPlan],
     optimistic: ({ params, payload }) => [
       ListSources.patch({}, (sources) =>
         sources.map((source) =>

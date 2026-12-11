@@ -15,13 +15,17 @@ export const ModKey = Schema.Literals(["⌘", "Ctrl"]);
 
 export type ModKey = typeof ModKey.Type;
 
+/** One key as drawn: `⌥` and `⇧` read Alt and Shift away from a Mac. */
+export const keyLabel = (key: string, mod: ModKey): string =>
+  mod === "⌘" ? key : key.replace("⌥", "Alt ").replace("⇧", "Shift ");
+
 /** Draws a shortcut's keys, such as `⌘K` or `g i`. */
 export const formatKeys = (keys: readonly string[], mod: ModKey): string =>
   keys.includes("mod")
     ? keys
         .map((key) => (key === "mod" ? mod : key))
         .join(mod === "⌘" ? "" : " ")
-    : keys.join(" ");
+    : keys.map((key) => keyLabel(key, mod)).join(" ");
 
 /** The shortcut map from docs/keyboard.md, limited to what is built. */
 export const shortcuts = {
@@ -30,6 +34,7 @@ export const shortcuts = {
   create: { keys: ["c"], label: "Create Issue" },
   goToMyIssues: { keys: ["g", "i"], label: "Go to My Issues" },
   goToUnassigned: { keys: ["g", "u"], label: "Go to Unassigned" },
+  goToToday: { keys: ["g", "t"], label: "Go to Today" },
   goToSources: {
     keys: ["g", "s"],
     label: "Go to Sources (follow or unfollow)",
@@ -44,6 +49,16 @@ export const shortcuts = {
   changeStatus: { keys: ["s"], label: "Change Status" },
   comment: { keys: ["m"], label: "Write a Comment" },
   open: { keys: ["o"], label: "Open in Provider (new tab)" },
+  plan: { keys: ["t"], label: "Add to or remove from today's Day Plan" },
+  moveUp: { keys: ["⌥↑"], label: "Move the Issue up in the Day Plan (Today)" },
+  moveDown: {
+    keys: ["⌥↓"],
+    label: "Move the Issue down in the Day Plan (Today)",
+  },
+  carryOver: {
+    keys: ["⇧T"],
+    label: "Carry over unfinished Issues from the last Day Plan (Today)",
+  },
   undo: { keys: ["z"], label: "Undo or retry the last Status change" },
   filter: { keys: ["f"], label: "Filter Issues" },
   search: { keys: ["/"], label: "Search Issues by title or key" },
