@@ -130,66 +130,90 @@ export const make = Effect.gen(function* () {
         provider.discover(granted),
       ]).pipe(Effect.catch((error) => failWith(codeFor(error))));
 
-      // Linear: one grant, one workspace. Several drafts (Jira sites) would
-      // share one Credential; that arrives with Jira in M3.
-      const [draft] = drafts;
-
-      if (draft === undefined) {
-        return yield* failWith("provider_unavailable");
-      }
-
-      const existing = yield* store.findByAccount({
-        userId: input.userId,
-        provider: input.provider,
-        externalAccountId: draft.externalAccountId,
-      });
-
-      const connectionId = Option.isSome(existing)
-        ? existing.value.id
-        : ConnectionId.make(yield* uuid);
-
-      const credentialId = Option.isSome(existing)
-        ? existing.value.credentialId
-        : yield* uuid;
-
-      const sealed = yield* tokens.seal({ credentialId, tokens: granted });
-
-      yield* Option.isSome(existing)
-        ? store.reconnect({
-            id: connectionId,
-            credentialId,
-            displayName: draft.displayName,
-            identity,
-            tokens: sealed,
-          })
-        : store.create({
+      // Linear: one grant, one workspace. GitHub: one grant, every
+      // installation the User can reach. Each account is a Connection, and
+      // they all share one Credential.
+      const [first, ...rest] = yield* Effect.forEach(drafts, (draft) =>
+        Effect.map(
+          store.findByAccount({
             userId: input.userId,
-            id: connectionId,
-            credentialId,
             provider: input.provider,
             externalAccountId: draft.externalAccountId,
-            label: labelFrom(draft.displayName),
-            displayName: draft.displayName,
-            identity,
-            tokens: sealed,
-          });
+          }),
+          (found) => ({ draft, found })
+        )
+      );
 
-      // Sources are best effort here; sync fetches them again later.
-      const sources = yield* provider
-        .listSources({
-          accessToken: granted.accessToken,
-          externalAccountId: draft.externalAccountId,
-          identityExternalId: identity.externalId,
-        })
-        .pipe(Effect.orElseSucceed(() => []));
-
-      const withIds = [];
-
-      for (const source of sources) {
-        withIds.push({ ...source, id: yield* uuid });
+      if (first === undefined) {
+        return yield* failWith("no_account");
       }
 
-      yield* store.replaceSources({ connectionId, sources: withIds });
+      const credentialId = yield* Option.match(
+        Option.firstSomeOf([first, ...rest].map(({ found }) => found)),
+        {
+          onNone: () => uuid,
+          onSome: (found) => Effect.succeed(found.credentialId),
+        }
+      );
+
+      yield* store.saveCredential({
+        userId: input.userId,
+        credentialId,
+        provider: input.provider,
+        tokens: yield* tokens.seal({ credentialId, tokens: granted }),
+      });
+
+      const save = Effect.fnUntraced(function* ({
+        draft,
+        found,
+      }: (typeof rest)[number]) {
+        const connectionId = Option.isSome(found)
+          ? found.value.id
+          : ConnectionId.make(yield* uuid);
+
+        yield* Option.isSome(found)
+          ? store.reconnect({
+              id: connectionId,
+              credentialId,
+              displayName: draft.displayName,
+              identity,
+            })
+          : store.create({
+              userId: input.userId,
+              id: connectionId,
+              credentialId,
+              provider: input.provider,
+              externalAccountId: draft.externalAccountId,
+              label: labelFrom(draft.displayName),
+              displayName: draft.displayName,
+              identity,
+            });
+
+        // Sources are best effort here; sync fetches them again later.
+        const sources = yield* provider
+          .listSources({
+            accessToken: granted.accessToken,
+            externalAccountId: draft.externalAccountId,
+            identityExternalId: identity.externalId,
+          })
+          .pipe(Effect.orElseSucceed(() => []));
+
+        const withIds = [];
+
+        for (const source of sources) {
+          withIds.push({ ...source, id: yield* uuid });
+        }
+
+        yield* store.replaceSources({ connectionId, sources: withIds });
+
+        return connectionId;
+      });
+
+      const connectionId = yield* save(first);
+      yield* Effect.forEach(rest, save, { discard: true });
+
+      // A Connection that moved to this Credential may have left one unused.
+      yield* store.dropUnusedCredentials({ userId: input.userId });
 
       return { connectionId };
     }),

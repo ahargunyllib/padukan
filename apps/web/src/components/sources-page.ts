@@ -198,7 +198,7 @@ export const SourcesPageNoDeps = Html.component({
                 h.p
                   .class("muted")
                   .children(
-                    "Sources come from your Connections, such as the teams of a Linear workspace. Connect one to start."
+                    "Sources come from your Connections, such as the teams of a Linear workspace or the repositories of a GitHub account. Connect one to start."
                   ),
                 h.a
                   .class("button button-primary")

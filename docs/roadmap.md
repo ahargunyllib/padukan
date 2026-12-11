@@ -30,8 +30,8 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 ## M3: GitHub Issues
 
-- GitHub App with the Issues permission. One Connection per installation.
-- Open/closed with `state_reason`. Native issue statuses if they're GA by then.
+- ~~GitHub App with the Issues permission. One Connection per installation.~~ Done. One grant connects every account where the app is installed. Built against a fake GitHub until the app exists ([ADR 0008](./adr/0008-fake-github-until-the-github-app-exists.md)).
+- ~~Open/closed with `state_reason`.~~ Done: Open, Closed, Not planned and Duplicate. Native issue statuses are still in public preview, so they wait ([Providers](./providers.md#github-issues-m3)).
 - **Exit:** issues assigned to me on GitHub repos appear in My Issues and I can close or comment on them.
 
 ## M4: Today (Day Plan)

@@ -5,7 +5,7 @@ import { Timestamp, Uuidv4 } from "./common";
 // Provider
 
 /** The trackers Padukan can talk to. Grows one milestone at a time. */
-export const ProviderId = Schema.Literals(["linear"]);
+export const ProviderId = Schema.Literals(["linear", "github"]);
 
 export type ProviderId = typeof ProviderId.Type;
 

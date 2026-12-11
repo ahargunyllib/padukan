@@ -26,6 +26,8 @@ export const ConnectErrorCode = Schema.Literals([
   "state_mismatch",
   "invalid_code",
   "provider_unavailable",
+  // The grant reached no account, such as a GitHub App installed nowhere.
+  "no_account",
 ]);
 
 export type ConnectErrorCode = typeof ConnectErrorCode.Type;

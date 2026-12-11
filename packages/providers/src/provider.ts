@@ -36,8 +36,12 @@ export interface ProviderConnection {
   readonly identityExternalId: string;
 }
 
+/** What a Source is called in its Provider. Stored, never shown. */
+export type SourceKind = "team" | "project" | "repo" | "board" | "list";
+
 export interface ProviderSource {
   readonly externalId: string;
+  readonly kind: SourceKind;
   readonly name: string;
   readonly key: Option.Option<string>;
 }
