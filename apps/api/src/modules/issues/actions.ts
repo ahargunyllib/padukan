@@ -1,5 +1,6 @@
 import type { CreateIssuePayload } from "@padukan/api";
 import type {
+  AssignTo,
   Comment,
   ConnectionNotFound,
   Issue,
@@ -36,6 +37,11 @@ export interface ActionsShape {
     readonly userId: UserId;
     readonly id: IssueId;
     readonly status: Status;
+  }) => Effect.Effect<Issue, ActionError>;
+  readonly setAssignee: (input: {
+    readonly userId: UserId;
+    readonly id: IssueId;
+    readonly assignee: AssignTo;
   }) => Effect.Effect<Issue, ActionError>;
   readonly addComment: (input: {
     readonly userId: UserId;
@@ -111,6 +117,22 @@ export const make = Effect.gen(function* () {
         ({ provider, connection }) =>
           provider
             .setStatus(connection, ref.externalId, status.externalId)
+            .pipe(Effect.flatMap((issue) => keep(ref, connection, issue)))
+      );
+    }),
+
+    setAssignee: Effect.fn("issues.actions.setAssignee")(function* ({
+      userId,
+      id,
+      assignee,
+    }) {
+      const ref = yield* store.issueRef({ userId, id });
+
+      return yield* tokens.withFreshToken(
+        ref.connectionId,
+        ({ provider, connection }) =>
+          provider
+            .setAssignee(connection, ref.externalId, assignee)
             .pipe(Effect.flatMap((issue) => keep(ref, connection, issue)))
       );
     }),

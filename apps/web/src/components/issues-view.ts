@@ -1,12 +1,13 @@
 import type { ListIssuesQuery } from "@padukan/api";
-import type {
-  Connection,
-  DayPlan,
-  Issue,
-  Source,
-  StatusCategory,
+import type { Connection, DayPlan, Issue, Source } from "@padukan/domain";
+import {
+  Assignee,
+  AssignTo,
+  DAY_PLAN_LIMIT,
+  IssueId,
+  PlanDate,
+  Status,
 } from "@padukan/domain";
-import { DAY_PLAN_LIMIT, IssueId, PlanDate, Status } from "@padukan/domain";
 import { Function, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
@@ -23,6 +24,7 @@ import { GetDayPlan } from "#api/queries/get-day-plan";
 import { ListConnections } from "#api/queries/list-connections";
 import { ListIssues } from "#api/queries/list-issues";
 import { ListSources } from "#api/queries/list-sources";
+import { SetAssignee } from "#api/set-assignee";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
 import { SyncConnection } from "#api/sync-connection";
@@ -101,8 +103,9 @@ import { AppRoute, IssuesRoute } from "#routes";
 
 /**
  * An Action on the focused Issue, on the selection, or on the View, from a
- * key or the palette. `status` and `plan` act on the selection when there is
- * one, else on the focused Issue; the others act on the focused Issue.
+ * key or the palette. `status`, `assign` and `plan` act on the selection when
+ * there is one, else on the focused Issue; the others act on the focused
+ * Issue.
  * `plan` adds to today's Day Plan or takes out; `moveUp`, `moveDown` and
  * `carryOver` act in Today only. `select` adds the focused Issue to the
  * selection or takes it out.
@@ -112,6 +115,7 @@ export const IssueAction = Schema.Literals([
   "clearSelection",
   "detail",
   "status",
+  "assign",
   "comment",
   "open",
   "plan",
@@ -133,34 +137,47 @@ export const IssueRequest = Schema.Struct({
   seq: Schema.Int,
 });
 
-/** A Status change, kept for the message that offers Undo or Retry. */
-const StatusChange = Schema.Struct({
-  issueId: IssueId,
-  key: Schema.String,
-  from: Status,
-  to: Status,
+/**
+ * A change of Status or assignee, kept for the message that offers Undo or
+ * Retry.
+ */
+const Change = Schema.TaggedUnion({
+  Status: { issueId: IssueId, key: Schema.String, from: Status, to: Status },
+  Assignee: {
+    issueId: IssueId,
+    key: Schema.String,
+    from: Assignee,
+    to: AssignTo,
+  },
 });
 
-type StatusChange = typeof StatusChange.Type;
+type Change = typeof Change.Type;
+
+type StatusChange = Extract<Change, { readonly _tag: "Status" }>;
+
+type AssigneeChange = Extract<Change, { readonly _tag: "Assignee" }>;
+
+const isAssignTo = Schema.is(AssignTo);
 
 /**
- * The Status changes of one pick, one Issue or a selection, while their
- * requests are on their way. `failed` and `settled` count the answers.
+ * The changes of one pick, one Issue or a selection, while their requests
+ * are on their way. All of a batch's changes are of one kind. `failed` and
+ * `settled` count the answers.
  */
-const StatusBatch = Schema.Struct({
+const ChangeBatch = Schema.Struct({
   seq: Schema.Int,
-  changes: Schema.Array(StatusChange),
+  changes: Schema.Array(Change),
   failed: Schema.Array(IssueId),
   settled: Schema.Int,
 });
 
-type StatusBatch = typeof StatusBatch.Type;
+type ChangeBatch = typeof ChangeBatch.Type;
 
 /** A batch once every answer is in: what moved, and what didn't. */
 const Toast = Schema.Struct({
   seq: Schema.Int,
-  moved: Schema.Array(StatusChange),
-  failed: Schema.Array(StatusChange),
+  moved: Schema.Array(Change),
+  failed: Schema.Array(Change),
 });
 
 type Toast = typeof Toast.Type;
@@ -170,7 +187,7 @@ const toastKind = (toast: Toast) =>
   toast.failed.length > 0 ? ("failed" as const) : ("moved" as const);
 
 /** The menus that make the View behind them inert. */
-const Menu = Schema.Literals(["none", "status", "filter"]);
+const Menu = Schema.Literals(["none", "status", "assignee", "filter"]);
 
 /** The display Select that is open, if any. */
 const OpenSelect = Schema.Literals(["none", "grouping", "ordering"]);
@@ -192,10 +209,11 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PickedStatus: {
     moves: Schema.Array(Schema.Struct({ issueId: IssueId, status: Status })),
   },
+  PickedAssignee: { value: Schema.String },
   ClosedMenu: {},
   ClosedPanel: {},
-  ChangedStatus: { seq: Schema.Int, change: StatusChange },
-  FailedStatus: { seq: Schema.Int, change: StatusChange },
+  Changed: { seq: Schema.Int, change: Change },
+  Failed: { seq: Schema.Int, change: Change },
   PressedUndo: {},
   PressedRetry: {},
   DismissedToast: {},
@@ -413,7 +431,12 @@ const viewData = (
   }
 
   const display = displayOf(route, savedDisplay);
-  const all = AsyncResult.isSuccess(queries.issues) ? queries.issues.value : [];
+
+  const listed = AsyncResult.isSuccess(queries.issues)
+    ? queries.issues.value
+    : [];
+
+  const all = listed.filter((issue) => ownedInView(route, issue.assignee));
   const filters = filtersOf(route, query);
 
   const groups = groupIssues(
@@ -501,11 +524,12 @@ const selectionStep = (
 };
 
 /**
- * What `Enter`, `s`, `m` and `o` do: each focuses its Issue, then opens
- * the panel, the Status menu for the targets, the Comment box, or a tab.
+ * What `Enter`, `s`, `a`, `m` and `o` do: each focuses its Issue, then
+ * opens the panel, the Status or assignee menu for the targets, the Comment
+ * box, or a tab.
  */
 const issueStep = (
-  action: "detail" | "status" | "comment" | "open",
+  action: "detail" | "status" | "assign" | "comment" | "open",
   options: {
     readonly issue: Issue;
     readonly targets: readonly Issue[];
@@ -527,6 +551,18 @@ const issueStep = (
           menu: "status" as const,
           select: "none" as const,
           statusTargets: options.targets.map((target) => target.id),
+        },
+        commands: [],
+      };
+    }
+
+    case "assign": {
+      return {
+        model: {
+          ...focused,
+          menu: "assignee" as const,
+          select: "none" as const,
+          assigneeTargets: options.targets.map((target) => target.id),
         },
         commands: [],
       };
@@ -570,22 +606,48 @@ const scroll = HtmlCommand.scrollIntoView(
 );
 
 /** Asks the Provider for the change. The row already shows it. */
-const changeStatus = (seq: number, change: StatusChange) =>
-  SetStatus.make({
-    params: { id: change.issueId },
-    payload: { status: change.to },
-  }).pipe(
-    Command.match({
-      onSuccess: () => Message.ChangedStatus({ seq, change }),
-      onFailure: () => Message.FailedStatus({ seq, change }),
-    })
-  );
+const applyChange = (seq: number, change: Change) => {
+  const answered = Command.match({
+    onSuccess: () => Message.Changed({ seq, change }),
+    onFailure: () => Message.Failed({ seq, change }),
+  });
 
-const reverse = (change: StatusChange): StatusChange => ({
-  ...change,
-  from: change.to,
-  to: change.from,
-});
+  return change._tag === "Status"
+    ? SetStatus.make({
+        params: { id: change.issueId },
+        payload: { status: change.to },
+      }).pipe(answered)
+    : SetAssignee.make({
+        params: { id: change.issueId },
+        payload: { assignee: change.to },
+      }).pipe(answered);
+};
+
+/**
+ * The change that undoes `change`, or `null` when Padukan can't make it:
+ * an Issue taken from someone else can't go back to them, because Padukan
+ * doesn't know who they are.
+ */
+const reverse = (change: Change): Change | null => {
+  if (change._tag === "Status") {
+    return { ...change, from: change.to, to: change.from };
+  }
+
+  return change.from === "someone"
+    ? null
+    : { ...change, from: change.to, to: change.from };
+};
+
+/** Undoes every change, or `null` when one of them can't be undone. */
+const reverseAll = (changes: readonly Change[]): readonly Change[] | null => {
+  const reversed = changes.flatMap((change) => {
+    const back = reverse(change);
+
+    return back === null ? [] : [back];
+  });
+
+  return reversed.length === changes.length ? reversed : null;
+};
 
 /**
  * Where focus goes when Issues leave the View: the next Issue that stays in
@@ -609,9 +671,37 @@ const focusAfter = (
   return inGroup ?? focusAfterLeaving(data.rows, focused, leaving);
 };
 
-/** Whether an Issue moved to this Status Category stays in the View. */
-const staysInView = (route: IssuesRoute, category: StatusCategory) =>
-  route._tag === "Today" || isOpenCategory(category);
+/**
+ * Whether an Issue with this assignee belongs in the View: My Issues holds
+ * the Identity's, Unassigned holds nobody's. The Worker lists them so; this
+ * keeps a change made here in step before the list comes back.
+ */
+const ownedInView = (route: IssuesRoute, assignee: Assignee) => {
+  switch (route._tag) {
+    case "MyIssues": {
+      return assignee === "identity";
+    }
+
+    case "Unassigned": {
+      return assignee === "nobody";
+    }
+
+    case "Source":
+    case "Today": {
+      return true;
+    }
+
+    default: {
+      return route satisfies never;
+    }
+  }
+};
+
+/** Whether the Issue stays in the View after the change. */
+const staysInView = (route: IssuesRoute, change: Change) =>
+  change._tag === "Status"
+    ? route._tag === "Today" || isOpenCategory(change.to.category)
+    : ownedInView(route, change.to);
 
 /**
  * Starts a batch of Status changes: the rows show them at once, focus moves
@@ -622,13 +712,13 @@ const startBatch = (options: {
   readonly data: ViewData;
   readonly focused: IssueId | null;
   readonly seq: number;
-  readonly changes: readonly StatusChange[];
+  readonly changes: readonly Change[];
 }) => {
   const { changes, seq } = options;
 
   const leaving = new Set(
     changes
-      .filter((change) => !staysInView(options.route, change.to.category))
+      .filter((change) => !staysInView(options.route, change))
       .map((change) => change.issueId)
   );
 
@@ -642,7 +732,7 @@ const startBatch = (options: {
           ? null
           : focusAfter(options.data, options.focused, leaving),
     },
-    commands: changes.map((change) => changeStatus(seq, change)),
+    commands: changes.map((change) => applyChange(seq, change)),
   };
 };
 
@@ -651,12 +741,12 @@ const startBatch = (options: {
  * toast. An answer to an older batch counts for nothing.
  */
 const settle = (
-  batch: StatusBatch | null,
+  batch: ChangeBatch | null,
   seq: number,
-  change: StatusChange,
+  change: Change,
   ok: boolean
 ): {
-  readonly batch: StatusBatch | null;
+  readonly batch: ChangeBatch | null;
   readonly toast: Toast | null;
 } | null => {
   if (batch === null || batch.seq !== seq) {
@@ -841,6 +931,11 @@ const issueMenuGroups = (options: {
         value: "status",
         label: many === "" ? "Change Status…" : `Change Status of${many}…`,
         shortcut: shortcuts.changeStatus,
+      },
+      {
+        value: "assign",
+        label: many === "" ? "Change assignee…" : `Change assignee of${many}…`,
+        shortcut: shortcuts.assign,
       },
       {
         value: "comment",
@@ -1085,7 +1180,7 @@ const sharedTarget = (changes: readonly StatusChange[]) => {
   return names.size === 1 ? name : undefined;
 };
 
-const movedText = (changes: readonly StatusChange[]) => {
+const movedStatusText = (changes: readonly StatusChange[]) => {
   const [first] = changes;
   const to = sharedTarget(changes);
 
@@ -1098,7 +1193,7 @@ const movedText = (changes: readonly StatusChange[]) => {
   return to === undefined ? `Moved ${what} back.` : `Moved ${what} to ${to}.`;
 };
 
-const failedText = (changes: readonly StatusChange[]) => {
+const failedStatusText = (changes: readonly StatusChange[]) => {
   const [first] = changes;
   const to = sharedTarget(changes);
 
@@ -1117,14 +1212,149 @@ const failedText = (changes: readonly StatusChange[]) => {
     : `Couldn't move ${what} to ${to}. They are back where they were.`;
 };
 
+/** Where the changes put the assignee, when they all put it in one place. */
+const sharedAssignee = (changes: readonly AssigneeChange[]) => {
+  const targets = new Set(changes.map((change) => change.to));
+  const [to] = targets;
+
+  return targets.size === 1 ? to : undefined;
+};
+
+const movedAssigneeText = (changes: readonly AssigneeChange[]) => {
+  const [first] = changes;
+
+  if (first === undefined) {
+    return "";
+  }
+
+  const what = changes.length === 1 ? first.key : issueCount(changes.length);
+
+  const to = sharedAssignee(changes);
+
+  if (to === "identity") {
+    return `Assigned ${what} to you.`;
+  }
+
+  return to === "nobody"
+    ? `Unassigned ${what}.`
+    : `Changed the assignee of ${what}.`;
+};
+
+const failedAssigneeText = (changes: readonly AssigneeChange[]) => {
+  const [first] = changes;
+
+  if (first === undefined) {
+    return "";
+  }
+
+  const one = changes.length === 1;
+  const what = one ? first.key : issueCount(changes.length);
+
+  const back = one
+    ? "Its assignee is back as it was."
+    : "They are back as they were.";
+
+  const to = sharedAssignee(changes);
+
+  if (to === "identity") {
+    return `Couldn't assign ${what} to you. ${back}`;
+  }
+
+  return to === "nobody"
+    ? `Couldn't unassign ${what}. ${back}`
+    : `Couldn't change the assignee of ${what}. ${back}`;
+};
+
+const statusChanges = (changes: readonly Change[]) =>
+  changes.filter((change): change is StatusChange => change._tag === "Status");
+
+const assigneeChanges = (changes: readonly Change[]) =>
+  changes.filter(
+    (change): change is AssigneeChange => change._tag === "Assignee"
+  );
+
 const toastText = (toast: Toast) =>
-  [movedText(toast.moved), failedText(toast.failed)]
+  [
+    movedStatusText(statusChanges(toast.moved)),
+    movedAssigneeText(assigneeChanges(toast.moved)),
+    failedStatusText(statusChanges(toast.failed)),
+    failedAssigneeText(assigneeChanges(toast.failed)),
+  ]
     .filter((text) => text !== "")
     .join(" ");
 
 /**
- * Over the list while Issues are selected: how many, and what `s`, `t` and
- * `Esc` do to them.
+ * A failure offers Retry. A success offers Undo, unless one of its changes
+ * took an Issue from someone else, which Padukan can't give back.
+ */
+const toastAction = (toast: Toast | null) => {
+  if (toast === null) {
+    return null;
+  }
+
+  if (toastKind(toast) === "failed") {
+    return { label: "Retry", message: Message.PressedRetry() };
+  }
+
+  return reverseAll(toast.moved) === null
+    ? null
+    : { label: "Undo", message: Message.PressedUndo() };
+};
+
+/** The two choices of the assignee menu, in the order `1` and `2` pick. */
+const assigneeOptions = [
+  { value: "identity", label: "Assign to me" },
+  { value: "nobody", label: "Unassign" },
+] as const;
+
+/**
+ * The assignee menu for the targets: Assign to me or Unassign. Someone
+ * else's Issue opens on "Assign to me".
+ */
+const assigneeMenu = (
+  h: Html.H<typeof IssuesViewMessage.Type>,
+  targets: readonly IssueId[],
+  rows: readonly Issue[]
+) =>
+  targets.length === 0
+    ? null
+    : Backdrop(
+        h,
+        Message.ClosedMenu(),
+        FilterMenu(h, {
+          key: `assignee-${targets.join(",")}`,
+          props: {
+            label:
+              targets.length === 1
+                ? "Change assignee"
+                : `Change assignee of ${issueCount(targets.length)}`,
+            placeholder: "Assign to…",
+            items: assigneeOptions,
+            selected: currentAssignee(
+              rows.filter((issue) => targets.includes(issue.id))
+            ),
+            emptyText: "No choice matches.",
+          },
+          onEmit: {
+            Picked: ({ value }) => Message.PickedAssignee({ value }),
+            Closed: () => Message.ClosedMenu(),
+          },
+        })
+      );
+
+/** The choice every target has now, so the menu can highlight it. */
+const currentAssignee = (targets: readonly Issue[]): AssignTo | null => {
+  const assignees = new Set(targets.map((issue) => issue.assignee));
+  const [only] = assignees;
+
+  return assignees.size === 1 && only !== undefined && only !== "someone"
+    ? only
+    : null;
+};
+
+/**
+ * Over the list while Issues are selected: how many, and what `s`, `a`, `t`
+ * and `Esc` do to them.
  */
 const selectionBar = <M>(
   h: Html.H<M>,
@@ -1156,6 +1386,7 @@ const selectionBar = <M>(
         .attr("role", "status")
         .children(`${options.count} selected`),
       button("Change Status", "status", shortcuts.changeStatus.keys),
+      button("Change assignee", "assign", shortcuts.assign.keys),
       button(
         options.allPlanned ? "Remove from Today" : "Add to Today",
         "plan",
@@ -1468,11 +1699,13 @@ export const IssuesViewNoDeps = Html.component({
     select: OpenSelect,
     toast: Schema.NullOr(Toast),
     /** The Status changes on their way, which become the toast. */
-    batch: Schema.NullOr(StatusBatch),
+    batch: Schema.NullOr(ChangeBatch),
     /** Bumped per batch, so a late answer to an old one is ignored. */
     batchSeq: Schema.Int,
     /** The Issues the open Status menu acts on. */
     statusTargets: Schema.Array(IssueId),
+    /** The Issues the open assignee menu acts on. */
+    assigneeTargets: Schema.Array(IssueId),
     /** The selected Issues, in the order they were picked. */
     selected: Schema.Array(IssueId),
     /** Where `⇧J`/`⇧K` and ⇧-click select from: the Issue picked last. */
@@ -1520,6 +1753,7 @@ export const IssuesViewNoDeps = Html.component({
     batch: null,
     batchSeq: 0,
     statusTargets: [],
+    assigneeTargets: [],
     selected: [],
     anchor: null,
     query: "",
@@ -1747,6 +1981,7 @@ export const IssuesViewNoDeps = Html.component({
 
         case "detail":
         case "status":
+        case "assign":
         case "comment":
         case "open": {
           const data = viewData(
@@ -1826,7 +2061,15 @@ export const IssuesViewNoDeps = Html.component({
         return issue === undefined ||
           issue.status.externalId === status.externalId
           ? []
-          : [{ issueId, key: issue.key, from: issue.status, to: status }];
+          : [
+              {
+                _tag: "Status" as const,
+                issueId,
+                key: issue.key,
+                from: issue.status,
+                to: status,
+              },
+            ];
       });
 
       if (changes.length === 0) {
@@ -1843,16 +2086,62 @@ export const IssuesViewNoDeps = Html.component({
 
       return closed.evolve(batch.model).run(...batch.commands, scroll);
     },
-    ClosedMenu: ($) => $.evolve({ menu: "none", statusTargets: [] }),
+    // Each target goes to the picked assignee; one already there stays out
+    // of the batch.
+    PickedAssignee: ($, { value }) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const targets = $.model.assigneeTargets;
+      const closed = $.evolve({ menu: "none", assigneeTargets: [] });
+
+      if (!isAssignTo(value)) {
+        return closed;
+      }
+
+      const changes = data.rows.flatMap((issue) =>
+        targets.includes(issue.id) && issue.assignee !== value
+          ? [
+              {
+                _tag: "Assignee" as const,
+                issueId: issue.id,
+                key: issue.key,
+                from: issue.assignee,
+                to: value,
+              },
+            ]
+          : []
+      );
+
+      if (changes.length === 0) {
+        return closed;
+      }
+
+      const batch = startBatch({
+        route: $.props.route,
+        data,
+        focused: focusedIssue(data, $.model.focused)?.id ?? null,
+        seq: $.model.batchSeq + 1,
+        changes,
+      });
+
+      return closed.evolve(batch.model).run(...batch.commands, scroll);
+    },
+    ClosedMenu: ($) =>
+      $.evolve({ menu: "none", statusTargets: [], assigneeTargets: [] }),
     ClosedPanel: ($) => $.evolve({ panel: false, compose: 0 }),
-    ChangedStatus: ($, { seq, change }) => {
+    Changed: ($, { seq, change }) => {
       const next = settle($.model.batch, seq, change, true);
 
       return next === null ? $.model : $.evolve(next);
     },
     // The patch has dropped, so the row is back. Once the batch is in,
     // focus goes to the first Issue that failed.
-    FailedStatus: ($, { seq, change }) => {
+    Failed: ($, { seq, change }) => {
       const next = settle($.model.batch, seq, change, false);
       const firstFailed = next?.toast?.failed[0];
 
@@ -1867,8 +2156,9 @@ export const IssuesViewNoDeps = Html.component({
     PressedUndo: ($) => {
       const { toast } = $.model;
       const [first] = toast?.moved ?? [];
+      const changes = reverseAll(toast?.moved ?? []);
 
-      if (toast === null || first === undefined) {
+      if (toast === null || first === undefined || changes === null) {
         return $.model;
       }
 
@@ -1882,7 +2172,7 @@ export const IssuesViewNoDeps = Html.component({
         ),
         focused: first.issueId,
         seq: $.model.batchSeq + 1,
-        changes: toast.moved.map(reverse),
+        changes,
       });
 
       return $.evolve(batch.model).run(...batch.commands, scroll);
@@ -2140,6 +2430,7 @@ export const IssuesViewNoDeps = Html.component({
             { key: "o", message: Message.Requested({ action: "open" }) },
             { key: "Enter", message: Message.Requested({ action: "detail" }) },
             { key: "s", message: Message.Requested({ action: "status" }) },
+            { key: "a", message: Message.Requested({ action: "assign" }) },
             { key: "m", message: Message.Requested({ action: "comment" }) },
             { key: "t", message: Message.Requested({ action: "plan" }) },
             ...(props.route._tag === "Today"
@@ -2174,17 +2465,9 @@ export const IssuesViewNoDeps = Html.component({
             ...(model.panel || model.selected.length > 0
               ? [{ key: "Escape", message: Message.PressedEscape() }]
               : []),
-            ...(model.toast === null
-              ? []
-              : [
-                  {
-                    key: "z",
-                    message:
-                      toastKind(model.toast) === "failed"
-                        ? Message.PressedRetry()
-                        : Message.PressedUndo(),
-                  },
-                ]),
+            ...[toastAction(model.toast)].flatMap((action) =>
+              action === null ? [] : [{ key: "z", message: action.message }]
+            ),
           ]),
         ]
       : []),
@@ -2557,6 +2840,9 @@ export const IssuesViewNoDeps = Html.component({
               })
             )
           : null,
+        model.menu === "assignee"
+          ? assigneeMenu(h, model.assigneeTargets, data.rows)
+          : null,
         selected.length === 0
           ? null
           : selectionBar(h, {
@@ -2609,19 +2895,18 @@ export const IssuesViewNoDeps = Html.component({
               })
               .children(
                 h.span.class("toast-text").children(toastText(model.toast)),
-                h.button
-                  .class("button button-quiet toast-action")
-                  .attr("type", "button")
-                  .on(
-                    "click",
-                    toastKind(model.toast) === "failed"
-                      ? Message.PressedRetry()
-                      : Message.PressedUndo()
-                  )
-                  .children(
-                    toastKind(model.toast) === "failed" ? "Retry" : "Undo",
-                    Keycaps(h, shortcuts.undo.keys, h.props.mod)
-                  ),
+                [toastAction(model.toast)].map((action) =>
+                  action === null
+                    ? null
+                    : h.button
+                        .class("button button-quiet toast-action")
+                        .attr("type", "button")
+                        .on("click", action.message)
+                        .children(
+                          action.label,
+                          Keycaps(h, shortcuts.undo.keys, h.props.mod)
+                        )
+                ),
                 h.button
                   .class("button button-quiet")
                   .attr("type", "button")
@@ -2651,6 +2936,7 @@ export const IssuesView = IssuesViewNoDeps.pipe(
   Component.provide(SyncConnection.layer),
   Component.provide(ListConnections.layer),
   Component.provide(SetStatus.layer),
+  Component.provide(SetAssignee.layer),
   Component.provide(GetDayPlan.layer),
   Component.provide(SetDayPlan.layer)
 );

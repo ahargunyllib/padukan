@@ -1,4 +1,5 @@
 import type {
+  AssignTo,
   ProviderError,
   ProviderId,
   StatusCategory,
@@ -165,6 +166,17 @@ export interface Provider {
     connection: ProviderConnection,
     issueExternalId: string,
     statusExternalId: string
+  ) => Effect.Effect<ProviderIssue, ProviderError>;
+  /**
+   * Assigns the Issue to the Identity, or to nobody. Where an Issue can have
+   * several assignees (GitHub), assigning keeps the others and unassigning
+   * removes them all. Fails with `ProviderForbidden` when the Provider
+   * doesn't let the Identity be assigned.
+   */
+  readonly setAssignee: (
+    connection: ProviderConnection,
+    issueExternalId: string,
+    to: AssignTo
   ) => Effect.Effect<ProviderIssue, ProviderError>;
   readonly addComment: (
     connection: ProviderConnection,

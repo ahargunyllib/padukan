@@ -98,6 +98,7 @@ const PaletteCommand = Schema.Literals([
   "clearSelection",
   "detail",
   "status",
+  "assign",
   "comment",
   "open",
   "plan",
@@ -145,6 +146,11 @@ const paletteCommands: readonly {
     value: "status",
     label: shortcuts.changeStatus.label,
     shortcut: shortcuts.changeStatus,
+  },
+  {
+    value: "assign",
+    label: shortcuts.assign.label,
+    shortcut: shortcuts.assign,
   },
   {
     value: "comment",

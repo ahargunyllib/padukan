@@ -67,6 +67,7 @@ const run = async (world: World) => {
     statusOptions: unused,
     detail: unused,
     setStatus: unused,
+    setAssignee: unused,
     addComment: unused,
     createIssue: unused,
     pull: (_, request) =>

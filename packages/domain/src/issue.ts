@@ -32,6 +32,14 @@ export const Assignee = Schema.Literals(["identity", "someone", "nobody"]);
 
 export type Assignee = typeof Assignee.Type;
 
+/**
+ * Who the change-assignee Action can give an Issue to: the Connection's
+ * Identity, or nobody. Padukan knows no one else.
+ */
+export const AssignTo = Schema.Literals(["identity", "nobody"]);
+
+export type AssignTo = typeof AssignTo.Type;
+
 export const IssueId = Uuidv4.pipe(Schema.brand("IssueId"));
 
 export type IssueId = typeof IssueId.Type;

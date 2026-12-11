@@ -387,6 +387,77 @@ describe("the fake GitHub", () => {
     );
   });
 
+  it("assigns the Identity next to others and unassigns everyone", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { identity, connectionOf } = yield* connect(provider);
+        const connection = connectionOf(NORTHWIND);
+        const sources = yield* provider.listSources(connection);
+
+        const { issues } = yield* provider.pull(connection, {
+          ...firstPull,
+          followed: sources.map((source) => source.externalId),
+        });
+
+        // Owned by someone else: assigning adds the Identity.
+        const target = issues.find((issue) => issue.key === "storefront#322");
+        const id = target?.externalId ?? "";
+
+        const assigned = yield* provider.setAssignee(
+          connection,
+          id,
+          "identity"
+        );
+
+        const unassigned = yield* provider.setAssignee(
+          connection,
+          id,
+          "nobody"
+        );
+
+        const again = yield* provider.setAssignee(connection, id, "nobody");
+
+        return [assigned, unassigned, again].map((issue) =>
+          describeIssue(issue, identity.externalId)
+        );
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed([
+        "storefront#322 Open identity",
+        "storefront#322 Open nobody",
+        "storefront#322 Open nobody",
+      ])
+    );
+  });
+
+  it("refuses an assignee change GitHub ignores in a repository the User can't push to", async () => {
+    const exit = await run((provider, state) =>
+      Effect.gen(function* () {
+        const { connectionOf } = yield* connect(provider);
+        const connection = connectionOf(NORTHWIND);
+        const sources = yield* provider.listSources(connection);
+
+        const { issues } = yield* provider.pull(connection, {
+          ...firstPull,
+          followed: sources.map((source) => source.externalId),
+        });
+
+        const target = issues.find((issue) => issue.key === "storefront#325");
+        state.readOnly.push(830_000_201);
+
+        return yield* provider.setAssignee(
+          connection,
+          target?.externalId ?? "",
+          "identity"
+        );
+      })
+    );
+
+    expect(failureTag(exit)).toBe("ProviderForbidden");
+  });
+
   it("brings back a tracked Issue once it is reassigned", async () => {
     const exit = await run((provider, state) =>
       Effect.gen(function* () {

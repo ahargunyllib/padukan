@@ -90,6 +90,10 @@ const SET_STATUS_MUTATION = `mutation SetStatus($id: String!, $stateId: String!)
   issueUpdate(id: $id, input: { stateId: $stateId }) { success issue { ${ISSUE_FIELDS} } }
 }`;
 
+const SET_ASSIGNEE_MUTATION = `mutation SetAssignee($id: String!, $assigneeId: String) {
+  issueUpdate(id: $id, input: { assigneeId: $assigneeId }) { success issue { ${ISSUE_FIELDS} } }
+}`;
+
 const ADD_COMMENT_MUTATION = `mutation AddComment($issueId: String!, $body: String!) {
   commentCreate(input: { issueId: $issueId, body: $body }) {
     success comment { id body createdAt user { name } botActor { name } externalUser { name } }
@@ -188,7 +192,7 @@ const IssuePayload = Schema.Struct({
   issue: Schema.NullOr(IssueNode),
 });
 
-const SetStatusData = Schema.Struct({ issueUpdate: IssuePayload });
+const IssueUpdateData = Schema.Struct({ issueUpdate: IssuePayload });
 
 const CreateIssueData = Schema.Struct({ issueCreate: IssuePayload });
 
@@ -570,7 +574,23 @@ export const make = (options: LinearOptions) =>
             connection.accessToken,
             SET_STATUS_MUTATION,
             { id: issueExternalId, stateId: statusExternalId },
-            SetStatusData
+            IssueUpdateData
+          ),
+          ({ issueUpdate }) => mutatedIssue(issueUpdate)
+        ),
+
+      setAssignee: (connection, issueExternalId, to) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            SET_ASSIGNEE_MUTATION,
+            {
+              id: issueExternalId,
+              // Linear holds one assignee; null leaves the Issue unassigned.
+              assigneeId:
+                to === "identity" ? connection.identityExternalId : null,
+            },
+            IssueUpdateData
           ),
           ({ issueUpdate }) => mutatedIssue(issueUpdate)
         ),

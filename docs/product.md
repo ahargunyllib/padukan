@@ -27,10 +27,11 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 ### Act
 
 - **Change status.** The menu shows the **Provider**'s real options. For Jira, those are the transitions available right now.
+- **Change assignee.** Assign an **Issue** to your **Identity**, or to nobody. Padukan knows no one else in a **Provider**, so it can't hand an **Issue** to a teammate. On GitHub, assigning yourself keeps the other assignees, and unassigning removes them all.
 - **Comment.** Read the thread and add a **Comment**.
 - **Create an issue.** Pick a **Connection** and **Source** (remembering the last one you used), type a title and an optional description, and save. The new **Issue** is assigned to your **Identity**, so it shows up in My Issues.
 - **Open in Provider.** One key opens the original **Issue**, as an escape hatch for anything Padukan doesn't support.
-- **Act on several at once.** Select **Issues** with `x`, then change their **Status** or add them to **Today** together. Only the **Statuses** every selected **Issue** shares are offered.
+- **Act on several at once.** Select **Issues** with `x`, then change their **Status** or assignee, or add them to **Today**, together. Only the **Statuses** every selected **Issue** shares are offered.
 
 ### Plan
 
@@ -40,7 +41,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ### Agents
 
-- An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, change Status, comment, create an Issue, and read or change a Day Plan.
+- An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, change Status or assignee, comment, create an Issue, and read or change a Day Plan.
 - It signs in with an **Access Token** made on the MCP page (`g m`). Each token can be revoked on its own.
 
 ### Native tracker
@@ -53,11 +54,11 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 1. **Keyboard first.** Every **Action** and every navigation works without a mouse and is listed in the command palette. Every **Action** on an **Issue** also works with the pointer, from its right-click menu. See [keyboard.md](./keyboard.md).
 2. **The Provider is the truth.** Padukan never invents statuses, fields or workflows. If a **Provider** cannot do something, Padukan does not pretend it can.
 3. **Fast before complete.** Lists render from Padukan's copy right away. Fresh data arrives quietly in the background.
-4. **Small surface.** Status, comment, create and plan. Everything else is "open in Provider".
+4. **Small surface.** Status, assignee, comment, create and plan. Everything else is "open in Provider".
 
 ## Non-goals for now
 
-- Editing descriptions, labels, priority, estimates, cycles, sprints or assignees. (Assigning to yourself may come later; it is the most likely next **Action**.)
+- Editing descriptions, labels, priority, estimates, cycles or sprints. Assigning anyone other than yourself.
 - Moving or syncing **Issues** between **Providers**.
 - Calendar time-blocking (Sunsama, Akiflow and Morgen already do this).
 - Team features: shared **Views**, organizations, roles.

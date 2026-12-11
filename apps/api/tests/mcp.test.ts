@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import type { DatabaseSync } from "node:sqlite";
 
-import type { IssueDetail, Status } from "@padukan/domain";
+import type { AssignTo, IssueDetail, Status } from "@padukan/domain";
 import { AccessTokenName, PlanDate, UserId } from "@padukan/domain";
 import { Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import { McpClient, McpProtocol } from "effect/ai";
@@ -91,9 +91,12 @@ const detail: IssueDetail = {
 
 /**
  * Actions without a Provider: the Issue Store says which Issues the User
- * has, and `setStatus` records the Status it was given.
+ * has, and `setStatus` and `setAssignee` record what they were given.
  */
-const fakeActions = (issues: IssueStore.StoreShape, changed: Status[]) => {
+const fakeActions = (
+  issues: IssueStore.StoreShape,
+  changed: (Status | AssignTo)[]
+) => {
   const owned = <A>(
     userId: UserId,
     id: Parameters<IssueStore.StoreShape["issueRef"]>[0]["id"],
@@ -108,6 +111,16 @@ const fakeActions = (issues: IssueStore.StoreShape, changed: Status[]) => {
       owned(userId, id, () =>
         Effect.gen(function* () {
           changed.push(status);
+
+          return yield* issues.byExternalId(
+            yield* issues.issueRef({ userId, id })
+          );
+        }).pipe(Effect.orDie)
+      ),
+    setAssignee: ({ userId, id, assignee }) =>
+      owned(userId, id, () =>
+        Effect.gen(function* () {
+          changed.push(assignee);
 
           return yield* issues.byExternalId(
             yield* issues.issueRef({ userId, id })
@@ -138,7 +151,7 @@ const setup = async () => {
     Effect.runPromise
   );
 
-  const changed: Status[] = [];
+  const changed: (Status | AssignTo)[] = [];
 
   const services = Layer.mergeAll(
     accessTokens,
@@ -298,6 +311,7 @@ describe("MCP server", () => {
       "list_sources",
       "list_statuses",
       "remove_from_day_plan",
+      "set_assignee",
       "set_status",
       "sync_connection",
     ]);
@@ -337,6 +351,24 @@ describe("MCP server", () => {
 
     expect(result.isError).toBeFalsy();
     expect(world.changed).toStrictEqual([inProgress]);
+    await world.dispose();
+  });
+
+  it("unassigns an Issue", async () => {
+    const world = await setup();
+    const secret = await Effect.runPromise(world.secretFor(me));
+
+    const result = await Effect.runPromise(
+      world.withClient(secret, (client) =>
+        call(client, "set_assignee", {
+          issueId: issueOf(1),
+          assignee: "nobody",
+        })
+      )
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(world.changed).toStrictEqual(["nobody"]);
     await world.dispose();
   });
 

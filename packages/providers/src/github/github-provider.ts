@@ -130,6 +130,22 @@ const REOPEN_MUTATION = `mutation Reopen($id: ID!) {
   reopenIssue(input: { issueId: $id }) { issue { ${ISSUE_FIELDS} } }
 }`;
 
+const ISSUE_QUERY = `query Issue($id: ID!) {
+  node(id: $id) { ... on Issue { ${ISSUE_FIELDS} } }
+}`;
+
+const ASSIGN_MUTATION = `mutation Assign($id: ID!, $assigneeIds: [ID!]!) {
+  addAssigneesToAssignable(input: { assignableId: $id, assigneeIds: $assigneeIds }) {
+    assignable { ... on Issue { ${ISSUE_FIELDS} } }
+  }
+}`;
+
+const UNASSIGN_MUTATION = `mutation Unassign($id: ID!, $assigneeIds: [ID!]!) {
+  removeAssigneesFromAssignable(input: { assignableId: $id, assigneeIds: $assigneeIds }) {
+    assignable { ... on Issue { ${ISSUE_FIELDS} } }
+  }
+}`;
+
 const ADD_COMMENT_MUTATION = `mutation AddComment($id: ID!, $body: String!) {
   addComment(input: { subjectId: $id, body: $body }) { commentEdge { node { ${COMMENT_FIELDS} } } }
 }`;
@@ -224,6 +240,21 @@ const CloseData = Schema.Struct({ closeIssue: IssuePayload });
 const ReopenData = Schema.Struct({ reopenIssue: IssuePayload });
 
 const CreateIssueData = Schema.Struct({ createIssue: IssuePayload });
+
+/** `node(id:)` answers `{}` for a node that isn't an Issue. */
+const IssueData = Schema.Struct({
+  node: Schema.NullOr(Schema.Union([IssueNode, Schema.Struct({})])),
+});
+
+const AssignablePayload = Schema.Struct({ assignable: IssueNode });
+
+const AssignData = Schema.Struct({
+  addAssigneesToAssignable: AssignablePayload,
+});
+
+const UnassignData = Schema.Struct({
+  removeAssigneesFromAssignable: AssignablePayload,
+});
 
 const AddCommentData = Schema.Struct({
   addComment: Schema.Struct({
@@ -697,6 +728,42 @@ export const make = (options: GitHubOptions) =>
         (value) => fromNode(issueOf(value), connection)
       );
 
+    /**
+     * Removes every assignee. GitHub has no "clear" input, so this reads
+     * them first.
+     */
+    const unassignAll = (
+      connection: ProviderConnection,
+      issueExternalId: string
+    ) =>
+      Effect.gen(function* () {
+        const { node } = yield* graphql(
+          connection.accessToken,
+          ISSUE_QUERY,
+          { id: issueExternalId },
+          IssueData
+        );
+
+        if (node === null || !isIssueNode(node)) {
+          return yield* new ProviderNotFound();
+        }
+
+        const assigneeIds = node.assignees.nodes.map(({ id }) => id);
+
+        if (assigneeIds.length === 0) {
+          return node;
+        }
+
+        const { removeAssigneesFromAssignable } = yield* graphql(
+          connection.accessToken,
+          UNASSIGN_MUTATION,
+          { id: issueExternalId, assigneeIds },
+          UnassignData
+        );
+
+        return removeAssigneesFromAssignable.assignable;
+      });
+
     /** Issues assigned to the Identity, in this Connection's account. */
     const readAssigned = (
       connection: ProviderConnection,
@@ -1073,6 +1140,39 @@ export const make = (options: GitHubOptions) =>
           }
         }
       },
+
+      setAssignee: (connection, issueExternalId, to) =>
+        Effect.gen(function* () {
+          const issue =
+            to === "identity"
+              ? yield* Effect.map(
+                  graphql(
+                    connection.accessToken,
+                    ASSIGN_MUTATION,
+                    {
+                      id: issueExternalId,
+                      assigneeIds: [connection.identityExternalId],
+                    },
+                    AssignData
+                  ),
+                  ({ addAssigneesToAssignable }) =>
+                    addAssigneesToAssignable.assignable
+                )
+              : yield* unassignAll(connection, issueExternalId);
+
+          const assignees = issue.assignees.nodes.map(({ id }) => id);
+
+          // GitHub ignores an assignee change from a User who can't push to
+          // the repository, without an error.
+          const applied =
+            to === "identity"
+              ? assignees.includes(connection.identityExternalId)
+              : assignees.length === 0;
+
+          return applied
+            ? fromNode(issue, connection)
+            : yield* new ProviderForbidden();
+        }),
 
       addComment: (connection, issueExternalId, body) =>
         Effect.map(

@@ -5,8 +5,8 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 ## Rules
 
 1. **Everything is in the command palette** (`⌘K` / `Ctrl K`). Each palette entry shows its shortcut, which is how people learn the shortcuts.
-2. **Single keys act on the focused Issue.** There is always exactly one focused row and it is clearly visible. The exceptions are `s` and `t`, which act on the Selection while there is one.
-3. **Menus are filterable lists.** A menu (status, Connection, Source) opens with the current value highlighted. Type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to pick, `Esc` to close. Number keys `1`–`9` pick an item directly. `j`, `k` and the number keys act as keys only while the filter is empty; once you type, they are text, so `↑`/`↓` (or `Ctrl N`/`Ctrl P`) keep moving.
+2. **Single keys act on the focused Issue.** There is always exactly one focused row and it is clearly visible. The exceptions are `s`, `a` and `t`, which act on the Selection while there is one.
+3. **Menus are filterable lists.** A menu (status, assignee, Connection, Source) opens with the current value highlighted. Type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to pick, `Esc` to close. Number keys `1`–`9` pick an item directly. `j`, `k` and the number keys act as keys only while the filter is empty; once you type, they are text, so `↑`/`↓` (or `Ctrl N`/`Ctrl P`) keep moving.
 4. **Focus always comes back.** After an Action or when a menu closes, focus returns to the row it started from, even if the list re-sorted.
 5. **Optimistic updates.** The row changes right away. If the Provider rejects the change, the row reverts and a message appears. The message has an undo or retry action reachable with the keyboard.
 6. **Single-key shortcuts never fire inside text inputs.** `Esc` leaves an input. `⌘Enter` submits a form.
@@ -14,7 +14,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`, `g m`, `j`/`k`, `h`/`l`, `x`, `⇧J`/`⇧K`, `Enter`, `Esc`, `s`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
+Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`, `g m`, `j`/`k`, `h`/`l`, `x`, `⇧J`/`⇧K`, `Enter`, `Esc`, `s`, `a`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
 
 ### Global
 
@@ -42,10 +42,11 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`
 | `Enter` | Open the detail panel (description and Comments) |
 | `Esc` | Close the panel or menu, else clear the Selection |
 | `s` | Change Status (of the Selection, if any) |
+| `a` | Assign to me or unassign (the Selection, if any) |
 | `m` | Write a Comment (`⌘Enter` sends it) |
 | `t` | Add to or remove from today's Day Plan (the Selection, if any) |
 | `o` | Open in Provider (new tab) |
-| `z` | Undo or retry the last Status change |
+| `z` | Undo or retry the last Status or assignee change |
 | `⌘C` | Copy the Issue link |
 | `r` | Refresh this Issue from its Provider |
 
@@ -57,9 +58,9 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`
 | `⇧J` / `⇧K`, `⇧↓` / `⇧↑` | Move focus and select from the last selected Issue to it |
 | `Esc` | Clear the Selection |
 
-While a Selection exists, `s` and `t` act on all of it, and a bar at the bottom says how many are selected, with buttons for both and for clearing. Every other key still acts on the focused Issue. The Selection belongs to its View: a selected Issue that leaves the View, such as one moved to Done, drops out of it.
+While a Selection exists, `s`, `a` and `t` act on all of it, and a bar at the bottom says how many are selected, with buttons for each and for clearing. Every other key still acts on the focused Issue. The Selection belongs to its View: a selected Issue that leaves the View, such as one moved to Done, drops out of it.
 
-`s` on a Selection offers only the Statuses every selected Issue has, matched by name and Status Category, and moves each Issue to its own Provider's Status ([ADR 0010](./adr/0010-status-change-on-a-selection.md)). One message reports the whole change: `z` undoes all of it, or retries the Issues that failed.
+`s` on a Selection offers only the Statuses every selected Issue has, matched by name and Status Category, and moves each Issue to its own Provider's Status ([ADR 0010](./adr/0010-status-change-on-a-selection.md)). One message reports the whole change: `z` undoes all of it, or retries the Issues that failed. `a` on a Selection works the same way: one pick assigns every selected Issue to you, or unassigns them all.
 
 ### On the Sources page
 
@@ -80,7 +81,7 @@ Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothi
 
 ### With the pointer
 
-Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, write a Comment, add to or remove from Today, move up or down (in Today), open in its Provider, select or deselect, and clear the Selection. With a Selection, change Status and Today name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
+Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, change the assignee, write a Comment, add to or remove from Today, move up or down (in Today), open in its Provider, select or deselect, and clear the Selection. With a Selection, change Status, change the assignee and Today name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status, changing the assignee and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
 
 Click an Issue with ⇧ to select every Issue from the focused one to it, or with ⌘ (Ctrl away from a Mac) to select or deselect just that one.
 
@@ -91,7 +92,3 @@ Rest the mouse on an Issue for a moment to see a preview card: its whole title, 
 The command palette also holds every display choice: "Show as List", "Show as Board", "Group by …", "Turn off grouping", "Order by …", "Filter" and "Clear filters". The Group and Order pickers in the header open with `Enter` or `Space`, like a menu.
 
 In the filter menu, `Enter` turns a value on or off and keeps the menu open, so several values can be picked in a row. `Esc` closes it.
-
-## Open questions
-
-- Should "assign to me" be `a`? It is outside v1 scope, but reserve the key now.

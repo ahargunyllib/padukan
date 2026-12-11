@@ -159,6 +159,11 @@ const SetStatusVariables = Schema.Struct({
   stateId: Schema.String,
 });
 
+const SetAssigneeVariables = Schema.Struct({
+  id: Schema.String,
+  assigneeId: Schema.NullOr(Schema.String),
+});
+
 const AddCommentVariables = Schema.Struct({
   issueId: Schema.String,
   body: Schema.String,
@@ -327,6 +332,27 @@ const operations = {
       }
 
       const updated = { ...issue, stateId, updatedAt: yield* nowIso };
+      call.workspace.issues[at] = updated;
+
+      return data(call, {
+        issueUpdate: {
+          success: true,
+          issue: issueNode(call.workspace, updated),
+        },
+      });
+    }),
+
+  SetAssignee: (call: Call) =>
+    Effect.gen(function* () {
+      const { id, assigneeId } = yield* variables(SetAssigneeVariables, call);
+      const at = findIssue(call, id);
+      const issue = call.workspace.issues[at];
+
+      if (issue === undefined) {
+        return inputError(call, "Entity not found: Issue");
+      }
+
+      const updated = { ...issue, assigneeId, updatedAt: yield* nowIso };
       call.workspace.issues[at] = updated;
 
       return data(call, {

@@ -111,6 +111,12 @@ const run = async <A, E>(
 
       return world.setStatus(connection, issue, status);
     },
+    setAssignee: (_, issue, to) =>
+      Effect.sync(() => {
+        calls.push(`setAssignee ${issue} ${to}`);
+
+        return { ...fromProvider, assigneeExternalId: Option.none() };
+      }),
     createIssue: (_, source) =>
       Effect.sync(() => {
         calls.push(`createIssue ${source}`);
@@ -197,6 +203,17 @@ describe("Actions on Issues", () => {
 
     expect(result.written).toStrictEqual([]);
     expect(failureTag(result.exit)).toBe("ProviderForbidden");
+  });
+
+  it("changes the assignee in the Provider, then stores what it returned", async () => {
+    const result = await run(
+      { setStatus: unused, ownsSource: true },
+      (actions) =>
+        actions.setAssignee({ userId, id: issueId, assignee: "nobody" })
+    );
+
+    expect(result.calls).toStrictEqual(["setAssignee issue-142 nobody"]);
+    expect(result.written).toStrictEqual(["ENG-142"]);
   });
 
   it("refuses an Issue the User doesn't have", async () => {

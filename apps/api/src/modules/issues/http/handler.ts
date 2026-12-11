@@ -68,6 +68,18 @@ export const layer = HttpApiBuilder.group(
           status: payload.status,
         });
       }),
+      setAssignee: Effect.fn("api.issues.setAssignee")(function* ({
+        params,
+        payload,
+      }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* actions.setAssignee({
+          userId: user.id,
+          id: params.id,
+          assignee: payload.assignee,
+        });
+      }),
       addComment: Effect.fn("api.issues.addComment")(function* ({
         params,
         payload,

@@ -382,6 +382,45 @@ describe("the fake Linear", () => {
     );
   });
 
+  it("unassigns an Issue and assigns it back to the Identity", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+
+        const { issues } = yield* provider.pull(connection, {
+          since: Option.none(),
+          followed: [],
+          tracked: [],
+          page: Option.none(),
+        });
+
+        const target = issues.find((issue) => issue.key === "ENG-158");
+        const id = target?.externalId ?? "";
+
+        const unassigned = yield* provider.setAssignee(
+          connection,
+          id,
+          "nobody"
+        );
+
+        const assigned = yield* provider.setAssignee(
+          connection,
+          id,
+          "identity"
+        );
+
+        return [unassigned, assigned].map((issue) =>
+          Option.getOrElse(issue.assigneeExternalId, () => "nobody") ===
+          connection.identityExternalId
+            ? "identity"
+            : Option.getOrElse(issue.assigneeExternalId, () => "nobody")
+        );
+      })
+    );
+
+    expect(exit).toStrictEqual(Exit.succeed(["nobody", "identity"]));
+  });
+
   it("answers an unknown Issue with ProviderNotFound", async () => {
     const exit = await run((provider) =>
       Effect.gen(function* () {

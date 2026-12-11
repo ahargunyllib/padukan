@@ -1,6 +1,7 @@
 import { CreateIssuePayload, IssueView, SyncResult } from "@padukan/api";
 import type { User } from "@padukan/domain";
 import {
+  AssignTo,
   CommentBody,
   Comment,
   Connection,
@@ -160,6 +161,24 @@ const SetStatus = Tool.make("set_status", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true);
 
+const SetAssignee = Tool.make("set_assignee", {
+  description:
+    "Assigns an Issue to the User ('identity') or to nobody ('nobody') in its Provider. Padukan can't assign anyone else. On GitHub, assigning keeps the other assignees and 'nobody' removes them all. ProviderForbidden means the Provider didn't let the User change it, such as a GitHub repository they can't push to.",
+  parameters: Schema.Struct({
+    issueId,
+    assignee: AssignTo.annotate({
+      description: "'identity' for the User, 'nobody' to unassign.",
+    }),
+  }),
+  success: Schema.Struct({ issue: Issue }),
+  failure: IssueActionError,
+  dependencies: [McpUser],
+})
+  .annotate(Tool.Title, "Change the assignee")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true);
+
 const AddComment = Tool.make("add_comment", {
   description:
     "Adds a Comment to an Issue in its Provider, as the User. Markdown where the Provider renders it.",
@@ -229,6 +248,7 @@ export const PadukanToolkit = Toolkit.make(
   GetIssue,
   ListStatuses,
   SetStatus,
+  SetAssignee,
   AddComment,
   CreateIssue,
   GetDayPlan,
@@ -309,6 +329,14 @@ export const handlers = PadukanToolkit.toLayer(
         }
 
         return { issue: yield* actions.setStatus({ userId, id, status }) };
+      }),
+      set_assignee: Effect.fn("mcp.setAssignee")(function* ({
+        issueId: id,
+        assignee,
+      }) {
+        const userId = yield* currentUserId;
+
+        return { issue: yield* actions.setAssignee({ userId, id, assignee }) };
       }),
       add_comment: Effect.fn("mcp.addComment")(function* ({
         issueId: id,

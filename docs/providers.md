@@ -37,6 +37,7 @@ Facts checked against official docs on 2026-12-10, and GitHub on 2026-12-11. Rec
 - Statuses: `team.states` → `WorkflowState { id name type position }`.
 - Actions:
   - Change status: `issueUpdate(id, { stateId })`.
+  - Change assignee: `issueUpdate(id, { assigneeId })`, with the Identity's id or `null` to unassign. A Linear Issue has one assignee, so assigning replaces the one before.
   - Comment: `commentCreate`.
   - Create: `issueCreate({ teamId, title, description, assigneeId })`. Padukan assigns the new Issue to the Identity, so it shows up in My Issues.
 - Errors: HTTP 401 or `AUTHENTICATION_ERROR` → `ProviderAuthExpired`; `RATELIMITED` → `ProviderRateLimited`; `FORBIDDEN` → `ProviderForbidden`; "not found" → `ProviderNotFound`. On the token endpoint, `invalid_grant` means the grant is gone → `ProviderAuthExpired`.
@@ -117,6 +118,7 @@ Checked against GitHub's docs and changelog on 2026-12-11.
   - `since` includes its own second in both APIs, so the Issue at the cursor comes back once more. Unchanged Issues aren't written again.
 - Status: `closeIssue(input: { issueId, stateReason: COMPLETED | NOT_PLANNED })` and `reopenIssue`. Closing as a duplicate needs the original Issue, so "Duplicate" is shown but not offered.
 - Detail: GraphQL `node(id) { ... on Issue { body comments(last: 100) } }`. A Comment whose author was deleted shows as "ghost".
+- Assignee (checked 2026-12-11): `addAssigneesToAssignable(input: { assignableId, assigneeIds: [Identity] })` assigns the Identity and keeps the other assignees. Unassign reads the Issue's assignees, then removes them all with `removeAssigneesFromAssignable`; the docs don't say that an empty `assigneeIds` on `updateIssue` clears them. GitHub ignores an assignee change from a User who can't push to the repository ([REST docs](https://docs.github.com/en/rest/issues/assignees)), so Padukan checks the returned Issue and answers `ProviderForbidden` when nothing changed.
 - Comment: `addComment(input: { subjectId, body })`. Create: `createIssue(input: { repositoryId, title, body, assigneeIds: [Identity] })`. GitHub silently drops the assignee when the User can't push to the repository, and the new Issue then doesn't show in My Issues.
 - GitHub has no priority or due date for Issues. Issue types and issue fields are GA but not used.
 - Errors: 401 → `ProviderAuthExpired`. 403 or 429 with `x-ratelimit-remaining: 0` or `retry-after` → `ProviderRateLimited` (wait `retry-after`, else until `x-ratelimit-reset`). Other 403 → `ProviderForbidden`. 404 and 410 → `ProviderNotFound`. GraphQL `type`: `RATE_LIMITED`, `FORBIDDEN`, `NOT_FOUND`.

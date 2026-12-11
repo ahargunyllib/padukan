@@ -1,4 +1,5 @@
 import {
+  AssignTo,
   Comment,
   CommentBody,
   ConnectionId,
@@ -113,6 +114,14 @@ export class IssuesApiGroup extends HttpApiGroup.make("issues")
     HttpApiEndpoint.post("setStatus", "/api/issues/:id/status", {
       params: { id: IssueId },
       payload: Schema.Struct({ status: Status }),
+      success: Issue,
+      error: IssueErrors,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.post("setAssignee", "/api/issues/:id/assignee", {
+      params: { id: IssueId },
+      payload: Schema.Struct({ assignee: AssignTo }),
       success: Issue,
       error: IssueErrors,
     }).middleware(RequireAuth)
