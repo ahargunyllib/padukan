@@ -18,6 +18,7 @@ import * as Providers from "./modules/connections/providers";
 import * as DayPlans from "./modules/day-plans/day-plans";
 import * as Issues from "./modules/issues/issues";
 import * as Mcp from "./modules/mcp/server";
+import { workerPaths } from "./worker-paths";
 
 export const Database = Cloudflare.D1.Database("Database", {
   name: "padukan",
@@ -57,14 +58,7 @@ export default Cloudflare.Worker(
     assets: {
       directory: "../web/dist",
       notFoundHandling: "single-page-application",
-      runWorkerFirst: [
-        "/health",
-        "/auth/*",
-        "/api/*",
-        "/connections/*/authorize",
-        "/connections/*/callback",
-        "/mcp",
-      ],
+      runWorkerFirst: [...workerPaths],
     },
   },
   Effect.gen(function* () {

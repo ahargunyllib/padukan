@@ -17,7 +17,7 @@ const issueSearch = {
 };
 
 // Paths the Worker answers itself (`/auth/*`, `/api/*`, `/health`, `/mcp`,
-// the Connection OAuth callbacks) never reach the app. Every other path loads it.
+// `/connections/*/{authorize,install,callback}`) never reach the app. Every other path loads it.
 export const AppRoute = Route.union({
   MyIssues: Route.make("/", {
     search: {
