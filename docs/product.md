@@ -32,7 +32,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - **Create an issue.** Pick a **Connection** and **Source** (remembering the last one you used), type a title and an optional description, and save. The new **Issue** is assigned to your **Identity**, so it shows up in My Issues.
 - **Open in Provider.** One key opens the original **Issue**, as an escape hatch for anything Padukan doesn't support. `⌘C` copies its link.
 - **Refresh one Issue.** `r` reads the **Issue** from its **Provider** now, without waiting for the next sync.
-- **Act on several at once.** Select **Issues** with `x`, then change their **Status** or assignee, or add them to **Today**, together. Only the **Statuses** every selected **Issue** shares are offered.
+- **Act on several at once.** Select **Issues** with `x` or their checkboxes, then change their **Status** or assignee, or add them to **Today**, together. Only the **Statuses** every selected **Issue** shares are offered.
 
 ### Plan
 

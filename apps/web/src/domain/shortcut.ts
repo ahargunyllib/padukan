@@ -47,6 +47,10 @@ export const shortcuts = {
     label: "Move focus to the column on the left or right (Board)",
   },
   select: { keys: ["x"], label: "Select or deselect the focused Issue" },
+  selectGroup: {
+    keys: ["⇧X"],
+    label: "Select or deselect every Issue in the focused Issue's group",
+  },
   extendSelection: {
     keys: ["⇧J", "/", "⇧K"],
     label: "Select while moving focus down or up",

@@ -117,6 +117,9 @@ const rows = HtmlLocator.role("option");
 const row = (name: RegExp) => HtmlLocator.role("option", { name });
 const groupTitle = (name: RegExp) => HtmlLocator.role("button", { name });
 
+const checkbox = (name: RegExp) =>
+  Locator.inside(row(name), Locator.className("issue-check"));
+
 describe("Today", () => {
   it("lists the Day Plan in order, Done Issues included", () => {
     expect(
@@ -350,6 +353,93 @@ describe("A selection", () => {
             .resolve(SetDayPlan, { ...plan, issueIds: [two.id] })
             .fireDocument("keydown", { key: "Escape" })
             .expect(Locator.text("2 selected"))
+            .toHaveCount(0);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("grows and shrinks with a row's checkbox, which opens nothing", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(Locator.attr("data-selecting", "true"))
+            .toHaveCount(0)
+            .click(checkbox(/ENG-1/u))
+            .expect(row(/ENG-1/u))
+            .toHaveAttribute("aria-checked", "true")
+            .click(checkbox(/ENG-3/u))
+            .expect(Locator.text("2 selected"))
+            .toExist()
+            .expect(Locator.attr("data-selecting", "true"))
+            .toExist()
+            .expect(Locator.attr("aria-label", /details$/u))
+            .toHaveCount(0)
+            .click(checkbox(/ENG-1/u))
+            .expect(row(/ENG-1/u))
+            .toHaveAttribute("aria-checked", "false")
+            .expect(Locator.text("1 selected"))
+            .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("takes in a whole group with its checkbox, and lets it all go", () => {
+    const groupCheckbox = Locator.inside(
+      HtmlLocator.role("heading"),
+      Locator.className("issue-check")
+    );
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .click(checkbox(/ENG-3/u))
+            .expect(groupCheckbox)
+            .toHaveAttribute("data-checked", "some")
+            .click(groupCheckbox)
+            .expect(Locator.text("3 selected"))
+            .toExist()
+            .expect(groupCheckbox)
+            .toHaveAttribute("data-checked", "all")
+            .click(groupCheckbox)
+            .expect(
+              rows.pipe(Locator.and(Locator.attr("aria-checked", "true")))
+            )
+            .toHaveCount(0)
+            .expect(groupCheckbox)
+            .toHaveAttribute("data-checked", "none");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("takes in the focused Issue's group with ⇧X, and lets it go", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "X", shift: true })
+            .expect(Locator.text("3 selected"))
+            .toExist()
+            .fireDocument("keydown", { key: "X", shift: true })
+            .expect(
+              rows.pipe(Locator.and(Locator.attr("aria-checked", "true")))
+            )
             .toHaveCount(0);
         })
       )

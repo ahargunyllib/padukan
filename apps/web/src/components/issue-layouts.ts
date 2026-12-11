@@ -6,6 +6,7 @@ import type { ContextMenuParts } from "effect/ui/kit";
 
 import type { Grouping, IssueGroup } from "#domain/issue-view";
 import {
+  groupSelection,
   PAGE_SIZE,
   priorityLabel,
   priorityValue,
@@ -62,6 +63,8 @@ export interface IssueLayoutProps<M> {
   readonly focused: IssueId | null;
   /** Whether an Issue is in the selection an Action acts on. */
   readonly selected: (issue: Issue) => boolean;
+  /** Whether any Issue is selected, which shows every row's checkbox. */
+  readonly selecting: boolean;
   /** Whether to say who owns each Issue, for a View that mixes owners. */
   readonly showAssignee: boolean;
   /** Whether an Issue is in today's Day Plan, which its row marks. */
@@ -75,6 +78,8 @@ export interface IssueLayoutProps<M> {
   readonly onShowMore: (group: string) => M;
   /** A click on a List group's title, which collapses or opens it. */
   readonly onToggleGroup: (group: string) => M;
+  /** A group's checkbox: selects all of its Issues, or deselects them. */
+  readonly onCheckGroup: (group: string) => M;
   /** Makes a row or card open the Issue's menu on a right click or a long press. */
   readonly menuTrigger: ContextMenuParts["trigger"];
   /** A mouse rests on an Issue, which may open its preview. */
@@ -89,6 +94,39 @@ const hoverable = <M>(props: IssueLayoutProps<M>, target: IssueHover) => ({
     pointerType === "touch" ? undefined : props.onHover(target),
   leave: props.onUnhover(target.anchor),
 });
+
+/**
+ * A row's checkbox, which a mouse reveals and a Selection keeps shown. A
+ * click selects or deselects the Issue and, with ⇧, the range to it. The row
+ * already says whether it is checked, so the box stays out of the a11y tree.
+ */
+const checkbox = <M>(h: Html.H<M>, props: IssueLayoutProps<M>, issue: Issue) =>
+  h.span
+    .class("issue-check")
+    .attr("aria-hidden", "true")
+    .on("click", (event) =>
+      props.onClick(issue.id, { range: event.shift, toggle: !event.shift })
+    );
+
+/**
+ * A group's checkbox, in the List layout: checked when the Selection holds
+ * every Issue in the group, and a dash when it holds some.
+ */
+const groupCheckbox = <M>(
+  h: Html.H<M>,
+  props: IssueLayoutProps<M>,
+  group: IssueGroup
+) =>
+  h.span
+    .class("issue-check")
+    .attrs({
+      "aria-hidden": "true",
+      "data-checked": groupSelection(
+        group.issues.filter(props.selected).map((issue) => issue.id),
+        group.issues.map((issue) => issue.id)
+      ),
+    })
+    .on("click", props.onCheckGroup(group.key));
 
 const shortDate = (day: string) => {
   const date = new Date(`${day}T00:00:00`);
@@ -168,7 +206,9 @@ const groupListId = (group: IssueGroup) => `group-${group.key}-issues`;
 
 /**
  * A List group's title, which collapses the group or opens it again. A
- * collapsed group still counts its Issues.
+ * collapsed group still counts its Issues. An open one has a checkbox for
+ * all of its Issues; a collapsed one has none, since its Issues are out of
+ * reach.
  */
 const collapsibleTitle = <M>(
   h: Html.H<M>,
@@ -190,6 +230,9 @@ const collapsibleTitle = <M>(
         })
         .on("click", props.onToggleGroup(group.key))
         .children(
+          collapsed || group.issues.length === 0
+            ? h.span.class("issue-check").attr("aria-hidden", "true")
+            : groupCheckbox(h, props, group),
           h.span.class("group-chevron").attr("aria-hidden", "true"),
           group.category === null ? null : statusRing(h),
           h.span.class("group-label").children(group.label),
@@ -281,6 +324,7 @@ const issueList = <M>(
           .on("pointerleave", hover.leave)
           .on("pointerdown", hover.leave)
           .children(
+            checkbox(h, props, issue),
             priorityIcon(h, issue),
             statusRing(h),
             h.span.class("issue-key").children(issue.key),
@@ -321,7 +365,10 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
     const section = h.section
       .key(group.key)
       .class("issue-group")
-      .attr("aria-labelledby", groupId(group));
+      .attrs({
+        "aria-labelledby": groupId(group),
+        "data-selecting": `${props.selecting}`,
+      });
 
     if (props.grouping === "none") {
       return section.children(

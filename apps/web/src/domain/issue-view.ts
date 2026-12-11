@@ -724,6 +724,32 @@ export const toggleSelected = (
     ? selected.filter((selectedId) => selectedId !== id)
     : [...selected, id];
 
+/** How much of a group the Selection holds, which its checkbox shows. */
+export const groupSelection = (
+  selected: readonly Issue["id"][],
+  group: readonly Issue["id"][]
+): "all" | "some" | "none" => {
+  const count = group.filter((id) => selected.includes(id)).length;
+
+  if (count === 0) {
+    return "none";
+  }
+
+  return count === group.length ? "all" : "some";
+};
+
+/**
+ * A group's checkbox: selects every Issue in the group, or deselects them
+ * all when the group is already all selected.
+ */
+export const toggleGroup = (
+  selected: readonly Issue["id"][],
+  group: readonly Issue["id"][]
+): readonly Issue["id"][] =>
+  groupSelection(selected, group) === "all"
+    ? selected.filter((id) => !group.includes(id))
+    : [...selected, ...group.filter((id) => !selected.includes(id))];
+
 /**
  * `⇧J`/`⇧K` and a ⇧-click: selects the rows from the anchor (the Issue
  * selected last, or else the focused one) to the new focus. Moving back
