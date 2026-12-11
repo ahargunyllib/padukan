@@ -123,8 +123,12 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const at = yield* now;
 
+      // A change is always stamped after the one before, even in the same
+      // millisecond, so a pull `since` the last change still finds it.
       return yield* d1`UPDATE native_issue
-          SET ${d1.update({ ...set, updatedAt: at }, [])}
+          SET ${d1.update(set, [])},
+            updated_at = max(${at},
+              strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
           WHERE id = ${id} AND user_id = ${connection.externalAccountId}
           RETURNING ${d1.literal(ISSUE_COLUMNS)}`.pipe(
         Effect.flatMap(decodeIssues)

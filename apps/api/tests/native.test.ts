@@ -7,6 +7,7 @@ import { layerRegistry } from "@padukan/providers";
 import type { Provider } from "@padukan/providers";
 import {
   Cause,
+  DateTime,
   Effect,
   Exit,
   Layer,
@@ -372,6 +373,34 @@ describe("Native Issues", () => {
     );
 
     expect(refreshed.title).toBe("Buy oat milk");
+  });
+
+  it("stamp each change after the one before, even in the same instant", async () => {
+    const { ensureBoth, create, sqlite, value } = setup();
+    await ensureBoth();
+    const issue = await create("Buy milk");
+
+    // The last change is stamped later than the clock reads now.
+    sqlite
+      .prepare("UPDATE native_issue SET updated_at = ? WHERE user_id = ?")
+      .run("2999-01-01T00:00:00.999Z", me);
+
+    const done = await value(
+      Effect.flatMap(Effect.service(Actions.Actions), (actions) =>
+        actions.setStatus({ userId: me, id: issue.id, status: Native.DONE })
+      )
+    );
+
+    const unassigned = await value(
+      Effect.flatMap(Effect.service(Actions.Actions), (actions) =>
+        actions.setAssignee({ userId: me, id: issue.id, assignee: "nobody" })
+      )
+    );
+
+    expect([done.updatedAt, unassigned.updatedAt]).toStrictEqual([
+      DateTime.makeUnsafe("2999-01-01T00:00:01.000Z"),
+      DateTime.makeUnsafe("2999-01-01T00:00:01.001Z"),
+    ]);
   });
 
   it("belong to their User only", async () => {
