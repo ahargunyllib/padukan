@@ -56,7 +56,7 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 My Issues becomes something I can clear each morning, not only a list. Everything here is Padukan's own data, like a Day Plan, and never writes to a Provider. Read state and snooze are new state on an Issue, so each needs an ADR before it is built.
 
-- **What changed since I looked.** Mark an Issue whose Status, Comments or assignee changed since I last opened it, with a key to mark it read or unread. Sync already sees the change; the new data is when the User last saw each Issue.
+- ~~**What changed since I looked.** Mark an Issue whose Status, Comments or assignee changed since I last opened it, with a key to mark it read or unread. Sync already sees the change; the new data is when the User last saw each Issue.~~ Done: a dot on unread Issues, `u`, an Unread filter and a count by My Issues ([ADR 0012](./adr/0012-unread-issues.md)).
 - **Snooze and remind.** Snooze hides an Issue from its Views until a date, or until it changes again. Remind me adds it to that date's Day Plan. It needs its own key: Linear uses `h`, but `h` already moves between Board columns.
 - **Needs your reply.** Issues where I'm mentioned, and Issues assigned to me whose latest Comment someone else wrote. Check first what each Provider exposes: GitHub's notifications API may not accept GitHub App user tokens, so working it out from Comments may be the only route.
 - **Exit:** for one week, I start the day from what changed and what needs a reply in Padukan, instead of from each Provider's notifications.

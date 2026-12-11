@@ -73,17 +73,23 @@ export const make = Effect.gen(function* () {
   const store = yield* Store.Store;
   const tokens = yield* TokenService.TokenService;
 
-  /** Stores what the Provider returned and reads it back as an Issue. */
+  /**
+   * Stores what the Provider returned and reads it back as an Issue. An
+   * Action's own change is seen already, so it leaves read state alone;
+   * a refresh reads others' changes like a sync does (ADR 0012).
+   */
   const keep = Effect.fnUntraced(function* (
     ref: Store.ExternalRef,
     connection: ProviderConnection,
-    issue: ProviderIssue
+    issue: ProviderIssue,
+    markUnread: boolean
   ) {
     yield* store.upsertChanged({
       connectionId: ref.connectionId,
       identityExternalId: connection.identityExternalId,
       sources: yield* store.sources({ connectionId: ref.connectionId }),
       issues: [issue],
+      markUnread,
     });
 
     return yield* store.byExternalId({
@@ -121,7 +127,7 @@ export const make = Effect.gen(function* () {
         ({ provider, connection }) =>
           provider
             .get(connection, ref.externalId)
-            .pipe(Effect.flatMap((issue) => keep(ref, connection, issue)))
+            .pipe(Effect.flatMap((issue) => keep(ref, connection, issue, true)))
       );
     }),
 
@@ -137,7 +143,9 @@ export const make = Effect.gen(function* () {
         ({ provider, connection }) =>
           provider
             .setStatus(connection, ref.externalId, status.externalId)
-            .pipe(Effect.flatMap((issue) => keep(ref, connection, issue)))
+            .pipe(
+              Effect.flatMap((issue) => keep(ref, connection, issue, false))
+            )
       );
     }),
 
@@ -153,7 +161,9 @@ export const make = Effect.gen(function* () {
         ({ provider, connection }) =>
           provider
             .setAssignee(connection, ref.externalId, assignee)
-            .pipe(Effect.flatMap((issue) => keep(ref, connection, issue)))
+            .pipe(
+              Effect.flatMap((issue) => keep(ref, connection, issue, false))
+            )
       );
     }),
 
@@ -164,11 +174,19 @@ export const make = Effect.gen(function* () {
     }) {
       const ref = yield* store.issueRef({ userId, id });
 
-      return yield* tokens.withFreshToken(
-        ref.connectionId,
-        ({ provider, connection }) =>
+      return yield* tokens
+        .withFreshToken(ref.connectionId, ({ provider, connection }) =>
           provider.addComment(connection, ref.externalId, body)
-      );
+        )
+        .pipe(
+          Effect.tap((comment) =>
+            store.commented({
+              connectionId: ref.connectionId,
+              externalId: ref.externalId,
+              createdAt: comment.createdAt,
+            })
+          )
+        );
     }),
 
     create: Effect.fn("issues.actions.create")(function* ({ userId, payload }) {
@@ -182,7 +200,9 @@ export const make = Effect.gen(function* () {
               title: payload.title,
               description: payload.description,
             })
-            .pipe(Effect.flatMap((issue) => keep(source, connection, issue)))
+            .pipe(
+              Effect.flatMap((issue) => keep(source, connection, issue, false))
+            )
       );
     }),
   });

@@ -38,6 +38,7 @@ const issueAt = (n: number, minute: number): ProviderIssue => ({
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10, 9, minute)),
   gone: false,
+  latestComment: Option.none(),
 });
 
 interface World {
@@ -94,6 +95,8 @@ const run = async (world: World) => {
     byExternalId: unused,
     listSources: unused,
     sourceRef: unused,
+    markRead: unused,
+    commented: unused,
     syncState: () =>
       Effect.succeed({ lastSyncedAt: world.lastSyncedAt, since: world.since }),
     markSynced: ({ since }) =>
@@ -238,6 +241,46 @@ describe("syncing one Connection", () => {
     });
 
     expect(result.pulls.map((pull) => pull.followed)).toStrictEqual([["team"]]);
+  });
+
+  it("moves the cursor past a new Comment that didn't move updatedAt", async () => {
+    const withComment = {
+      ...issueAt(1, 5),
+      latestComment: Option.some({
+        createdAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10, 9, 20)),
+        byIdentity: false,
+      }),
+    };
+
+    const result = await run({
+      lastSyncedAt: Option.some(minutesAgo(5)),
+      since: Option.some(DateTime.makeUnsafe(Date.UTC(2026, 11, 10, 9, 0))),
+      pages: [[withComment, issueAt(2, 7)]],
+    });
+
+    expect(result.marked).toStrictEqual(
+      Option.some("2026-12-10T09:20:00.000Z")
+    );
+  });
+
+  it("keeps the cursor in updatedAt order while pages are left", async () => {
+    const withComment = {
+      ...issueAt(1, 1),
+      latestComment: Option.some({
+        createdAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10, 9, 50)),
+        byIdentity: false,
+      }),
+    };
+
+    const result = await run({
+      lastSyncedAt: Option.some(minutesAgo(5)),
+      since: Option.some(DateTime.makeUnsafe(Date.UTC(2026, 11, 10, 9, 0))),
+      pages: [[withComment], [issueAt(2, 2)], [issueAt(3, 3)], [issueAt(4, 4)]],
+    });
+
+    expect(result.marked).toStrictEqual(
+      Option.some("2026-12-10T09:03:00.000Z")
+    );
   });
 
   it("stops after three pages and leaves the rest for the next poll", async () => {

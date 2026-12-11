@@ -101,6 +101,24 @@ const urlOf = (
 ) =>
   `https://github.com/${installation.account.login}/${repository.name}/issues/${issue.number}`;
 
+/**
+ * `comments(last: 1)`: the newest Comment, whose author has an id when it
+ * is a User.
+ */
+const latestComments = (issue: FixtureIssue) => ({
+  nodes: issue.comments
+    .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .slice(-1)
+    .map((comment) => {
+      const author = users.find((user) => user.login === comment.authorLogin);
+
+      return {
+        createdAt: comment.createdAt,
+        author: author === undefined ? {} : { id: author.nodeId },
+      };
+    }),
+});
+
 /** An Issue in GraphQL's shape. */
 const issueNode = (state: FakeGitHubState, issue: FixtureIssue) => {
   const found = findRepository(state, issue.repositoryId);
@@ -129,6 +147,7 @@ const issueNode = (state: FakeGitHubState, issue: FixtureIssue) => {
         return nodeId === undefined ? [] : [{ id: nodeId }];
       }),
     },
+    comments: latestComments(issue),
   };
 };
 
@@ -407,6 +426,17 @@ const operations = {
 
       const result: Record<string, Schema.Json> = {};
       const tracked = texts(call, "tracked");
+      const latest = texts(call, "latest");
+
+      if (latest !== null) {
+        result.latest = latest.map((id) => {
+          const issue = call.state.issues[findIssue(call, id)];
+
+          return issue === undefined
+            ? null
+            : { id: issue.nodeId, comments: latestComments(issue) };
+        });
+      }
 
       if (tracked !== null) {
         result.tracked = tracked.map((id) => {

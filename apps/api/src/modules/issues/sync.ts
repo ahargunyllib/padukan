@@ -55,6 +55,29 @@ const followedIn = (sources: ReadonlyMap<string, Store.SyncSource>) =>
     source.followed ? [externalId] : []
   );
 
+/**
+ * The newest Comment time on a page. A Provider can return an Issue for a
+ * new Comment without moving its `updatedAt` (Linear), so once the pull is
+ * read to the end the cursor moves past it too, and the Issue stops
+ * coming back.
+ */
+const latestComment = (page: PullPage, since: Option.Option<DateTime.Utc>) => {
+  let cursor = since;
+
+  for (const issue of page.issues) {
+    for (const comment of Option.toArray(issue.latestComment)) {
+      cursor = Option.some(
+        Option.match(cursor, {
+          onNone: () => comment.createdAt,
+          onSome: (current) => DateTime.max(current, comment.createdAt),
+        })
+      );
+    }
+  }
+
+  return cursor;
+};
+
 const hasUnknownSource = (
   page: PullPage,
   sources: ReadonlyMap<string, unknown>
@@ -93,6 +116,7 @@ export const make = Effect.gen(function* () {
             let sources = yield* store.sources({ connectionId });
             let page = Option.none<string>();
             let cursor = state.since;
+            let commentCursor = state.since;
             let changed = 0;
 
             for (let pages = 0; pages < MAX_PAGES; pages += 1) {
@@ -124,8 +148,11 @@ export const make = Effect.gen(function* () {
                 identityExternalId: connection.identityExternalId,
                 sources,
                 issues: pulled.issues,
+                // The first pull only fills Padukan in; nothing is new yet.
+                markUnread: Option.isSome(state.since),
               });
               cursor = latest(pulled, cursor);
+              commentCursor = latestComment(pulled, commentCursor);
               page = pulled.nextPage;
 
               if (Option.isNone(page)) {
@@ -133,7 +160,24 @@ export const make = Effect.gen(function* () {
               }
             }
 
-            return { changed, cursor, more: Option.isSome(page) };
+            const more = Option.isSome(page);
+
+            // Mid-pull, the cursor must stay at `updatedAt` order, so pages
+            // left to read aren't skipped.
+            if (!more) {
+              cursor = Option.match(commentCursor, {
+                onNone: () => cursor,
+                onSome: (at) =>
+                  Option.some(
+                    Option.match(cursor, {
+                      onNone: () => at,
+                      onSome: (current) => DateTime.max(current, at),
+                    })
+                  ),
+              });
+            }
+
+            return { changed, cursor, more };
           })
       );
 

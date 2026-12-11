@@ -76,6 +76,7 @@ const issue = (
   priority: Option.none(),
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(0),
+  unread: false,
   ...more,
 });
 
@@ -271,6 +272,28 @@ describe(filterIssues, () => {
     expect(
       keys(filterIssues(issues, toggleFilter(both, "category", "in_progress")))
     ).toBe("ENG-2");
+  });
+
+  it("keeps only the unread Issues, or only the read ones", () => {
+    const mixed = [
+      issue(1, work, "todo", 1, { unread: true }),
+      issue(2, side, "in_progress", 2),
+    ];
+
+    expect(
+      keys(filterIssues(mixed, toggleFilter(noFilters, "read", "unread")))
+    ).toBe("ENG-1");
+    expect(
+      keys(filterIssues(mixed, toggleFilter(noFilters, "read", "read")))
+    ).toBe("ENG-2");
+    expect(
+      filterOptions(mixed, noFilters, context)
+        .filter((option) => option.field === "read")
+        .map((option) => [option.label, option.count])
+    ).toStrictEqual([
+      ["Unread", 1],
+      ["Read", 1],
+    ]);
   });
 
   it("takes a value out when it is toggled again", () => {

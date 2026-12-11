@@ -410,6 +410,7 @@ describe("Native Issues", () => {
             String(nativeOf(me).connection[0]?.id)
           ),
           identityExternalId: me,
+          markUnread: false,
           sources: new Map([
             [
               "personal",
@@ -429,6 +430,7 @@ describe("Native Issues", () => {
               dueOn: Option.none(),
               updatedAt: issue.updatedAt,
               gone: false,
+              latestComment: Option.none(),
             },
           ],
         })

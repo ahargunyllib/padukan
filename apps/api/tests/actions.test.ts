@@ -52,6 +52,7 @@ const fromProvider: ProviderIssue = {
   dueOn: Option.none(),
   updatedAt,
   gone: false,
+  latestComment: Option.none(),
 };
 
 const stored: Issue = {
@@ -67,6 +68,7 @@ const stored: Issue = {
   priority: Option.none(),
   dueOn: Option.none(),
   updatedAt,
+  unread: false,
 };
 
 const failureTag = <A, E>(exit: Exit.Exit<A, E>): string => {
@@ -138,6 +140,8 @@ const run = async <A, E>(
     syncState: unused,
     markSynced: unused,
     tracked: unused,
+    markRead: unused,
+    commented: () => Effect.void,
     upsertChanged: ({ issues }) =>
       Effect.sync(() => {
         written.push(...issues.map((issue) => issue.key));

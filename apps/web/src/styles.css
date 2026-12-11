@@ -601,6 +601,14 @@ textarea.input {
   white-space: nowrap;
 }
 
+/* How many Issues in My Issues are unread. */
+.view-link .view-count {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
 .sidebar-button-new {
   background: var(--bg-raised);
   box-shadow: var(--shadow-raised);
@@ -1134,6 +1142,26 @@ textarea.input {
   color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * An unread Issue (ADR 0012): a dot before its title, and the title a
+ * little heavier, as an unread email is.
+ */
+:is(.issue-row, .board-card)[data-unread] :is(.issue-title, .board-card-title) {
+  font-weight: var(--weight-medium);
+}
+
+:is(.issue-row, .board-card)[data-unread]
+  :is(.issue-title, .board-card-title)::before {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+  vertical-align: 0.15em;
 }
 
 .issue-status {

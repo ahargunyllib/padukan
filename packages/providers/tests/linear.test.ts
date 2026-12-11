@@ -1,4 +1,12 @@
-import { Cause, Effect, Exit, Option, Predicate, Redacted } from "effect";
+import {
+  Cause,
+  DateTime,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Redacted,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
@@ -6,7 +14,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import * as LinearFake from "../src/linear/linear-fake.ts";
 import * as Linear from "../src/linear/linear-provider.ts";
-import type { Pkce, ProviderConnection } from "../src/provider.ts";
+import type {
+  Pkce,
+  ProviderConnection,
+  ProviderIssue,
+} from "../src/provider.ts";
 
 const redirectUri = new URL(
   "http://localhost:3100/connections/linear/callback"
@@ -88,6 +100,14 @@ const connect = (
 
     return { tokens, identity, draft, connection };
   });
+
+/** An Issue's newest Comment, as "<time> mine" or "<time> theirs". */
+const newest = (issue: ProviderIssue | undefined) =>
+  Option.map(
+    issue?.latestComment ?? Option.none(),
+    (comment) =>
+      `${DateTime.formatIso(comment.createdAt)} ${comment.byIdentity ? "mine" : "theirs"}`
+  );
 
 describe("Linear.categoryOf", () => {
   it.each([
@@ -283,6 +303,74 @@ describe("the fake Linear", () => {
           "Canceled",
         ],
         changed: ["ENG-158 done"],
+      })
+    );
+  });
+
+  it("reads each Issue's newest Comment, and finds a new one that didn't move updatedAt", async () => {
+    const exit = await run((provider, state) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+
+        const first = yield* provider.pull(connection, {
+          since: Option.none(),
+          followed: [],
+          tracked: [],
+          page: Option.none(),
+        });
+
+        const latest = first.issues.at(-1)?.updatedAt;
+
+        const before = first.issues.find((issue) => issue.key === "ENG-142");
+
+        // Ade replies, and the Issue's `updatedAt` stays where it was.
+        const [workspace] = state.workspaces;
+
+        const at = workspace?.issues.findIndex(
+          (issue) => issue.id === before?.externalId
+        );
+
+        const issue = workspace?.issues[at ?? -1];
+
+        if (
+          workspace !== undefined &&
+          at !== undefined &&
+          issue !== undefined
+        ) {
+          workspace.issues[at] = {
+            ...issue,
+            comments: [
+              ...issue.comments,
+              {
+                id: "c0000000-0000-4000-8000-000000000199",
+                body: "Any news?",
+                createdAt: "2026-12-11T09:00:00.000Z",
+                userId: "a1e1c0de-0000-4000-8000-000000000002",
+              },
+            ],
+          };
+        }
+
+        const next = yield* provider.pull(connection, {
+          since: Option.fromUndefinedOr(latest),
+          followed: [],
+          tracked: [],
+          page: Option.none(),
+        });
+
+        return {
+          before: newest(before),
+          changed: next.issues.map((changed) => changed.key),
+          after: newest(next.issues[0]),
+        };
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed({
+        before: Option.some("2026-12-08T11:30:00.000Z mine"),
+        changed: ["ENG-142"],
+        after: Option.some("2026-12-11T09:00:00.000Z theirs"),
       })
     );
   });

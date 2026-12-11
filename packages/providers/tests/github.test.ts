@@ -111,6 +111,14 @@ const firstPull: PullRequest = {
   page: Option.none(),
 };
 
+/** An Issue's newest Comment, as "<time> mine" or "<time> theirs". */
+const newest = (issue: ProviderIssue | undefined) =>
+  Option.map(
+    issue?.latestComment ?? Option.none(),
+    (comment) =>
+      `${DateTime.formatIso(comment.createdAt)} ${comment.byIdentity ? "mine" : "theirs"}`
+  );
+
 const describeIssue = (issue: ProviderIssue, identity: string) => {
   const assignee = Option.match(issue.assigneeExternalId, {
     onNone: () => "nobody",
@@ -306,6 +314,49 @@ describe("the fake GitHub", () => {
           more: false,
         },
       ])
+    );
+  });
+
+  it("reads the newest Comment of assigned Issues in the same GraphQL request", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connectionOf } = yield* connect(provider);
+        const connection = connectionOf(SAM);
+        const first = yield* provider.pull(connection, firstPull);
+
+        const target = first.issues.find((issue) => issue.key === "dotfiles#6");
+
+        yield* provider.addComment(
+          connection,
+          target?.externalId ?? "",
+          "Fixed in the next release."
+        );
+
+        const next = yield* provider.pull(connection, {
+          ...firstPull,
+          since: Option.fromUndefinedOr(first.issues.at(-1)?.updatedAt),
+        });
+
+        return {
+          first: first.issues.map(
+            (issue) =>
+              `${issue.key} ${Option.getOrElse(newest(issue), () => "none")}`
+          ),
+          after: newest(
+            next.issues.find((issue) => issue.key === "dotfiles#6")
+          ).pipe(Option.map((text) => text.endsWith("mine"))),
+        };
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed({
+        first: [
+          "dotfiles#4 none",
+          "dotfiles#6 2026-12-09T17:00:00.000Z theirs",
+        ],
+        after: Option.some(true),
+      })
     );
   });
 

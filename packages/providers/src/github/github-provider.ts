@@ -19,6 +19,7 @@ import {
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import type {
+  LatestComment,
   Provider,
   ProviderComment,
   ProviderConnection,
@@ -111,8 +112,13 @@ export const statusOf = (
 
 // GraphQL documents. Each selects only what Padukan stores or shows.
 
+/** An Issue's newest Comment. A bot's author isn't a User, so it has no id. */
+const LATEST_COMMENT_FIELDS =
+  "comments(last: 1) { nodes { createdAt author { ... on User { id } } } }";
+
 const ISSUE_FIELDS = `id number title url updatedAt state stateReason
-repository { id name owner { id } } assignees(first: 10) { nodes { id } }`;
+repository { id name owner { id } } assignees(first: 10) { nodes { id } }
+${LATEST_COMMENT_FIELDS}`;
 
 const COMMENT_FIELDS = "id body createdAt author { login }";
 
@@ -160,9 +166,18 @@ const CREATE_ISSUE_MUTATION = `mutation CreateIssue($repositoryId: ID!, $title: 
  * One request for every Followed Source and the tracked Issues. Each Source
  * is its own alias, because each one pages on its own.
  */
-const pullQuery = (sources: number, tracked: boolean) => {
+const pullQuery = (sources: number, tracked: boolean, latest: boolean) => {
   const variables = ["$states: [IssueState!]"];
   const fields: string[] = [];
+
+  // `GET /issues` has no Comments, so the assigned Issues' newest Comment
+  // comes from here.
+  if (latest) {
+    variables.push("$latest: [ID!]!");
+    fields.push(
+      `latest: nodes(ids: $latest) { ... on Issue { id ${LATEST_COMMENT_FIELDS} } }`
+    );
+  }
 
   if (tracked) {
     variables.push("$tracked: [ID!]!");
@@ -187,6 +202,39 @@ const pullQuery = (sources: number, tracked: boolean) => {
 
 // Response shapes
 
+const LatestComments = Schema.Struct({
+  nodes: Schema.Array(
+    Schema.Struct({
+      createdAt: Schema.DateTimeUtcFromString,
+      author: Schema.NullOr(
+        Schema.Struct({ id: Schema.optional(Schema.String) })
+      ),
+    })
+  ),
+});
+
+/** The newest Comment of `comments(last: 1)`. */
+const latestOf = (
+  comments: typeof LatestComments.Type,
+  identityExternalId: string
+): Option.Option<LatestComment> =>
+  Option.map(Option.fromUndefinedOr(comments.nodes.at(-1)), (comment) => ({
+    createdAt: comment.createdAt,
+    byIdentity: comment.author?.id === identityExternalId,
+  }));
+
+/** The `latest` alias of the pull: assigned Issues with their newest Comment. */
+const LatestNodes = Schema.Array(
+  Schema.NullOr(
+    Schema.Union([
+      Schema.Struct({ id: Schema.String, comments: LatestComments }),
+      Schema.Struct({}),
+    ])
+  )
+);
+
+const decodeLatest = Schema.decodeUnknownOption(LatestNodes);
+
 const IssueNode = Schema.Struct({
   id: Schema.String,
   number: Schema.Finite,
@@ -203,6 +251,7 @@ const IssueNode = Schema.Struct({
   assignees: Schema.Struct({
     nodes: Schema.Array(Schema.Struct({ id: Schema.String })),
   }),
+  comments: LatestComments,
 });
 
 type IssueNode = typeof IssueNode.Type;
@@ -419,6 +468,7 @@ const fromNode = (
   updatedAt: node.updatedAt,
   // Transferred to another account: it left this Connection.
   gone: node.repository.owner.id !== connection.externalAccountId,
+  latestComment: latestOf(node.comments, connection.identityExternalId),
 });
 
 const fromRest = (
@@ -440,6 +490,8 @@ const fromRest = (
   dueOn: Option.none(),
   updatedAt: item.updated_at,
   gone: false,
+  // Read from GraphQL in the same page: see `pullQuery`.
+  latestComment: Option.none(),
 });
 
 const toComment = (node: typeof CommentNode.Type): ProviderComment => ({
@@ -802,11 +854,20 @@ export const make = (options: GitHubOptions) =>
         })
       );
 
-    /** Every Followed Source still to read and the tracked Issues, at once. */
-    const readNodes = (connection: ProviderConnection, token: PageToken) =>
+    /**
+     * Every Followed Source still to read, the tracked Issues, and the
+     * newest Comment of the `latest` Issues (assigned ones, read over REST),
+     * at once.
+     */
+    const readNodes = (
+      connection: ProviderConnection,
+      token: PageToken,
+      latest: readonly string[]
+    ) =>
       Effect.gen(function* () {
         const variables = Object.fromEntries<Schema.Json>([
           ["states", token.openOnly ? ["OPEN"] : ["OPEN", "CLOSED"]],
+          ...(latest.length > 0 ? [["latest", [...latest]] as const] : []),
           ...(token.tracked.length > 0
             ? [["tracked", [...token.tracked]] as const]
             : []),
@@ -819,7 +880,11 @@ export const make = (options: GitHubOptions) =>
 
         const data = yield* graphql(
           connection.accessToken,
-          pullQuery(token.sources.length, token.tracked.length > 0),
+          pullQuery(
+            token.sources.length,
+            token.tracked.length > 0,
+            latest.length > 0
+          ),
           variables,
           PullData,
           true
@@ -855,7 +920,21 @@ export const make = (options: GitHubOptions) =>
           };
         });
 
-        return { tracked, sources };
+        const comments = new Map(
+          Option.getOrElse(decodeLatest(data.latest), () => []).flatMap(
+            (node) =>
+              node !== null && "id" in node
+                ? [
+                    [
+                      node.id,
+                      latestOf(node.comments, connection.identityExternalId),
+                    ] as const,
+                  ]
+                : []
+          )
+        );
+
+        return { tracked, sources, comments };
       });
 
     /**
@@ -877,17 +956,37 @@ export const make = (options: GitHubOptions) =>
             Option.getOrElse(decodePageToken(page), () => firstPage(request)),
         });
 
-        const assigned =
+        const restAssigned =
           token.assigned === null
             ? Option.none<AssignedRead>()
             : Option.some(
                 yield* readAssigned(connection, token, token.assigned)
               );
 
+        const latest = Option.match(restAssigned, {
+          onNone: () => [],
+          onSome: (read) => read.issues.map((issue) => issue.externalId),
+        });
+
         const nodes =
-          token.sources.length > 0 || token.tracked.length > 0
-            ? yield* readNodes(connection, token)
-            : { tracked: [], sources: [] };
+          token.sources.length > 0 ||
+          token.tracked.length > 0 ||
+          latest.length > 0
+            ? yield* readNodes(connection, token, latest)
+            : {
+                tracked: [],
+                sources: [],
+                comments: new Map<string, Option.Option<LatestComment>>(),
+              };
+
+        const assigned = Option.map(restAssigned, (read) => ({
+          ...read,
+          issues: read.issues.map((issue) => ({
+            ...issue,
+            latestComment:
+              nodes.comments.get(issue.externalId) ?? Option.none(),
+          })),
+        }));
 
         const reads: readonly Read[] = [
           ...Option.toArray(assigned),

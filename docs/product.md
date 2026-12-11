@@ -18,7 +18,8 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - **Source**: everything in one **Followed Source**, including other people's issues.
 - **Today**: your **Day Plan**.
 - Every **Issue** row shows its **Connection** label (for example "Work · Linear") and its real **Status** name.
-- Filter by **Status Category**, **Status**, **Priority**, **Connection** or **Source**. Search by title or key. Filters live in the URL, so a filtered list can be bookmarked.
+- **Unread.** An **Issue** whose **Status**, assignee or **Comments** someone else changed since you last read it has a dot, in every **View**. The sidebar counts the unread **Issues** in My Issues, and the filter menu has Unread and Read. Opening an **Issue**'s details reads it; `u` marks it, or the **Selection**, read or unread. Your own changes through Padukan and your own **Comments** never mark it. Nothing reaches the **Provider**.
+- Filter by read or unread, **Status Category**, **Status**, **Priority**, **Connection** or **Source**. Search by title or key. Filters live in the URL, so a filtered list can be bookmarked.
 - Find an **Issue** from the command palette by title or key, across every **Connection**. An open one opens with its details; a Done or Canceled one opens in its **Provider**.
 - Show a **View** as a List or a Board. Group it by **Status Category**, **Status**, **Priority**, **Connection** or **Source**, or not at all. Order it by **Status**, **Priority**, last update, due date, key or title. Collapse a List's groups down to their titles. The **Display** is saved per browser.
 - Long lists show 50 **Issues** at a time, with "Show more".
@@ -43,7 +44,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ### Agents
 
-- An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, refresh one from its Provider, change Status or assignee, comment, create an Issue, and read or change a Day Plan.
+- An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, refresh one from its Provider, mark Issues read or unread, change Status or assignee, comment, create an Issue, and read or change a Day Plan.
 - It signs in with an **Access Token** made on the MCP page (`g m`). Each token can be revoked on its own.
 
 ### Native tracker

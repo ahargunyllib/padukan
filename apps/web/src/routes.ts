@@ -9,6 +9,7 @@ const FilterValues = Schema.optional(Schema.Array(Schema.String));
 /** The search and filters every Issues View keeps in its URL. */
 const issueSearch = {
   q: Schema.optional(Schema.String),
+  read: FilterValues,
   category: FilterValues,
   status: FilterValues,
   priority: FilterValues,

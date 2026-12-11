@@ -60,6 +60,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Leftover**: The unfinished **Issues** of the last **Day Plan** before today that aren't in today's yet. Today offers to carry them over. _Avoid_: Backlog, rollover, spillover
 
-**Selection**: The **Issues** of a **View** the user picked to act on together, with `x`, `⇧X` (a whole group), `⇧J`/`⇧K`, a checkbox or a click with ⇧ or ⌘. Changing **Status** or the assignee and adding to or taking out of **Today** act on the whole **Selection**; everything else acts on the focused **Issue**. It belongs to one **View** and clears with `Esc`. _Avoid_: Bulk, batch, multi-select, checked
+**Unread**: An **Issue** whose **Status**, assignee or **Comments** someone else changed since the **User** last read it. Opening its details or `u` reads it. Read state is Padukan's own data, like a **Day Plan**, and never reaches the **Provider**. _Avoid_: New, updated, notification, seen
+
+**Selection**: The **Issues** of a **View** the user picked to act on together, with `x`, `⇧X` (a whole group), `⇧J`/`⇧K`, a checkbox or a click with ⇧ or ⌘. Changing **Status** or the assignee, adding to or taking out of **Today**, and marking read or unread act on the whole **Selection**; everything else acts on the focused **Issue**. It belongs to one **View** and clears with `Esc`. _Avoid_: Bulk, batch, multi-select, checked
 
 **Action**: Something the user does to an **Issue** that changes it in its **Provider**: change **Status**, change the assignee (to the **Identity** or to nobody), add a **Comment**, create an **Issue**. _Avoid_: Mutation, operation, command

@@ -54,6 +54,12 @@ export interface ProviderStatus {
   readonly position: number;
 }
 
+/** An Issue's newest Comment: when it was written, and whether by the Identity. */
+export interface LatestComment {
+  readonly createdAt: DateTime.Utc;
+  readonly byIdentity: boolean;
+}
+
 export interface ProviderIssue {
   readonly externalId: string;
   readonly sourceExternalId: string;
@@ -68,6 +74,11 @@ export interface ProviderIssue {
   readonly updatedAt: DateTime.Utc;
   /** Archived or deleted in the Provider. */
   readonly gone: boolean;
+  /**
+   * Its newest Comment. None when it has none, or when the Provider didn't
+   * read it; Padukan then keeps the newest one it has seen.
+   */
+  readonly latestComment: Option.Option<LatestComment>;
 }
 
 /**

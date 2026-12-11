@@ -35,6 +35,7 @@ export const IssueRow = Schema.Struct({
   priority: Schema.NullOr(Schema.Finite),
   dueOn: Schema.NullOr(Schema.String),
   externalUpdatedAt: Schema.String,
+  unread: Schema.Finite,
 });
 
 type IssueRow = typeof IssueRow.Type;
@@ -74,6 +75,7 @@ export const toIssue = (row: IssueRow) =>
     priority: row.priority,
     dueOn: row.dueOn,
     updatedAt: row.externalUpdatedAt,
+    unread: row.unread === 1,
   });
 
 const SyncCursor = Schema.fromJsonString(Schema.Struct({ since: Timestamp }));
@@ -125,7 +127,7 @@ export interface SyncSource {
 export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
   i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
-  i.due_on, i.external_updated_at`;
+  i.due_on, i.external_updated_at, i.unread`;
 
 /** Open means not Done and not Canceled. */
 export const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
@@ -197,17 +199,41 @@ export interface StoreShape {
     readonly connectionId: ConnectionId;
   }) => Effect.Effect<ReadonlyMap<string, SyncSource>>;
   /**
-   * Writes the Issues whose `updatedAt` or scope changed, in one batch, and
-   * returns how many. An Issue is in scope while it is assigned to the
-   * Identity or sits in a Followed Source. Issues in an unknown Source are
-   * skipped.
+   * Writes the Issues whose `updatedAt`, scope or newest Comment changed,
+   * in one batch, and returns how many. An Issue is in scope while it is
+   * assigned to the Identity or sits in a Followed Source. Issues in an
+   * unknown Source are skipped.
+   *
+   * With `markUnread`, an Issue whose Status or assignee changed, that has
+   * a new Comment someone else wrote, or that came into scope, becomes
+   * unread (ADR 0012). An Action's result and a Connection's first pull
+   * leave read state as it was.
    */
   readonly upsertChanged: (input: {
     readonly connectionId: ConnectionId;
     readonly identityExternalId: string;
     readonly sources: ReadonlyMap<string, SyncSource>;
     readonly issues: readonly ProviderIssue[];
+    readonly markUnread: boolean;
   }) => Effect.Effect<number>;
+  /**
+   * Marks the User's Issues among `ids` read or unread. Ids of other Users'
+   * Issues change nothing.
+   */
+  readonly markRead: (input: {
+    readonly userId: UserId;
+    readonly ids: readonly IssueId[];
+    readonly unread: boolean;
+  }) => Effect.Effect<void>;
+  /**
+   * Records a Comment the Identity just wrote through Padukan as the
+   * Issue's newest, so it needs no sync to count as seen.
+   */
+  readonly commented: (input: {
+    readonly connectionId: ConnectionId;
+    readonly externalId: string;
+    readonly createdAt: DateTime.Utc;
+  }) => Effect.Effect<void>;
 }
 
 export class Store extends Context.Service<Store, StoreShape>()(
@@ -239,6 +265,83 @@ export const persistenceDefect =
   (op: string) =>
   (e: SqlError.SqlError | Schema.SchemaError): Effect.Effect<never> =>
     Effect.die(PersistenceError.make({ op, cause: e }));
+
+/**
+ * The newest Comment to store: the pulled one when it is newer than the
+ * stored one, else the stored one. A Provider that didn't read Comments
+ * changes nothing.
+ */
+/** What `upsertChanged` reads back for an Issue it already holds. */
+interface StoredIssue {
+  readonly externalId: string;
+  readonly externalUpdatedAt: string;
+  readonly removed: number;
+  readonly title: string;
+  readonly statusExternalId: string;
+  readonly assigneeExternalId: string | null;
+  readonly unread: number;
+  readonly changedAt: string | null;
+  readonly lastCommentAt: string | null;
+  readonly lastCommentMine: number;
+}
+
+type NewestComment = ReturnType<typeof newestComment>;
+
+const newestComment = (
+  before: StoredIssue | undefined,
+  issue: ProviderIssue
+) => {
+  const kept = {
+    at: before?.lastCommentAt ?? null,
+    mine: before?.lastCommentMine ?? 0,
+    isNew: false,
+  };
+
+  return Option.match(issue.latestComment, {
+    onNone: () => kept,
+    onSome: (latest) => {
+      const at = DateTime.formatIso(latest.createdAt);
+
+      return kept.at !== null && at <= kept.at
+        ? kept
+        : { at, mine: latest.byIdentity ? 1 : 0, isNew: true };
+    },
+  });
+};
+
+/**
+ * Unchanged in the Provider and still in (or out of) scope. Two changes
+ * can share an `updatedAt` (GitHub's has whole seconds), so what an
+ * Action changes is compared too.
+ */
+const isUnchanged = (
+  before: StoredIssue | undefined,
+  issue: ProviderIssue,
+  next: { removed: boolean; assignee: string | null; comment: NewestComment }
+) =>
+  before !== undefined &&
+  before.externalUpdatedAt === DateTime.formatIso(issue.updatedAt) &&
+  before.removed === (next.removed ? 1 : 0) &&
+  before.title === issue.title &&
+  before.statusExternalId === issue.status.externalId &&
+  before.assigneeExternalId === next.assignee &&
+  !next.comment.isNew;
+
+/**
+ * Someone else changed the Issue, or it came into scope (ADR 0012): its
+ * Status, its assignee or a newer Comment that isn't the User's.
+ */
+const changedByOthers = (
+  before: StoredIssue | undefined,
+  issue: ProviderIssue,
+  next: { removed: boolean; assignee: string | null; comment: NewestComment }
+) =>
+  !next.removed &&
+  (before === undefined ||
+    before.removed === 1 ||
+    before.statusExternalId !== issue.status.externalId ||
+    before.assigneeExternalId !== next.assignee ||
+    (next.comment.isNew && next.comment.mine === 0));
 
 const parseTime = (value: string | null) =>
   Option.flatMap(Option.fromNullOr(value), DateTime.make);
@@ -494,21 +597,22 @@ export const make = Effect.gen(function* () {
         Effect.catchTag("SqlError", persistenceDefect("issues.store.sources"))
       ),
 
-    upsertChanged: ({ connectionId, identityExternalId, sources, issues }) =>
+    upsertChanged: ({
+      connectionId,
+      identityExternalId,
+      sources,
+      issues,
+      markUnread,
+    }) =>
       Effect.gen(function* () {
         if (issues.length === 0) {
           return 0;
         }
 
-        const known = yield* d1<{
-          externalId: string;
-          externalUpdatedAt: string;
-          removed: number;
-          title: string;
-          statusExternalId: string;
-          assigneeExternalId: string | null;
-        }>`SELECT external_id, external_updated_at, removed, title,
-              status_external_id, assignee_external_id FROM issue
+        const known =
+          yield* d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
+              status_external_id, assignee_external_id, unread, changed_at,
+              last_comment_at, last_comment_mine FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
 
@@ -531,21 +635,15 @@ export const make = Effect.gen(function* () {
 
           const removed = issue.gone || !(assignedToMe || source.followed);
           const before = stored.get(issue.externalId);
+          const assignee = Option.getOrNull(issue.assigneeExternalId);
+          const comment = newestComment(before, issue);
+          const next = { removed, assignee, comment };
 
-          // Unchanged in the Provider and still in (or out of) scope. Two
-          // changes can share an `updatedAt` (GitHub's has whole seconds),
-          // so what an Action changes is compared too.
-          if (
-            before !== undefined &&
-            before.externalUpdatedAt === updatedAt &&
-            before.removed === (removed ? 1 : 0) &&
-            before.title === issue.title &&
-            before.statusExternalId === issue.status.externalId &&
-            before.assigneeExternalId ===
-              Option.getOrNull(issue.assigneeExternalId)
-          ) {
+          if (isUnchanged(before, issue, next)) {
             continue;
           }
+
+          const changed = markUnread && changedByOthers(before, issue, next);
 
           const row = {
             sourceId: source.id,
@@ -556,13 +654,17 @@ export const make = Effect.gen(function* () {
             statusName: issue.status.name,
             statusCategory: issue.status.category,
             statusPosition: issue.status.position,
-            assigneeExternalId: Option.getOrNull(issue.assigneeExternalId),
+            assigneeExternalId: assignee,
             assignedToMe: assignedToMe ? 1 : 0,
             priority: Option.getOrNull(issue.priority),
             dueOn: Option.getOrNull(issue.dueOn),
             externalUpdatedAt: updatedAt,
             syncedAt: now,
             removed: removed ? 1 : 0,
+            unread: changed ? 1 : (before?.unread ?? 0),
+            changedAt: changed ? now : (before?.changedAt ?? null),
+            lastCommentAt: comment.at,
+            lastCommentMine: comment.mine,
           };
 
           writes.push(
@@ -585,6 +687,25 @@ export const make = Effect.gen(function* () {
           "SqlError",
           persistenceDefect("issues.store.upsertChanged")
         )
+      ),
+
+    markRead: ({ userId, ids, unread }) =>
+      d1`UPDATE issue SET unread = ${unread ? 1 : 0}
+          WHERE id IN ${d1.in(ids)}
+            AND connection_id IN (SELECT id FROM connection WHERE user_id = ${userId})`.pipe(
+        Effect.asVoid,
+        Effect.catchTag("SqlError", persistenceDefect("issues.store.markRead"))
+      ),
+
+    commented: ({ connectionId, externalId, createdAt }) =>
+      Effect.gen(function* () {
+        const at = DateTime.formatIso(createdAt);
+
+        yield* d1`UPDATE issue SET last_comment_at = ${at}, last_comment_mine = 1
+            WHERE connection_id = ${connectionId} AND external_id = ${externalId}
+              AND (last_comment_at IS NULL OR last_comment_at <= ${at})`;
+      }).pipe(
+        Effect.catchTag("SqlError", persistenceDefect("issues.store.commented"))
       ),
   });
 });

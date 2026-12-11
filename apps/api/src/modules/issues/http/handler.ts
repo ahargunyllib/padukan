@@ -29,6 +29,15 @@ export const layer = HttpApiBuilder.group(
 
         return yield* store.search({ userId: user.id, text: query.q });
       }),
+      markRead: Effect.fn("api.issues.markRead")(function* ({ payload }) {
+        const { user } = yield* CurrentUser;
+
+        yield* store.markRead({
+          userId: user.id,
+          ids: payload.issueIds,
+          unread: payload.unread,
+        });
+      }),
       sync: Effect.fn("api.issues.sync")(function* ({ params }) {
         const { user } = yield* CurrentUser;
 
