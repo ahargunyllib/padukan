@@ -44,6 +44,14 @@ export class ConnectionsApiGroup extends HttpApiGroup.make("connections")
     }).middleware(RequireAuth)
   )
   .add(
+    // Opens the Provider's page for installing its app on another account.
+    // A Provider without one connects instead.
+    HttpApiEndpoint.get("install", "/connections/:provider/install", {
+      params: { provider: ProviderId },
+      success: HttpApiSchema.Empty(HttpStatus.fromLiteral("Found")),
+    }).middleware(RequireAuth)
+  )
+  .add(
     HttpApiEndpoint.get("callback", "/connections/:provider/callback", {
       params: { provider: ProviderId },
       query: Schema.Struct({

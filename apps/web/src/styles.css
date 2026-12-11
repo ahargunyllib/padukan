@@ -2118,6 +2118,12 @@ textarea.input {
   font-weight: var(--weight-semibold);
 }
 
+.page-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .page-section-header .page-section-title {
   margin-bottom: 0;
 }

@@ -12,6 +12,8 @@ import {
   connectableProviders,
   connectionHints,
   connectHref,
+  installHref,
+  installLabels,
   providerNames,
 } from "#domain/provider";
 import { isOpenCategory } from "#domain/status";
@@ -144,10 +146,20 @@ export const ConnectionsPageNoDeps = Html.component({
               .class("page-section-title")
               .attr("id", `connections-${provider}`)
               .children(providerNames[provider]),
-            h.a
-              .class("button")
-              .attrs({ href: connectHref(provider), rel: "external" })
-              .children(`Connect a ${accountNames[provider]}`)
+            h.div.class("page-section-actions").children(
+              Option.match(installLabels[provider], {
+                onNone: () => null,
+                onSome: (label) =>
+                  h.a
+                    .class("button button-quiet")
+                    .attrs({ href: installHref(provider), rel: "external" })
+                    .children(label),
+              }),
+              h.a
+                .class("button")
+                .attrs({ href: connectHref(provider), rel: "external" })
+                .children(`Connect a ${accountNames[provider]}`)
+            )
           ),
           h.p
             .class("muted page-section-hint")

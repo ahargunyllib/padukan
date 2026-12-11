@@ -225,3 +225,42 @@ describe("Connect.finish", () => {
     expect(memory.credentials.size).toBe(0);
   });
 });
+
+/** The fake GitHub, with or without the app's URL name. */
+const fakeWithSlug = (appSlug: Option.Option<string>) => ({
+  options: { ...GitHubFake.fakeOptions(redirectUri), appSlug },
+  state: GitHubFake.makeState(),
+});
+
+const installUrl = Effect.gen(function* () {
+  const connect = yield* Connect.Connect;
+
+  return yield* connect.installUrl({ provider: "github" });
+});
+
+describe("Connect.installUrl", () => {
+  it("opens the app's install page, or nothing without an app slug", async () => {
+    const memory = memoryStore();
+
+    const withSlug = await withConnect(
+      memory,
+      fakeWithSlug(Option.some("padukan-inbox")),
+      installUrl
+    );
+
+    const withoutSlug = await withConnect(
+      memory,
+      fakeWithSlug(Option.none()),
+      installUrl
+    );
+
+    expect(withSlug).toStrictEqual(
+      Exit.succeed(
+        Option.some(
+          new URL("https://github.com/apps/padukan-inbox/installations/new")
+        )
+      )
+    );
+    expect(withoutSlug).toStrictEqual(Exit.succeed(Option.none()));
+  });
+});
