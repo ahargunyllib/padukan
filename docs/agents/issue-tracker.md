@@ -25,7 +25,11 @@ GitHub shares one number space across issues and pull requests, so a bare `#42` 
 
 ## Milestones
 
-Each roadmap milestone in [docs/roadmap.md](../roadmap.md) (M0 to M7) is a GitHub milestone with the same name. An issue for roadmap work belongs to one milestone: `gh issue create --milestone "<name>" ...`.
+Each roadmap milestone in [docs/roadmap.md](../roadmap.md) (M0 to M5) is a GitHub milestone with the same name. An issue or pull request for roadmap work belongs to one milestone: `gh issue create --milestone "<name>" ...` or `gh pr create --milestone "<name>" ...`.
+
+A deferred Provider has a closed milestone named `Deferred: <Provider>`. When it goes back on the roadmap, rename and reopen that milestone with its new number.
+
+When a pull request renumbers, adds or removes a roadmap milestone, update the GitHub milestones to match in the same task. For example, deferring Jira and Trello moved GitHub Issues from M4 to M3, so the `M4: GitHub Issues` milestone became `M3: GitHub Issues`.
 
 ## When a skill says "publish to the issue tracker"
 
