@@ -41,10 +41,19 @@ The Worker reads these at deploy time. Production values live in the GitHub envi
 | `TOKEN_ENCRYPTION_KEY` | secret | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts Provider tokens in D1. Changing it means reconnecting every Connection |
 | `LINEAR_PROVIDER` | variable | `fake` (sample workspaces, see [ADR 0007](../adr/0007-fake-linear-until-the-oauth-app-exists.md)) or `linear` |
 | `LINEAR_REDIRECT_URI` | variable | `https://padukan.ahargunyllib.dev/connections/linear/callback` |
-| `LINEAR_CLIENT_ID` | variable | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear` |
+| `LINEAR_CLIENT_ID` | variable | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear`. See [Linear OAuth app](#linear-oauth-app) |
 | `LINEAR_CLIENT_SECRET` | secret | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear` |
 
 Adding a required name is a breaking change for the deploy: put `!` in the pull request title and set the value before merging.
+
+### Linear OAuth app
+
+1. Create the app at `https://linear.app/settings/api/applications/new`, with two redirect URIs:
+   - `https://padukan.ahargunyllib.dev/connections/linear/callback`
+   - `http://localhost:3100/connections/linear/callback`
+2. Turn on **Public**, so every workspace can authorize it, not only the one that created it. See [Provider facts](../providers.md#linear-m1).
+3. Set `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` and `LINEAR_PROVIDER=linear` in the `production` environment, then run `gh workflow run deploy-api.yml`.
+4. Disconnect any Connections made with the fake. Their tokens do not work against the real Linear.
 
 ## A pull request is done when it has
 

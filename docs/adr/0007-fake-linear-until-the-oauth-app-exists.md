@@ -11,6 +11,8 @@ Only the HTTP layer is fake. GraphQL documents, response decoding, error mapping
 
 **Revisit when:** the real Linear OAuth app is configured. Production then switches to `linear`, and `fake` stays for local work and tests.
 
+**Update 2026-12-11:** the OAuth app exists, and production runs `LINEAR_PROVIDER=linear`. `fake` stays the default for local work and tests.
+
 ## Considered Options
 
 - **Wait for the OAuth app before deploying M1.** Rejected: every pull request deploys, and M1 is several pull requests. Each one would ship code that production could not run.

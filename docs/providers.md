@@ -25,6 +25,7 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
   - A lost refresh response can be retried with the same refresh token within 30 minutes.
 - Scopes: `read`, `write`. Optional narrower scopes: `issues:create`, `comments:create`. Use `actor=user` so Actions appear as the user.
 - **One grant covers one workspace.** Send `prompt=consent` so the user can pick another workspace when adding a second Linear Connection.
+- **The OAuth app must be Public** to connect any workspace other than the one that created it. A private app only works in its own workspace. Anywhere else, Linear's consent page says "Could not find OAuth client with clientId …". Turn on Public in the app's settings at `https://linear.app/settings/api/applications`. The client ID and secret stay the same.
 
 **API**
 
