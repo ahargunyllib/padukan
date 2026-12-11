@@ -54,7 +54,7 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
 - Signature: `Linear-Signature` header, HMAC-SHA256 of the raw body. Reject a `Linear-Timestamp` more than 1 minute off.
 - Retries after 1 min, 1 h and 6 h.
 
-## Jira Cloud (M3)
+## Jira Cloud (deferred)
 
 **Auth: OAuth 2.0 (3LO)**
 
@@ -114,7 +114,7 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
 - Signature: `X-Hub-Signature-256` (HMAC-SHA256).
 - **GitHub does not retry failed deliveries automatically.** Keep the polling safety net even after webhooks arrive.
 
-## Trello (M7)
+## Trello (deferred)
 
 **Auth: OAuth 2.0 (3LO), GA since 2026-09-15**
 
