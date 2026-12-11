@@ -12,7 +12,6 @@ import {
   Connection,
   ConnectionId,
   ConnectionNotFound,
-  DAY_PLAN_LIMIT,
   DayPlan,
   DayPlanFull,
   Issue,
@@ -477,21 +476,8 @@ export const handlers = PadukanToolkit.toLayer(
         issueId: id,
       }) {
         const userId = yield* currentUserId;
-        const plan = yield* dayPlans.get({ userId, date });
 
-        if (plan.issueIds.includes(id)) {
-          return plan;
-        }
-
-        if (plan.issueIds.length >= DAY_PLAN_LIMIT) {
-          return yield* new DayPlanFull({ limit: DAY_PLAN_LIMIT });
-        }
-
-        return yield* dayPlans.set({
-          userId,
-          date,
-          issueIds: [...plan.issueIds, id],
-        });
+        return yield* dayPlans.add({ userId, date, issueIds: [id] });
       }),
       remind_me: Effect.fn("mcp.remindMe")(function* ({
         issueIds: ids,

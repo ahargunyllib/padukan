@@ -24,6 +24,9 @@ export const RemindPayload = Schema.Struct({
 
 export type RemindPayload = typeof RemindPayload.Type;
 
+/** Adds Issues to the end of a date's Day Plan, as wrapping up the day does. */
+export const AddPayload = Schema.Struct({ issueIds: IssueIdBatch });
+
 export class DayPlansApiGroup extends HttpApiGroup.make("dayPlans")
   .add(
     HttpApiEndpoint.get("get", "/api/day-plans/:date", {
@@ -39,6 +42,16 @@ export class DayPlansApiGroup extends HttpApiGroup.make("dayPlans")
       payload: Schema.Struct({ issueIds: PlanIssueIds }),
       success: DayPlan,
       error: IssueNotFound,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    // An Issue already in the plan stays where it is. DayPlanFull, and
+    // nothing changes, when the rest don't fit.
+    HttpApiEndpoint.post("add", "/api/day-plans/:date/add", {
+      params: { date: PlanDate },
+      payload: AddPayload,
+      success: DayPlan,
+      error: [IssueNotFound, DayPlanFull],
     }).middleware(RequireAuth)
   )
   .add(

@@ -183,6 +183,13 @@ export const shortcuts = {
     group: "View",
     where: "Today",
   },
+  wrapUp: {
+    keys: ["⇧W"],
+    label:
+      "Wrap up the day: review today's Day Plan, move what's left to tomorrow",
+    group: "View",
+    where: "Today",
+  },
   planDue: {
     keys: ["⇧D"],
     label: "Plan every Issue due today or overdue",

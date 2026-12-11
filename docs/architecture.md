@@ -241,6 +241,7 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 | `POST /api/issues` | Create an Issue in a Source, assigned to the Identity |
 | `GET /api/day-plans/:date` | One date's Day Plan, in order, with the unfinished Issues of the last Day Plan before it and the Issues due by then that it doesn't hold, from D1 |
 | `PUT /api/day-plans/:date` | Replace one date's Day Plan with these Issues, in this order |
+| `POST /api/day-plans/:date/add` | Add Issues to the end of that Day Plan, keeping the ones already in it; the Wrap-up moves unfinished Issues to tomorrow with it |
 | `POST /api/day-plans/:date/remind` | Remind me: add Issues to the end of that Day Plan and snooze them until the date starts |
 | `GET /api/access-tokens` | The User's Access Tokens, without their secrets |
 | `POST /api/access-tokens` | Create an Access Token. The response is the only place its secret appears |

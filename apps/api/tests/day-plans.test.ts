@@ -329,4 +329,38 @@ describe("Day Plan store", () => {
       "2026-12-11"
     );
   });
+
+  it("adds Issues after the planned ones, keeps a planned one where it is, and refuses what doesn't fit", async () => {
+    const { issues, run, sqlite } = setup();
+
+    await run((store) =>
+      store.set({ userId: me, date: today, issueIds: [issues.open] })
+    );
+
+    const added = await run((store) =>
+      store.add({
+        userId: me,
+        date: today,
+        issueIds: [issues.other, issues.open],
+      })
+    );
+
+    expect(added.issueIds).toStrictEqual([issues.open, issues.other]);
+
+    const filler = Array.from({ length: DAY_PLAN_LIMIT - 2 }, (_, n) =>
+      seedIssue(sqlite, 200 + n, 1, "todo")
+    );
+
+    await run((store) =>
+      store.add({ userId: me, date: today, issueIds: filler })
+    );
+
+    const refused = await run((store) =>
+      Effect.flip(
+        store.add({ userId: me, date: today, issueIds: [issues.finished] })
+      )
+    );
+
+    expect(refused._tag).toBe("DayPlanFull");
+  });
 });

@@ -36,6 +36,7 @@ import { AppRoute } from "#routes";
 import type { IssuesRoute } from "#routes";
 
 import { IssuesViewEvents, IssuesViewNoDeps } from "./issues-view.ts";
+import { WrapUpDialog, WrapUpEvents } from "./wrap-up-dialog.ts";
 
 const today = PlanDate.make("2026-12-11");
 const yesterday = PlanDate.make("2026-12-10");
@@ -321,6 +322,34 @@ describe("Today's Due group", () => {
               issues: [one, two, three, five, six],
               due: [],
             });
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Wrapping up the day", () => {
+  it("opens the review with ⇧W, and says where the Issues went", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(todayRoute));
+          s.loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "W", shift: true })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
+            .childEmit(
+              WrapUpDialog,
+              "wrap-up",
+              WrapUpEvents.Moved({ text: "Moved 1 Issue to Saturday." })
+            )
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .resolve(RestoreFocus, Component.noop)
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(Locator.text("Moved 1 Issue to Saturday."))
+            .toExist();
         })
       )
     ).not.toThrow();

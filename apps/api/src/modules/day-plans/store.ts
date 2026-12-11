@@ -39,6 +39,16 @@ export interface StoreShape {
     readonly issueIds: readonly IssueId[];
   }) => Effect.Effect<DayPlan, IssueNotFound>;
   /**
+   * Adds the Issues to the end of the date's Day Plan, where one already in
+   * it stays. Fails with DayPlanFull, and changes nothing, when they don't
+   * fit.
+   */
+  readonly add: (input: {
+    readonly userId: UserId;
+    readonly date: PlanDate;
+    readonly issueIds: readonly IssueId[];
+  }) => Effect.Effect<DayPlan, IssueNotFound | DayPlanFull>;
+  /**
    * Remind me (ADR 0013): adds the Issues to the end of the date's Day Plan,
    * where one already in it stays, and snoozes them until `until`. Fails
    * with DayPlanFull, and changes nothing, when they don't fit.
@@ -167,20 +177,28 @@ export const make = Effect.gen(function* () {
       Effect.catchTag("SqlError", persistenceDefect("dayPlans.store.set"))
     );
 
+  const add: StoreShape["add"] = ({ userId, date, issueIds }) =>
+    Effect.gen(function* () {
+      const plan = yield* get({ userId, date });
+      const ids = [...new Set([...plan.issueIds, ...issueIds])];
+
+      if (ids.length > DAY_PLAN_LIMIT) {
+        return yield* new DayPlanFull({ limit: DAY_PLAN_LIMIT });
+      }
+
+      return ids.length === plan.issueIds.length
+        ? plan
+        : yield* set({ userId, date, issueIds: ids });
+    });
+
   return Store.of({
     get,
     set,
+    add,
     remind: ({ userId, date, issueIds, until }) =>
       Effect.gen(function* () {
-        const plan = yield* get({ userId, date });
-        const ids = [...new Set([...plan.issueIds, ...issueIds])];
-
-        if (ids.length > DAY_PLAN_LIMIT) {
-          return yield* new DayPlanFull({ limit: DAY_PLAN_LIMIT });
-        }
-
-        // `set` checks every Issue is the User's before this snoozes them.
-        yield* set({ userId, date, issueIds: ids });
+        // `add` checks every Issue is the User's before this snoozes them.
+        yield* add({ userId, date, issueIds });
 
         yield* d1`UPDATE issue SET snoozed = 1,
               snoozed_until = ${DateTime.formatIso(until)}

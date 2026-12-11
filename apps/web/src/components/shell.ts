@@ -142,6 +142,7 @@ const PaletteCommand = Schema.Literals([
   "moveDown",
   "carryOver",
   "planDue",
+  "wrapUp",
   "filter",
   "search",
   "clearFilters",
@@ -214,6 +215,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
   fromShortcut("moveDown", shortcuts.moveDown, "today"),
   fromShortcut("carryOver", shortcuts.carryOver, "today"),
   fromShortcut("planDue", shortcuts.planDue, "today"),
+  fromShortcut("wrapUp", shortcuts.wrapUp, "today"),
   fromShortcut("filter", shortcuts.filter, "filtered"),
   fromShortcut("search", shortcuts.search, "filtered"),
   {

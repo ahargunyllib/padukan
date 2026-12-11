@@ -60,6 +60,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Leftover**: The unfinished **Issues** of the last **Day Plan** before today that aren't in today's yet. Today offers to carry them over. _Avoid_: Backlog, rollover, spillover
 
+**Wrap-up**: The end-of-day review of today's **Day Plan**: what got done and what is unfinished. It can add the unfinished **Issues** to tomorrow's **Day Plan**; today's stays as it was. _Avoid_: Shutdown, review, end of day
+
 **Due**: The open **Issues** assigned to the **Identity** whose due date, as their **Provider** reports it, is today or earlier, and that aren't in today's **Day Plan** or snoozed. Today lists them under the plan, so they can be planned one by one or all at once. _Avoid_: Overdue, deadline, SLA
 
 **Unread**: An **Issue** whose **Status**, assignee or **Comments** someone else changed since the **User** last read it, or that just came back from a **Snooze** on its date. Opening its details or `u` reads it. Read state is Padukan's own data, like a **Day Plan**, and never reaches the **Provider**. _Avoid_: New, updated, notification, seen
