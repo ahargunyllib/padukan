@@ -83,6 +83,11 @@ const AppNavigation = Router.navigable(AppRoute);
 export const ShellMessage = UiSchema.TaggedEnum({
   PressedOpenPalette: {},
   PressedOpenHelp: {},
+  PressedToggleNav: {},
+  PressedCloseNav: {},
+  ClickedNavLink: {},
+  ChangedPointer: { touch: Schema.Boolean },
+  ChangedNarrow: { narrow: Schema.Boolean },
   PressedClose: {},
   PressedGoToMyIssues: {},
   PressedGoToUnassigned: {},
@@ -121,6 +126,24 @@ const hintEvents: HintEvents<typeof ShellMessage.Type> = {
 };
 
 const HelpDialog = Html.ref("HelpDialog", "section");
+
+const NavDrawer = Html.ref("NavDrawer", "div");
+
+const NavToggle = Html.ref("NavToggle", "button");
+
+/** The drawer takes focus as it opens, so Tab and a screen reader start in it. */
+const focusNav = HtmlCommand.focus(NavDrawer, () => ShellMessage.MovedFocus());
+
+/** Closing the drawer hands focus back to the button that opened it. */
+const focusNavToggle = HtmlCommand.focus(NavToggle, () =>
+  ShellMessage.MovedFocus()
+);
+
+/** Where the sidebar becomes a top bar and a drawer, as in `styles.css`. */
+const NARROW = "(max-width: 720px)";
+
+/** A finger, not a mouse, is the main pointer. */
+const TOUCH = "(pointer: coarse)";
 
 /** Help has no field, so focus moves onto the dialog itself. */
 const focusHelp = HtmlCommand.focus(HelpDialog, () =>
@@ -184,6 +207,8 @@ interface PaletteCommandEntry {
   readonly shortcut: Shortcut | undefined;
   readonly group: ShortcutGroup;
   readonly scope: PaletteScope;
+  /** It acts on the focused Issue, which a touch screen doesn't show. */
+  readonly focused: boolean;
 }
 
 /** A command with a shortcut sits in the shortcut's group, as in help. */
@@ -197,6 +222,7 @@ const fromShortcut = (
   shortcut,
   group: shortcut.group,
   scope,
+  focused: shortcut.group === "Focused Issue",
 });
 
 const VIEW_GROUP: ShortcutGroup = "View";
@@ -232,6 +258,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
     shortcut: undefined,
     group: VIEW_GROUP,
     scope: "filtered",
+    focused: false,
   },
   {
     value: "saveView",
@@ -239,14 +266,19 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
     shortcut: undefined,
     group: VIEW_GROUP,
     scope: "filtered",
+    focused: false,
   },
-  fromShortcut("collapseGroup", shortcuts.collapseGroup, "filtered"),
+  {
+    ...fromShortcut("collapseGroup", shortcuts.collapseGroup, "filtered"),
+    focused: true,
+  },
   {
     value: "expandGroups",
     label: "Expand all groups",
     shortcut: undefined,
     group: VIEW_GROUP,
     scope: "filtered",
+    focused: false,
   },
   fromShortcut("goToMyIssues", shortcuts.goToMyIssues, "always"),
   fromShortcut("goToToday", shortcuts.goToToday, "always"),
@@ -264,6 +296,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
     shortcut: undefined,
     group: GENERAL_GROUP,
     scope: "always",
+    focused: false,
   },
 ];
 
@@ -365,18 +398,32 @@ const inScope = (scope: PaletteScope, route: AppRoute) => {
   }
 };
 
+/** On a touch screen the palette is for moving around, so Go to leads. */
+const touchGroupOrder: readonly string[] = [GO_TO_GROUP, VIEW_GROUP];
+
+const touchRank = (item: FilterMenuItem) => {
+  const rank = touchGroupOrder.indexOf(item.group ?? "");
+
+  return rank === -1 ? touchGroupOrder.length : rank;
+};
+
 /**
  * The commands the palette offers on `route`: an Action on an Issue only
  * in an Issues View, and a display or filter pick only where the View has
  * them. Each shows its shortcut, which is how people learn it.
+ *
+ * On a touch screen no Issue is focused, so the commands that act on one
+ * stay out: an Issue's menu and detail panel carry them there. Go to comes
+ * first.
  */
 export const paletteItems = (
   mod: ModKey,
-  route: AppRoute
+  route: AppRoute,
+  touch = false
 ): readonly FilterMenuItem[] => {
   const items = paletteCommands.flatMap(
-    ({ value, label, shortcut, group, scope }): FilterMenuItem[] => {
-      if (!inScope(scope, route)) {
+    ({ value, label, shortcut, group, scope, focused }): FilterMenuItem[] => {
+      if (!inScope(scope, route) || (touch && focused)) {
         return [];
       }
 
@@ -392,35 +439,37 @@ export const paletteItems = (
   // Display picks sit with the View's other commands, before "Go to".
   const goTo = items.findIndex((item) => item.group === GO_TO_GROUP);
 
-  return inScope("filtered", route)
+  const all = inScope("filtered", route)
     ? [...items.slice(0, goTo), ...displayCommands, ...items.slice(goTo)]
     : items;
+
+  return touch ? all.toSorted((a, b) => touchRank(a) - touchRank(b)) : all;
 };
 
 const isIssueRequest = Schema.is(IssueRequest.fields.action);
 
-/** Scrolls the strip so its current link shows, clear of the end fade. */
-const revealCurrent = (strip: HTMLElement) => {
-  const link = strip.querySelector('[aria-current="page"]');
+/** Scrolls the sidebar's list so its current link shows. */
+const revealCurrent = (list: HTMLElement) => {
+  const link = list.querySelector('[aria-current="page"]');
 
-  if (link === null || strip.scrollWidth <= strip.clientWidth) {
+  if (link === null || list.scrollHeight <= list.clientHeight) {
     return;
   }
 
-  const box = strip.getBoundingClientRect();
+  const box = list.getBoundingClientRect();
   const at = link.getBoundingClientRect();
 
-  if (at.left < box.left) {
-    strip.scrollLeft += at.left - box.left;
-  } else if (at.right > box.right) {
-    strip.scrollLeft += at.right - box.right + 24;
+  if (at.top < box.top) {
+    list.scrollTop += at.top - box.top;
+  } else if (at.bottom > box.bottom) {
+    list.scrollTop += at.bottom - box.bottom;
   }
 };
 
 /**
- * On a narrow screen the Views scroll sideways in one strip. This keeps the
- * current View's link in it, so the strip shows where you are. It watches
- * the strip, as Followed Sources arrive after the strip mounts.
+ * With many Followed Sources the sidebar's list scrolls. This keeps the
+ * current View's link in it, so the list shows where you are. It watches
+ * the list, as Followed Sources arrive after the list mounts.
  */
 export const RevealCurrentView = Mount.make(
   "RevealCurrentView",
@@ -492,10 +541,13 @@ const viewLink = (
   }
 ) =>
   withHint(
-    h.a.class("view-link").attrs({
-      href: options.href,
-      "aria-current": options.current ? "page" : undefined,
-    }),
+    h.a
+      .class("view-link")
+      .attrs({
+        href: options.href,
+        "aria-current": options.current ? "page" : undefined,
+      })
+      .on("click", ShellMessage.ClickedNavLink()),
     hint(
       `hint-view-${options.label.toLowerCase().replaceAll(" ", "-")}`,
       `Go to ${options.label}`,
@@ -625,6 +677,10 @@ export const Shell = Html.component({
     hint: Hover(Hint),
     /** An Issues View's modal menu is open, so the sidebar is inert. */
     viewMenuOpen: Schema.Boolean,
+    /** On a narrow screen, the sidebar's drawer is open. */
+    navOpen: Schema.Boolean,
+    /** A finger is the main pointer, so the palette leaves out focus. */
+    touch: Schema.Boolean,
   }),
   message: ShellMessage,
 }).make({
@@ -650,17 +706,37 @@ export const Shell = Html.component({
     today: $.props.today,
     hint: noHover,
     viewMenuOpen: false,
+    navOpen: false,
+    touch: false,
   }),
   update: {
-    PressedOpenPalette: ($) => $.evolve({ overlay: "palette", flash: null }),
-    PressedCreate: ($) => $.evolve({ overlay: "create", flash: null }),
+    PressedOpenPalette: ($) =>
+      $.evolve({ overlay: "palette", flash: null, navOpen: false }),
+    PressedCreate: ($) =>
+      $.evolve({ overlay: "create", flash: null, navOpen: false }),
+    PressedToggleNav: ($) =>
+      $.model.navOpen
+        ? $.evolve({ navOpen: false }).run(focusNavToggle)
+        : $.evolve({ navOpen: true }).run(focusNav),
+    PressedCloseNav: ($) =>
+      $.model.navOpen
+        ? $.evolve({ navOpen: false }).run(focusNavToggle)
+        : $.model,
+    // Following a link closes the drawer, even to the page already shown.
+    ClickedNavLink: ($) =>
+      $.model.navOpen ? $.evolve({ navOpen: false }) : $.model,
+    ChangedPointer: ($, { touch }) => $.evolve({ touch }),
+    // Widened past a phone, the sidebar shows in place.
+    ChangedNarrow: ($, { narrow }) =>
+      narrow || !$.model.navOpen ? $.model : $.evolve({ navOpen: false }),
     CreatedIssue: ($, { issue, sourceId }) =>
       $.evolve({
         overlay: "none",
         lastSourceId: sourceId,
         flash: `Created ${issue.key}: ${issue.title}`,
       }).run(goToMyIssues($.model.myIssues), restoreFocus),
-    PressedOpenHelp: ($) => $.evolve({ overlay: "help" }).run(focusHelp),
+    PressedOpenHelp: ($) =>
+      $.evolve({ overlay: "help", navOpen: false }).run(focusHelp),
     PressedClose: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PressedGoToMyIssues: ($) =>
       $.evolve({ overlay: "none" }).run(goToMyIssues($.model.myIssues)),
@@ -823,8 +899,8 @@ export const Shell = Html.component({
     ChangedRoute: ($, { route, previous }) => {
       const next =
         viewKeyOf(route) === viewKeyOf(previous)
-          ? $.model
-          : { ...$.model, viewMenuOpen: false };
+          ? { ...$.model, navOpen: false }
+          : { ...$.model, viewMenuOpen: false, navOpen: false };
 
       return route._tag === "MyIssues"
         ? $.set({ ...next, myIssues: withoutSignInError(route) })
@@ -852,6 +928,16 @@ export const Shell = Html.component({
   head: ($) =>
     $.props.route._tag === "NotFound" ? [Head.title("Page not found")] : [],
   subscriptions: ({ model }) => [
+    HtmlSubscription.onMediaQuery(TOUCH, (touch) =>
+      ShellMessage.ChangedPointer({ touch })
+    ),
+    ...(model.navOpen
+      ? [
+          HtmlSubscription.onMediaQuery(NARROW, (narrow) =>
+            ShellMessage.ChangedNarrow({ narrow })
+          ),
+        ]
+      : []),
     ...hoverSubscriptions("hint", model.hint, {
       delay: HINT_DELAY,
       onElapsed: ShellMessage.ElapsedHint(),
@@ -873,6 +959,9 @@ export const Shell = Html.component({
         message: ShellMessage.PressedOpenPalette(),
         whileTyping: true,
       },
+      ...(model.overlay === "none" && model.navOpen
+        ? [{ key: "Escape", message: ShellMessage.PressedCloseNav() }]
+        : []),
       ...(model.overlay === "none"
         ? [
             { key: "?", shift: true, message: ShellMessage.PressedOpenHelp() },
@@ -953,12 +1042,31 @@ export const Shell = Html.component({
       // inert, so Tab stays in it and a screen reader reads only it.
       h.header
         .class("sidebar")
-        .attr("inert", blocked || model.viewMenuOpen ? "" : undefined)
+        .attrs({
+          inert: blocked || model.viewMenuOpen ? "" : undefined,
+          "data-nav": model.navOpen ? "open" : undefined,
+        })
         .children(
-          h.a
-            .class("brand")
-            .attr("href", AppRoute.MyIssues.href({}))
-            .children("Padukan"),
+          h.div.class("sidebar-top").children(
+            // Only on a narrow screen, where the sidebar is a drawer.
+            h.button
+              .ref(NavToggle)
+              .class("nav-toggle")
+              .attrs({
+                type: "button",
+                "aria-label": "Menu",
+                "aria-expanded": model.navOpen ? "true" : "false",
+                "aria-controls": "sidebar-drawer",
+              })
+              .on("click", ShellMessage.PressedToggleNav())
+              .children(
+                h.span.class("nav-toggle-icon").attr("aria-hidden", "true")
+              ),
+            h.a
+              .class("brand")
+              .attr("href", AppRoute.MyIssues.href({}))
+              .children("Padukan")
+          ),
           h.div.class("sidebar-actions").children(
             sidebarButton(h, {
               className: "sidebar-button sidebar-button-new",
@@ -968,119 +1076,140 @@ export const Shell = Html.component({
               message: ShellMessage.PressedCreate(),
             }),
             sidebarButton(h, {
-              className: "sidebar-button",
+              className: "sidebar-button sidebar-button-commands",
               label: "Commands",
               shortcut: shortcuts.palette,
               mod: h.props.mod,
               message: ShellMessage.PressedOpenPalette(),
             })
           ),
-          // One strip that scrolls sideways on a narrow screen.
+          // Beside the View on a wide screen; a drawer on a narrow one.
           h.div
-            .class("sidebar-nav")
-            .onMount(RevealCurrentView())
+            .ref(NavDrawer)
+            .class("sidebar-drawer")
+            .attrs({ id: "sidebar-drawer", tabindex: "-1" })
             .children(
-              h.nav
-                .class("views")
-                .attr("aria-label", "Views")
+              // Scrolls on its own once many Sources are followed.
+              h.div
+                .class("sidebar-nav")
+                .onMount(RevealCurrentView())
                 .children(
-                  viewLink(h, {
-                    href: AppRoute.print(model.myIssues),
-                    label: "My Issues",
-                    current: h.props.route._tag === "MyIssues",
-                    shortcut: shortcuts.goToMyIssues,
-                    unreadCount: true,
+                  h.nav
+                    .class("views")
+                    .attr("aria-label", "Views")
+                    .children(
+                      viewLink(h, {
+                        href: AppRoute.print(model.myIssues),
+                        label: "My Issues",
+                        current: h.props.route._tag === "MyIssues",
+                        shortcut: shortcuts.goToMyIssues,
+                        unreadCount: true,
+                      }),
+                      viewLink(h, {
+                        href: AppRoute.Today.href({}),
+                        label: "Today",
+                        current: h.props.route._tag === "Today",
+                        shortcut: shortcuts.goToToday,
+                      }),
+                      viewLink(h, {
+                        href: AppRoute.NeedsReply.href({}),
+                        label: "Needs reply",
+                        current: h.props.route._tag === "NeedsReply",
+                        shortcut: shortcuts.goToNeedsReply,
+                      }),
+                      viewLink(h, {
+                        href: AppRoute.Unassigned.href({}),
+                        label: "Unassigned",
+                        current: h.props.route._tag === "Unassigned",
+                        shortcut: shortcuts.goToUnassigned,
+                      }),
+                      viewLink(h, {
+                        href: AppRoute.Snoozed.href({}),
+                        label: "Snoozed",
+                        current: h.props.route._tag === "Snoozed",
+                        shortcut: shortcuts.goToSnoozed,
+                      })
+                    ),
+                  SavedViewsNav(h, {
+                    props: {
+                      current: isIssuesRoute(h.props.route)
+                        ? h.props.route
+                        : null,
+                    },
+                    onEmit: { Picked: () => ShellMessage.ClickedNavLink() },
                   }),
-                  viewLink(h, {
-                    href: AppRoute.Today.href({}),
-                    label: "Today",
-                    current: h.props.route._tag === "Today",
-                    shortcut: shortcuts.goToToday,
+                  FollowedSourcesNav(h, {
+                    props: {
+                      current:
+                        h.props.route._tag === "Source"
+                          ? h.props.route.params.id
+                          : null,
+                    },
+                    onEmit: { Picked: () => ShellMessage.ClickedNavLink() },
                   }),
-                  viewLink(h, {
-                    href: AppRoute.NeedsReply.href({}),
-                    label: "Needs reply",
-                    current: h.props.route._tag === "NeedsReply",
-                    shortcut: shortcuts.goToNeedsReply,
-                  }),
-                  viewLink(h, {
-                    href: AppRoute.Unassigned.href({}),
-                    label: "Unassigned",
-                    current: h.props.route._tag === "Unassigned",
-                    shortcut: shortcuts.goToUnassigned,
-                  }),
-                  viewLink(h, {
-                    href: AppRoute.Snoozed.href({}),
-                    label: "Snoozed",
-                    current: h.props.route._tag === "Snoozed",
-                    shortcut: shortcuts.goToSnoozed,
-                  })
+                  // The pages that set Padukan up, apart from the Issue Views.
+                  h.nav
+                    .class("views sidebar-settings")
+                    .attr("aria-label", "Settings")
+                    .children(
+                      viewLink(h, {
+                        href: AppRoute.Sources.href({}),
+                        label: "Sources",
+                        current: h.props.route._tag === "Sources",
+                        shortcut: shortcuts.goToSources,
+                      }),
+                      viewLink(h, {
+                        href: AppRoute.Connections.href({}),
+                        label: "Connections",
+                        current:
+                          h.props.route._tag === "Connections" ||
+                          h.props.route._tag === "Connection",
+                        shortcut: shortcuts.goToConnections,
+                      }),
+                      viewLink(h, {
+                        href: AppRoute.AccessTokens.href({}),
+                        label: "MCP",
+                        current: h.props.route._tag === "AccessTokens",
+                        shortcut: shortcuts.goToMcp,
+                      })
+                    )
                 ),
-              SavedViewsNav(h, {
-                props: {
-                  current: isIssuesRoute(h.props.route) ? h.props.route : null,
-                },
-              }),
-              FollowedSourcesNav(h, {
-                props: {
-                  current:
-                    h.props.route._tag === "Source"
-                      ? h.props.route.params.id
-                      : null,
-                },
-              }),
-              // The pages that set Padukan up, apart from the Issue Views.
-              h.nav
-                .class("views sidebar-settings")
-                .attr("aria-label", "Settings")
-                .children(
-                  viewLink(h, {
-                    href: AppRoute.Sources.href({}),
-                    label: "Sources",
-                    current: h.props.route._tag === "Sources",
-                    shortcut: shortcuts.goToSources,
-                  }),
-                  viewLink(h, {
-                    href: AppRoute.Connections.href({}),
-                    label: "Connections",
-                    current:
-                      h.props.route._tag === "Connections" ||
-                      h.props.route._tag === "Connection",
-                    shortcut: shortcuts.goToConnections,
-                  }),
-                  viewLink(h, {
-                    href: AppRoute.AccessTokens.href({}),
-                    label: "MCP",
-                    current: h.props.route._tag === "AccessTokens",
-                    shortcut: shortcuts.goToMcp,
-                  })
+              h.div.class("sidebar-footer").children(
+                SyncDriver(h, {}),
+                sidebarButton(h, {
+                  className: "sidebar-button sidebar-button-shortcuts",
+                  label: shortcuts.help.label,
+                  shortcut: shortcuts.help,
+                  mod: h.props.mod,
+                  message: ShellMessage.PressedOpenHelp(),
+                }),
+                h.div.class("account").children(
+                  h.span
+                    .class("user")
+                    .attr("title", h.props.user.name)
+                    .children(h.props.user.name),
+                  h.button
+                    .class("link-button")
+                    .attr("type", "button")
+                    .on("click", ShellMessage.ClickedSignOut())
+                    .children(
+                      h.isRunning(SignOut) ? "Signing out…" : "Sign out"
+                    )
                 )
+              )
             ),
-          h.div.class("sidebar-footer").children(
-            SyncDriver(h, {}),
-            sidebarButton(h, {
-              className: "sidebar-button sidebar-button-shortcuts",
-              label: shortcuts.help.label,
-              shortcut: shortcuts.help,
-              mod: h.props.mod,
-              message: ShellMessage.PressedOpenHelp(),
-            }),
-            h.div.class("account").children(
-              h.span
-                .class("user")
-                .attr("title", h.props.user.name)
-                .children(h.props.user.name),
-              h.button
-                .class("link-button")
-                .attr("type", "button")
-                .on("click", ShellMessage.ClickedSignOut())
-                .children(h.isRunning(SignOut) ? "Signing out…" : "Sign out")
-            )
-          )
+          // Inside the header, which stacks on its own, so the drawer is
+          // above it. Last, so opening it doesn't move the drawer.
+          model.navOpen
+            ? h.div
+                .class("sidebar-scrim")
+                .attr("aria-hidden", "true")
+                .on("click", ShellMessage.PressedCloseNav())
+            : null
         ),
       h.div
         .class("content")
-        .attr("inert", blocked ? "" : undefined)
+        .attr("inert", blocked || model.navOpen ? "" : undefined)
         .children(
           // Both live regions stay mounted, so a screen reader hears each
           // message that appears in them.
@@ -1158,7 +1287,7 @@ export const Shell = Html.component({
             CommandPalette(h, {
               key: "palette",
               props: {
-                commands: paletteItems(h.props.mod, h.props.route),
+                commands: paletteItems(h.props.mod, h.props.route, model.touch),
                 pages: displayPages(model.display),
               },
               onEmit: {

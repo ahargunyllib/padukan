@@ -10,12 +10,18 @@ import { isCurrentSavedView, savedViewHref } from "#domain/saved-view";
 import { IssuesRoute } from "#routes";
 
 const SavedViewsNavMessage = UiSchema.TaggedEnum({
+  ClickedView: {},
   ClickedDelete: { id: SavedViewId },
   Deleted: {},
   FailedDelete: {},
 });
 
 const Message = SavedViewsNavMessage;
+
+export const SavedViewsNavEvents = UiSchema.TaggedEnum({
+  /** A Saved View's link was followed, so a drawer holding it can close. */
+  Picked: {},
+});
 
 /**
  * The sidebar's Saved Views, each a link to its View with its Filter and
@@ -27,10 +33,12 @@ export const SavedViewsNavNoDeps = Html.component({
   props: Schema.Struct({ current: Schema.NullOr(IssuesRoute) }),
   model: Schema.Struct({ failed: Schema.Boolean }),
   message: SavedViewsNavMessage,
+  events: SavedViewsNavEvents,
   queries: { views: { query: ListSavedViews, args: () => ({}) } },
 }).make({
   init: () => ({ failed: false }),
   update: {
+    ClickedView: ($) => $.emit(SavedViewsNavEvents.Picked()),
     ClickedDelete: ($, { id }) =>
       $.evolve({ failed: false }).run(
         DeleteSavedView.make({ params: { id } }).pipe(
@@ -76,6 +84,7 @@ export const SavedViewsNavNoDeps = Html.component({
                           ? "page"
                           : undefined,
                       })
+                      .on("click", Message.ClickedView())
                       .children(
                         h.span.attr("title", view.name).children(view.name)
                       ),

@@ -19,6 +19,10 @@ import { defaultDisplay } from "#domain/issue-view";
 import { AppRoute } from "#routes";
 
 import { CommandPalette, CommandPaletteEvents } from "./command-palette.ts";
+import {
+  FollowedSourcesNav,
+  FollowedSourcesNavEvents,
+} from "./followed-sources-nav.ts";
 import { IssuesView, IssuesViewEvents } from "./issues-view.ts";
 import { paletteItems, RevealCurrentView, Shell } from "./shell.ts";
 
@@ -43,6 +47,12 @@ const scene = (effect: Effect.Effect<void, never, Scope.Scope>) => () => {
 };
 
 const help = HtmlLocator.role("dialog", { name: "Keyboard shortcuts" });
+
+const menu = HtmlLocator.role("button", { name: "Menu" });
+
+const sidebar = Locator.className("sidebar");
+
+const content = Locator.className("content");
 
 // The skip link handles its own click, and the Views strip keeps its
 // current link in sight, for as long as the Shell shows.
@@ -138,9 +148,65 @@ describe(Shell, () => {
     ).not.toThrow();
   });
 
-  it("makes the sidebar inert while a View's menu is open", () => {
-    const sidebar = Locator.className("sidebar");
+  it("opens the drawer from Menu and closes it with Escape", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* shell;
+          s.click(menu)
+            .resolve(HtmlCommand.Focus, { found: true })
+            .expect(sidebar)
+            .toHaveAttribute("data-nav", "open")
+            .expect(menu)
+            .toHaveAttribute("aria-expanded", "true")
+            // The View under the drawer leaves the Tab order.
+            .expect(content)
+            .toHaveAttribute("inert", "")
+            .fireDocument("keydown", { key: "Escape" })
+            // Focus goes back to Menu.
+            .resolve(HtmlCommand.Focus, { found: true })
+            .expect(sidebar)
+            .toHaveAttribute("data-nav", false)
+            .expect(content)
+            .toHaveAttribute("inert", false);
+        })
+      )
+    ).not.toThrow();
+  });
 
+  it("closes the drawer when a Followed Source is picked", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* shell;
+          s.click(menu)
+            .resolve(HtmlCommand.Focus, { found: true })
+            .childEmit(FollowedSourcesNav, FollowedSourcesNavEvents.Picked())
+            .expect(sidebar)
+            .toHaveAttribute("data-nav", false);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("closes the drawer when the screen widens past a phone's", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* shell;
+          s.click(menu)
+            .resolve(HtmlCommand.Focus, { found: true })
+            .mediaQuery("(max-width: 720px)", false)
+            .expect(sidebar)
+            .toHaveAttribute("data-nav", false)
+            .expect(content)
+            .toHaveAttribute("inert", false);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("makes the sidebar inert while a View's menu is open", () => {
     expect(
       scene(
         Effect.gen(function* () {
@@ -209,5 +275,17 @@ describe(paletteItems, () => {
     expect(valuesOn(today)).toContain("page:sources");
     expect(valuesOn(today)).not.toContain("filter");
     expect(valuesOn(props.route)).not.toContain("carryOver");
+  });
+
+  it("leaves out Actions on the focused Issue on a touch screen, Go to first", () => {
+    const touch = paletteItems("⌘", props.route, true);
+
+    expect([...new Set(touch.map((item) => item.group))]).toStrictEqual([
+      "Go to",
+      "View",
+      "General",
+    ]);
+    expect(touch.map((item) => item.value)).not.toContain("collapseGroup");
+    expect(touch.map((item) => item.value)).toContain("createIssue");
   });
 });

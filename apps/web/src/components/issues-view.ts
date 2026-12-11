@@ -4154,7 +4154,10 @@ export const IssuesViewNoDeps = Html.component({
                         h.span
                           .class(`layout-icon layout-icon-${layout}`)
                           .attr("aria-hidden", "true"),
-                        layoutLabels[layout]
+                        // Hidden on a phone, where the icon stands for it.
+                        h.span
+                          .class("segmented-label")
+                          .children(layoutLabels[layout])
                       )
                   )
                 ),

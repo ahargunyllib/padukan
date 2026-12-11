@@ -405,8 +405,6 @@ export const CommandPaletteNoDeps = Html.component({
           items,
           selected: null,
           emptyText: emptyText(searching, matches),
-          // The palette is for typing: a command's name or an Issue's.
-          focusInputOnTouch: true,
         },
         onEmit,
       }),
