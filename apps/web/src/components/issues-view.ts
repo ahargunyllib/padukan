@@ -7,7 +7,7 @@ import type {
   StatusCategory,
 } from "@padukan/domain";
 import { DAY_PLAN_LIMIT, IssueId, PlanDate, Status } from "@padukan/domain";
-import { Option, Schema, Stream } from "effect";
+import { Function, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import {
@@ -16,6 +16,7 @@ import {
   HtmlKeyboard,
   HtmlSubscription,
 } from "effect/ui/html";
+import { ContextMenu } from "effect/ui/kit";
 
 import { FollowSource } from "#api/follow-source";
 import { GetDayPlan } from "#api/queries/get-day-plan";
@@ -25,12 +26,16 @@ import { ListSources } from "#api/queries/list-sources";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
 import { SyncConnection } from "#api/sync-connection";
+import type { IssueLayoutProps } from "#components/issue-layouts";
 import {
   FocusedIssue,
   IssueBoardView,
+  IssueHover,
   IssueListView,
+  issueOfRowId,
 } from "#components/issue-layouts";
 import { IssuePanel } from "#components/issue-panel";
+import { IssuePreview } from "#components/issue-preview";
 import { StatusMenu } from "#components/status-menu";
 import { OpenInNewTab } from "#domain/browser";
 import type { PlanChange } from "#domain/day-plan";
@@ -66,10 +71,28 @@ import {
   toggleFilter,
   valueLabel,
 } from "#domain/issue-view";
+import { providerNames } from "#domain/provider";
+import type { Shortcut } from "#domain/shortcut";
 import { ModKey, shortcuts } from "#domain/shortcut";
 import { isOpenCategory } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
 import { FilterMenu } from "#kit/filter-menu";
+import type { HintEvents, Hint as HintType } from "#kit/hover";
+import {
+  hoverCooled,
+  hoverElapsed,
+  hoverEntered,
+  Hint,
+  hint,
+  HINT_DELAY,
+  HintPopup,
+  Hover,
+  hoverSubscriptions,
+  HoverPopup,
+  hoverLeft,
+  noHover,
+  withHint,
+} from "#kit/hover";
 import { Keycaps } from "#kit/keycaps";
 import { SelectField } from "#kit/select";
 import { AppRoute, IssuesRoute } from "#routes";
@@ -94,6 +117,8 @@ export const IssueAction = Schema.Literals([
 ]);
 
 export type IssueAction = typeof IssueAction.Type;
+
+const isIssueAction = Schema.is(IssueAction);
 
 /** A palette pick for an Issues View. `seq` changes on every pick, so a repeat counts. */
 export const IssueRequest = Schema.Struct({
@@ -155,6 +180,17 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PressedShowMore: { group: Schema.String },
   SavedPlan: {},
   FailedPlan: {},
+  OpenedIssueMenu: { rowId: Schema.NullOr(Schema.String) },
+  EnteredHint: { hint: Hint },
+  LeftHint: { anchor: Schema.String },
+  ElapsedHint: {},
+  CooledHint: {},
+  EnteredIssue: { target: IssueHover },
+  LeftIssue: { anchor: Schema.String },
+  ElapsedPreview: {},
+  CooledPreview: {},
+  PlacedHover: {},
+  ClosedIssueMenu: {},
   ClickedFollow: { followed: Schema.Boolean },
   Followed: { followed: Schema.Boolean },
   FailedFollow: {},
@@ -167,6 +203,15 @@ export const IssuesViewEvents = UiSchema.TaggedEnum({
 });
 
 const SearchInput = Html.ref("IssueSearch", "input");
+
+/** What a tooltip in the View sends as the pointer comes and goes. */
+const hintEvents: HintEvents<typeof IssuesViewMessage.Type> = {
+  enter: (item) => Message.EnteredHint({ hint: item }),
+  leave: (anchor) => Message.LeftHint({ anchor }),
+};
+
+/** How long the pointer rests on an Issue before its preview opens. */
+const PREVIEW_DELAY = "700 millis";
 
 // Filters live in the URL, so a filtered View can be bookmarked or linked.
 
@@ -508,6 +553,237 @@ const planStep = (
     : null;
 };
 
+/** Names an Issue's Provider, for "Open in GitHub". */
+const providerNameOf = (
+  connections: readonly Connection[],
+  issue: Issue
+): string => {
+  const connection = connections.find((c) => c.id === issue.connectionId);
+
+  return connection === undefined
+    ? "Provider"
+    : providerNames[connection.provider];
+};
+
+/** One entry of an Issue's right-click menu: an Action and its key. */
+interface IssueMenuItem {
+  readonly value: IssueAction;
+  readonly label: string;
+  readonly shortcut: Shortcut;
+  readonly disabled?: boolean;
+}
+
+/**
+ * What an Issue's right-click menu offers, in groups: the same Actions as
+ * the keys, so the pointer reaches each one too.
+ */
+const issueMenuGroups = (options: {
+  readonly route: IssuesRoute;
+  readonly data: ViewData;
+  readonly issue: Issue;
+  readonly providerName: string;
+}): readonly (readonly IssueMenuItem[])[] => {
+  const { data, issue } = options;
+  const planned = plannedSet(data).has(issue.id);
+  const index = data.rows.findIndex((row) => row.id === issue.id);
+
+  const plan: IssueMenuItem = {
+    value: "plan",
+    label: planned ? "Remove from Today" : "Add to Today",
+    shortcut: shortcuts.plan,
+  };
+
+  return [
+    [
+      { value: "detail", label: "Open details", shortcut: shortcuts.detail },
+      {
+        value: "status",
+        label: "Change Status…",
+        shortcut: shortcuts.changeStatus,
+      },
+      {
+        value: "comment",
+        label: "Write a Comment",
+        shortcut: shortcuts.comment,
+      },
+    ],
+    options.route._tag === "Today"
+      ? [
+          plan,
+          {
+            value: "moveUp",
+            label: "Move up",
+            shortcut: shortcuts.moveUp,
+            disabled: index <= 0,
+          },
+          {
+            value: "moveDown",
+            label: "Move down",
+            shortcut: shortcuts.moveDown,
+            disabled: index === -1 || index >= data.rows.length - 1,
+          },
+        ]
+      : [plan],
+    [
+      {
+        value: "open",
+        label: `Open in ${options.providerName}`,
+        shortcut: shortcuts.open,
+      },
+    ],
+  ];
+};
+
+/**
+ * The layout, whose rows and cards open the focused Issue's right-click
+ * menu. The menu's items are the View's Actions, picked as their keys are.
+ */
+const IssueMenuArea = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly layout: Layout;
+    readonly layoutProps: Omit<IssueLayoutProps<M>, "menuTrigger">;
+    readonly issue: Issue | undefined;
+    readonly open: boolean;
+    readonly route: IssuesRoute;
+    readonly data: ViewData;
+    readonly mod: ModKey;
+    readonly onOpen: (rowId: string | null) => M;
+    readonly onClose: M;
+    readonly onPick: (action: IssueAction) => M;
+  }
+) => {
+  const { issue } = options;
+  const open = options.open && issue !== undefined;
+
+  // Drawn only while open, so a closed menu costs nothing per render.
+  const groups = open
+    ? issueMenuGroups({
+        route: options.route,
+        data: options.data,
+        issue,
+        providerName: providerNameOf(options.data.connections, issue),
+      })
+    : [];
+
+  return ContextMenu(h, {
+    key: "issue-menu",
+    props: {
+      open,
+      // Keys act on the focused Issue wherever DOM focus is, and the row
+      // shows it with `aria-selected`. Handing DOM focus back to the row
+      // would leave a second ring behind once `j` or `k` moves on.
+      finalFocus: false,
+      items: groups
+        .flat()
+        .map(({ value, label, disabled }) => ({ value, label, disabled })),
+    },
+    onEmit: {
+      RequestedOpen: ({ triggerId }) => options.onOpen(triggerId),
+      RequestedClose: () => options.onClose,
+      Picked: ({ value }) =>
+        isIssueAction(value) ? options.onPick(value) : undefined,
+      Highlighted: Function.constUndefined,
+      Settled: Function.constUndefined,
+    },
+    // Draws no box of its own, so the layout sits where it did.
+    view: (menu) => {
+      const layoutProps = { ...options.layoutProps, menuTrigger: menu.trigger };
+
+      return h.div.class("issue-menu-area").children(
+        options.layout === "board"
+          ? IssueBoardView(h, layoutProps)
+          : IssueListView(h, layoutProps),
+        menu
+          .positioner(h.div)
+          .class("select-positioner")
+          .children(
+            menu
+              .popup(h.div)
+              .class("select-popup issue-menu")
+              .attr(
+                "aria-label",
+                issue === undefined ? "Issue" : `${issue.key} Actions`
+              )
+              .children(
+                groups.flatMap((group, index) => [
+                  index === 0
+                    ? null
+                    : menu
+                        .separator(h.div.key(`separator-${index}`))
+                        .class("menu-separator"),
+                  ...group.map((item) =>
+                    menu
+                      .item({ element: h.div, value: item.value })
+                      .class("select-item")
+                      .children(
+                        h.span.class("select-item-text").children(item.label),
+                        h.span
+                          .class("issue-menu-keys")
+                          .children(Keycaps(h, item.shortcut.keys, options.mod))
+                      )
+                  ),
+                ])
+              )
+          )
+      );
+    },
+  });
+};
+
+/** The tooltip and the Issue preview the pointer rests on, if any. */
+const hoverLayer = (
+  h: Html.H<typeof IssuesViewMessage.Type>,
+  options: {
+    readonly hint: HintType | null;
+    readonly preview: IssueHover | null;
+    readonly issues: readonly Issue[];
+    readonly menuOpen: typeof Menu.Type;
+    readonly issueMenu: boolean;
+    readonly panelOpen: boolean;
+    readonly focused: Issue | undefined;
+    readonly labelOf: (issue: Issue) => string;
+    readonly planned: (issue: Issue) => boolean;
+    readonly mod: ModKey;
+  }
+) => {
+  // A menu covers the View.
+  if (options.menuOpen !== "none" || options.issueMenu) {
+    return [];
+  }
+
+  const target = options.preview;
+  // The panel already shows its Issue.
+  const inPanel = options.panelOpen ? options.focused?.id : undefined;
+
+  const issue =
+    target === null || target.issueId === inPanel
+      ? undefined
+      : options.issues.find((i) => i.id === target.issueId);
+
+  return [
+    HintPopup(h, options.hint, options.mod, Message.PlacedHover()),
+    target === null || issue === undefined
+      ? null
+      : HoverPopup(h, {
+          anchor: target.anchor,
+          side: target.side,
+          align: "start",
+          className: "hover-card",
+          onPlaced: Message.PlacedHover(),
+        }).children(
+          IssuePreview(h, {
+            key: issue.id,
+            props: {
+              issue,
+              label: options.labelOf(issue),
+              planned: options.planned(issue),
+            },
+          })
+        ),
+  ];
+};
+
 /** Placeholder rows in the list's real shape, so nothing jumps when it loads. */
 const skeleton = <M>(h: Html.H<M>) =>
   h.ul
@@ -581,16 +857,24 @@ const followButton = <M>(
   h: Html.H<M>,
   source: Source | undefined,
   following: boolean,
-  onToggle: (followed: boolean) => M
+  onToggle: (followed: boolean) => M,
+  onHint: HintEvents<M>
 ) =>
   source === undefined
     ? null
-    : h.button
-        .class("button button-quiet follow-button")
-        .attrs({
+    : withHint(
+        h.button.class("button button-quiet follow-button").attrs({
           type: "button",
           "aria-busy": following ? "true" : undefined,
-        })
+        }),
+        hint(
+          "hint-follow",
+          source.followed
+            ? "Show only your Issues from this Source"
+            : "Show everyone's open Issues from this Source"
+        ),
+        onHint
+      )
         .on("click", onToggle(!source.followed))
         .children(source.followed ? "Unfollow" : "Follow");
 
@@ -783,7 +1067,7 @@ const emptyView = <M>(
     case "Today": {
       return empty(
         "Plan your day",
-        "Press t on any Issue to add it to today's Day Plan. Its Status stays live here, so finishing it in its Provider shows it as done.",
+        "Press t on any Issue, or right-click it, to add it to today's Day Plan. Its Status stays live here, so finishing it in its Provider shows it as done.",
         { href: AppRoute.MyIssues.href({}), label: "Go to My Issues" }
       );
     }
@@ -845,6 +1129,12 @@ export const IssuesViewNoDeps = Html.component({
     /** A follow or unfollow is on its way. */
     following: Schema.Boolean,
     notice: Schema.NullOr(Schema.String),
+    /** The focused Issue's right-click menu is open. */
+    issueMenu: Schema.Boolean,
+    /** The tooltip the pointer rests on. */
+    hint: Hover(Hint),
+    /** The Issue the pointer rests on, for its preview card. */
+    preview: Hover(IssueHover),
   }),
   message: IssuesViewMessage,
   events: IssuesViewEvents,
@@ -876,6 +1166,9 @@ export const IssuesViewNoDeps = Html.component({
     pages: {},
     following: false,
     notice: null,
+    issueMenu: false,
+    hint: noHover,
+    preview: noHover,
   }),
   onPropsChange: (props, previous) =>
     props.request !== null && props.request.seq !== previous.request?.seq
@@ -1209,6 +1502,48 @@ export const IssuesViewNoDeps = Html.component({
         notice:
           "Couldn't save today's Day Plan. Check your connection and try again.",
       }),
+    // A right click focuses the Issue, so the menu's Actions act on it as
+    // their keys do.
+    OpenedIssueMenu: ($, { rowId }) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const issue = issueOfRowId(data.rows, rowId);
+
+      return issue === undefined
+        ? $.model
+        : $.evolve({
+            focused: issue.id,
+            issueMenu: true,
+            select: "none",
+            preview: noHover,
+          });
+    },
+    ClosedIssueMenu: ($) => $.evolve({ issueMenu: false }),
+    EnteredHint: ($, { hint: item }) =>
+      $.evolve({
+        hint: (hover) => hoverEntered(hover, item, { instantWhenWarm: true }),
+      }),
+    LeftHint: ($, { anchor }) =>
+      $.evolve({ hint: (hover) => hoverLeft(hover, anchor) }),
+    ElapsedHint: ($) => $.evolve({ hint: hoverElapsed }),
+    CooledHint: ($) => $.evolve({ hint: hoverCooled }),
+    // Each Issue waits out the delay, so a preview never chases the
+    // pointer down the list.
+    EnteredIssue: ($, { target }) =>
+      $.evolve({
+        preview: (hover) =>
+          hoverEntered(hover, target, { instantWhenWarm: false }),
+      }),
+    LeftIssue: ($, { anchor }) =>
+      $.evolve({ preview: (hover) => hoverLeft(hover, anchor) }),
+    ElapsedPreview: ($) => $.evolve({ preview: hoverElapsed }),
+    CooledPreview: ($) => $.evolve({ preview: hoverCooled }),
+    PlacedHover: ($) => $.model,
     // Following clears the Connection's sync cursor, so a sync right away
     // starts filling in the Source's Issues.
     ClickedFollow: ($, { followed }) => {
@@ -1254,6 +1589,16 @@ export const IssuesViewNoDeps = Html.component({
       }),
   },
   subscriptions: ({ props, model }) => [
+    ...hoverSubscriptions("hint", model.hint, {
+      delay: HINT_DELAY,
+      onElapsed: Message.ElapsedHint(),
+      onCooled: Message.CooledHint(),
+    }),
+    ...hoverSubscriptions("preview", model.preview, {
+      delay: PREVIEW_DELAY,
+      onElapsed: Message.ElapsedPreview(),
+      onCooled: Message.CooledPreview(),
+    }),
     // A confirmation leaves on its own; a failure stays until handled.
     ...(model.toast?.kind === "moved"
       ? [
@@ -1267,7 +1612,10 @@ export const IssuesViewNoDeps = Html.component({
           ),
         ]
       : []),
-    ...(props.active && model.menu === "none" && model.select === "none"
+    ...(props.active &&
+    model.menu === "none" &&
+    model.select === "none" &&
+    !model.issueMenu
       ? [
           HtmlSubscription.keySequences([
             { key: "j", message: Message.PressedNext() },
@@ -1345,6 +1693,7 @@ export const IssuesViewNoDeps = Html.component({
     );
 
     const labelOf = (issue: Issue) => labels.get(issue.connectionId) ?? "";
+
     const focused = focusedIssue(data, model.focused);
     const filtered = hasFilters(data.filters);
     const source = viewedSource(route, h.queries.sources);
@@ -1378,8 +1727,12 @@ export const IssuesViewNoDeps = Html.component({
           filtered,
           openCount,
         }),
-        followButton(h, source, model.following, (followed) =>
-          Message.ClickedFollow({ followed })
+        followButton(
+          h,
+          source,
+          model.following,
+          (followed) => Message.ClickedFollow({ followed }),
+          hintEvents
         )
       ),
       isToday
@@ -1395,14 +1748,21 @@ export const IssuesViewNoDeps = Html.component({
                 .attr("aria-label", "Layout")
                 .children(
                   Layout.literals.map((layout) =>
-                    h.button
-                      .key(layout)
-                      .class("segmented-button")
-                      .attrs({
-                        type: "button",
-                        "aria-pressed": `${display.layout === layout}`,
-                        title: `${layoutLabels[layout]} (v)`,
-                      })
+                    withHint(
+                      h.button
+                        .key(layout)
+                        .class("segmented-button")
+                        .attrs({
+                          type: "button",
+                          "aria-pressed": `${display.layout === layout}`,
+                        }),
+                      hint(
+                        `hint-layout-${layout}`,
+                        `Show as ${layoutLabels[layout]}`,
+                        shortcuts.toggleLayout.keys
+                      ),
+                      hintEvents
+                    )
                       .on("click", Message.PickedLayout({ layout }))
                       .children(
                         h.span
@@ -1466,10 +1826,13 @@ export const IssuesViewNoDeps = Html.component({
           .on("keydown", searchKeys, { preventDefault: true }),
         model.query === ""
           ? h.kbd.class("search-kbd").children("/")
-          : h.button
-              .class("search-clear")
-              .attrs({ type: "button", "aria-label": "Clear search" })
-              .on("click", Message.ClickedClearSearch())
+          : withHint(
+              h.button
+                .class("search-clear")
+                .attrs({ type: "button", "aria-label": "Clear search" }),
+              hint("hint-clear-search", "Clear search"),
+              hintEvents
+            ).on("click", Message.ClickedClearSearch())
       ),
       h.button
         .class("button button-quiet toolbar-button")
@@ -1485,12 +1848,18 @@ export const IssuesViewNoDeps = Html.component({
           .key(field)
           .class("filter-chip")
           .children(
-            h.button
-              .class("filter-chip-body")
-              .attrs({
+            withHint(
+              h.button.class("filter-chip-body").attrs({
                 type: "button",
                 "aria-label": `Change the ${filterFieldLabels[field]} filter`,
-              })
+              }),
+              hint(
+                `hint-filter-${field}`,
+                `Change the ${filterFieldLabels[field]} filter`,
+                shortcuts.filter.keys
+              ),
+              hintEvents
+            )
               .on("click", Message.Requested({ action: "filter" }))
               .children(
                 h.span
@@ -1511,13 +1880,17 @@ export const IssuesViewNoDeps = Html.component({
                       .join(", ")
                   )
               ),
-            h.button
-              .class("filter-chip-remove")
-              .attrs({
+            withHint(
+              h.button.class("filter-chip-remove").attrs({
                 type: "button",
                 "aria-label": `Remove the ${filterFieldLabels[field]} filter`,
-              })
-              .on("click", Message.RemovedFilter({ field }))
+              }),
+              hint(
+                `hint-remove-filter-${field}`,
+                `Remove the ${filterFieldLabels[field]} filter`
+              ),
+              hintEvents
+            ).on("click", Message.RemovedFilter({ field }))
           )
       ),
       filtered
@@ -1540,7 +1913,22 @@ export const IssuesViewNoDeps = Html.component({
       connectionLabel: labelOf,
       onClick: (id: IssueId) => Message.ClickedRow({ id }),
       onShowMore: (group: string) => Message.PressedShowMore({ group }),
+      onHover: (target: IssueHover) => Message.EnteredIssue({ target }),
+      onUnhover: (anchor: string) => Message.LeftIssue({ anchor }),
     };
+
+    const issuesWithMenu = IssueMenuArea(h, {
+      layout: display.layout,
+      layoutProps,
+      issue: focused,
+      open: model.issueMenu,
+      route,
+      data,
+      mod: h.props.mod,
+      onOpen: (rowId) => Message.OpenedIssueMenu({ rowId }),
+      onClose: Message.ClosedIssueMenu(),
+      onPick: (action) => Message.Requested({ action }),
+    });
 
     const body = AsyncResult.match(loaded, {
       onInitial: () => skeleton(h),
@@ -1581,9 +1969,7 @@ export const IssuesViewNoDeps = Html.component({
           });
         }
 
-        return display.layout === "board"
-          ? IssueBoardView(h, layoutProps)
-          : IssueListView(h, layoutProps);
+        return issuesWithMenu;
       },
     });
 
@@ -1624,8 +2010,13 @@ export const IssuesViewNoDeps = Html.component({
                     label: labelOf(focused),
                     compose: model.compose,
                     mod: h.props.mod,
+                    planned: plannedIds.has(focused.id),
+                    providerName: providerNameOf(data.connections, focused),
                   },
-                  onEmit: { Closed: () => Message.ClosedPanel() },
+                  onEmit: {
+                    Closed: () => Message.ClosedPanel(),
+                    Requested: ({ action }) => Message.Requested({ action }),
+                  },
                 })
               : null
           ),
@@ -1708,7 +2099,19 @@ export const IssuesViewNoDeps = Html.component({
                   .attr("type", "button")
                   .on("click", Message.DismissedToast())
                   .children("Dismiss")
-              )
+              ),
+        ...hoverLayer(h, {
+          hint: model.hint.shown,
+          preview: model.preview.shown,
+          issues: data.rows,
+          menuOpen: model.menu,
+          issueMenu: model.issueMenu,
+          panelOpen,
+          focused,
+          labelOf,
+          planned: (issue) => plannedIds.has(issue.id),
+          mod: h.props.mod,
+        })
       );
   },
 });

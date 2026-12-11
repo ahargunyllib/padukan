@@ -1,6 +1,8 @@
-import type { Issue, IssueId } from "@padukan/domain";
-import { Option } from "effect";
+import type { Issue } from "@padukan/domain";
+import { IssueId } from "@padukan/domain";
+import { Option, Schema } from "effect";
 import { Html } from "effect/ui/html";
+import type { ContextMenuParts } from "effect/ui/kit";
 
 import type { Grouping, IssueGroup } from "#domain/issue-view";
 import {
@@ -11,7 +13,33 @@ import {
 } from "#domain/issue-view";
 
 /** The focused row or card, which focus scrolls to. */
-export const FocusedIssue = Html.ref("FocusedIssue", "li");
+export const FocusedIssue = Html.ref("FocusedIssue", "div");
+
+const ROW_ID_PREFIX = "issue-row-";
+
+/**
+ * The Issue the pointer rests on, and the element its preview is placed
+ * against: a row's title, or a whole card on a Board.
+ */
+export const IssueHover = Schema.Struct({
+  anchor: Schema.String,
+  issueId: IssueId,
+  side: Schema.Literals(["bottom", "right"]),
+});
+
+export type IssueHover = typeof IssueHover.Type;
+
+/** The DOM id of an Issue's row or card, which its right-click menu reports. */
+export const issueRowId = (id: IssueId) => `${ROW_ID_PREFIX}${id}`;
+
+/** The Issue a row id names, or `null` for any other id. */
+export const issueOfRowId = <I extends { readonly id: IssueId }>(
+  issues: readonly I[],
+  rowId: string | null
+): I | undefined =>
+  rowId?.startsWith(ROW_ID_PREFIX) === true
+    ? issues.find((issue) => issueRowId(issue.id) === rowId)
+    : undefined;
 
 /** What both layouts draw, and the messages a click sends. */
 export interface IssueLayoutProps<M> {
@@ -28,7 +56,20 @@ export interface IssueLayoutProps<M> {
   readonly connectionLabel: (issue: Issue) => string;
   readonly onClick: (id: IssueId) => M;
   readonly onShowMore: (group: string) => M;
+  /** Makes a row or card open the Issue's menu on a right click or a long press. */
+  readonly menuTrigger: ContextMenuParts["trigger"];
+  /** A mouse rests on an Issue, which may open its preview. */
+  readonly onHover: (target: IssueHover) => M;
+  /** The pointer left an Issue or pressed it. */
+  readonly onUnhover: (anchor: string) => M;
 }
+
+/** Sends hovers from a row or card. A touch never previews: a tap opens. */
+const hoverable = <M>(props: IssueLayoutProps<M>, target: IssueHover) => ({
+  enter: ({ pointerType }: { readonly pointerType: string }) =>
+    pointerType === "touch" ? undefined : props.onHover(target),
+  leave: props.onUnhover(target.anchor),
+});
 
 const shortDate = (day: string) => {
   const date = new Date(`${day}T00:00:00`);
@@ -48,7 +89,6 @@ export const priorityIcon = <M>(h: Html.H<M>, issue: Issue) => {
       "data-priority": value,
       role: "img",
       "aria-label": priorityLabel(value),
-      title: priorityLabel(value),
     })
     .children(h.span, h.span, h.span);
 };
@@ -60,10 +100,7 @@ const dueChip = <M>(h: Html.H<M>, issue: Issue) =>
   Option.match(issue.dueOn, {
     onNone: () => null,
     onSome: (day) =>
-      h.time
-        .class("issue-due")
-        .attrs({ datetime: day, title: `Due ${day}` })
-        .children(shortDate(day)),
+      h.time.class("issue-due").attr("datetime", day).children(shortDate(day)),
   });
 
 const assigneeLabels: Record<Issue["assignee"], string> = {
@@ -80,7 +117,7 @@ const assigneeChip = <M>(
   props.showAssignee
     ? h.span
         .class("issue-assignee")
-        .attrs({ "data-assignee": issue.assignee, title: "Assignee" })
+        .attr("data-assignee", issue.assignee)
         .children(assigneeLabels[issue.assignee])
     : null;
 
@@ -90,12 +127,7 @@ const plannedChip = <M>(
   props: IssueLayoutProps<M>,
   issue: Issue
 ) =>
-  props.planned(issue)
-    ? h.span
-        .class("issue-planned")
-        .attr("title", "In today's Day Plan")
-        .children("Today")
-    : null;
+  props.planned(issue) ? h.span.class("issue-planned").children("Today") : null;
 
 const groupId = (group: IssueGroup) => `group-${group.key}`;
 
@@ -168,25 +200,45 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
         props.grouping === "none"
           ? null
           : groupTitle(h, group, "issue-group-title"),
-        h.ul
+        h.div
           .class("issue-list")
           .attrs({ role: "listbox", "aria-label": group.label })
           .children(
             shown.map((issue) => {
-              const row = h.li
-                .key(issue.id)
-                .class("issue-row")
-                .attrs({
-                  role: "option",
-                  "aria-selected": `${issue.id === props.focused}`,
-                  "data-category": issue.status.category,
-                })
+              const titleId = `${issueRowId(issue.id)}-title`;
+
+              const hover = hoverable(props, {
+                anchor: titleId,
+                issueId: issue.id,
+                side: "bottom",
+              });
+
+              const row = props
+                .menuTrigger(
+                  h.div
+                    .key(issue.id)
+                    .class("issue-row")
+                    .attrs({
+                      id: issueRowId(issue.id),
+                      role: "option",
+                      // Keys act on the focused Issue, so rows stay out of the Tab order.
+                      tabindex: "-1",
+                      "aria-selected": `${issue.id === props.focused}`,
+                      "data-category": issue.status.category,
+                    })
+                )
                 .on("click", props.onClick(issue.id))
+                .on("pointerenter", hover.enter)
+                .on("pointerleave", hover.leave)
+                .on("pointerdown", hover.leave)
                 .children(
                   priorityIcon(h, issue),
                   statusRing(h),
                   h.span.class("issue-key").children(issue.key),
-                  h.span.class("issue-title").children(issue.title),
+                  h.span
+                    .class("issue-title")
+                    .attr("id", titleId)
+                    .children(issue.title),
                   h.span
                     .class("issue-meta")
                     .children(
@@ -231,26 +283,40 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
           .attr("aria-labelledby", groupId(group))
           .children(
             groupTitle(h, group, "board-column-title"),
-            h.ul
+            h.div
               .class("board-cards")
               .attrs({ role: "listbox", "aria-label": group.label })
               .children(
                 shown.length === 0
-                  ? h.li
+                  ? h.div
                       .key("empty")
                       .class("board-empty")
                       .attr("role", "presentation")
                       .children("No Issues")
                   : shown.map((issue) => {
-                      const card = h.li
-                        .key(issue.id)
-                        .class("board-card")
-                        .attrs({
-                          role: "option",
-                          "aria-selected": `${issue.id === props.focused}`,
-                          "data-category": issue.status.category,
-                        })
+                      const hover = hoverable(props, {
+                        anchor: issueRowId(issue.id),
+                        issueId: issue.id,
+                        side: "right",
+                      });
+
+                      const card = props
+                        .menuTrigger(
+                          h.div
+                            .key(issue.id)
+                            .class("board-card")
+                            .attrs({
+                              id: issueRowId(issue.id),
+                              role: "option",
+                              tabindex: "-1",
+                              "aria-selected": `${issue.id === props.focused}`,
+                              "data-category": issue.status.category,
+                            })
+                        )
                         .on("click", props.onClick(issue.id))
+                        .on("pointerenter", hover.enter)
+                        .on("pointerleave", hover.leave)
+                        .on("pointerdown", hover.leave)
                         .children(
                           h.div
                             .class("board-card-top")

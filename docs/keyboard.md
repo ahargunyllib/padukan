@@ -65,6 +65,12 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`
 
 Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothing there. Away from a Mac, `⌥` is `Alt`.
 
+### With the pointer
+
+Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, write a Comment, add to or remove from Today, move up or down (in Today), and open in its Provider. The detail panel has buttons for adding to Today, changing Status and opening in the Provider. Each does what its key does, so the keys are learned from the menu as from the palette.
+
+Rest the mouse on an Issue for a moment to see a preview card: its whole title, Status, priority, owner, due date and the start of its description. The description is read from the Provider, so the card waits until the pointer rests. Buttons and links whose shortcut isn't shown, such as the sidebar's Views, show it in a tooltip. A touch never opens either.
+
 ### Display and filters
 
 The command palette also holds every display choice: "Show as List", "Show as Board", "Group by …", "Turn off grouping", "Order by …", "Filter" and "Clear filters". The Group and Order pickers in the header open with `Enter` or `Space`, like a menu.
