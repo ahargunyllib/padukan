@@ -57,6 +57,8 @@ const rowClick = (event: {
 export interface IssueLayoutProps<M> {
   readonly groups: readonly IssueGroup[];
   readonly grouping: Grouping;
+  /** The keys of the groups a List draws as a title only. */
+  readonly collapsed: readonly string[];
   readonly focused: IssueId | null;
   /** Whether an Issue is in the selection an Action acts on. */
   readonly selected: (issue: Issue) => boolean;
@@ -71,6 +73,8 @@ export interface IssueLayoutProps<M> {
   /** A click: `range` with ⇧ held, `toggle` with ⌘ or Ctrl held. */
   readonly onClick: (id: IssueId, click: RowClick) => M;
   readonly onShowMore: (group: string) => M;
+  /** A click on a List group's title, which collapses or opens it. */
+  readonly onToggleGroup: (group: string) => M;
   /** Makes a row or card open the Issue's menu on a right click or a long press. */
   readonly menuTrigger: ContextMenuParts["trigger"];
   /** A mouse rests on an Issue, which may open its preview. */
@@ -160,6 +164,39 @@ const groupTitle = <M>(h: Html.H<M>, group: IssueGroup, className: string) =>
       h.span.class("count").children(String(group.issues.length))
     );
 
+const groupListId = (group: IssueGroup) => `group-${group.key}-issues`;
+
+/**
+ * A List group's title, which collapses the group or opens it again. A
+ * collapsed group still counts its Issues.
+ */
+const collapsibleTitle = <M>(
+  h: Html.H<M>,
+  props: IssueLayoutProps<M>,
+  group: IssueGroup,
+  collapsed: boolean
+) =>
+  h.h2
+    .class("issue-group-title")
+    .attr("data-category", group.category ?? undefined)
+    .children(
+      h.button
+        .class("group-toggle")
+        .attrs({
+          id: groupId(group),
+          type: "button",
+          "aria-expanded": `${!collapsed}`,
+          "aria-controls": collapsed ? undefined : groupListId(group),
+        })
+        .on("click", props.onToggleGroup(group.key))
+        .children(
+          h.span.class("group-chevron").attr("aria-hidden", "true"),
+          group.category === null ? null : statusRing(h),
+          h.span.class("group-label").children(group.label),
+          h.span.class("count").children(String(group.issues.length))
+        )
+    );
+
 /** The Issues of a group this render draws, and the button for the rest. */
 const page = <M>(props: IssueLayoutProps<M>, group: IssueGroup) => {
   const focusedIndex = group.issues.findIndex(
@@ -198,6 +235,78 @@ const showMore = <M>(
             : null
         );
 
+/** A List group's rows, one per Issue. */
+const issueList = <M>(
+  h: Html.H<M>,
+  props: IssueLayoutProps<M>,
+  group: IssueGroup,
+  shown: readonly Issue[],
+  showStatus: boolean
+) =>
+  h.div
+    .class("issue-list")
+    .attrs({
+      id: groupListId(group),
+      role: "listbox",
+      "aria-label": group.label,
+      "aria-multiselectable": "true",
+    })
+    .children(
+      shown.map((issue) => {
+        const titleId = `${issueRowId(issue.id)}-title`;
+
+        const hover = hoverable(props, {
+          anchor: titleId,
+          issueId: issue.id,
+          side: "bottom",
+        });
+
+        const row = props
+          .menuTrigger(
+            h.div
+              .key(issue.id)
+              .class("issue-row")
+              .attrs({
+                id: issueRowId(issue.id),
+                role: "option",
+                // Keys act on the focused Issue, so rows stay out of the Tab order.
+                tabindex: "-1",
+                "aria-selected": `${issue.id === props.focused}`,
+                "aria-checked": `${props.selected(issue)}`,
+                "data-category": issue.status.category,
+              })
+          )
+          .on("click", (event) => props.onClick(issue.id, rowClick(event)))
+          .on("pointerenter", hover.enter)
+          .on("pointerleave", hover.leave)
+          .on("pointerdown", hover.leave)
+          .children(
+            priorityIcon(h, issue),
+            statusRing(h),
+            h.span.class("issue-key").children(issue.key),
+            h.span
+              .class("issue-title")
+              .attr("id", titleId)
+              .children(issue.title),
+            h.span
+              .class("issue-meta")
+              .children(
+                plannedChip(h, props, issue),
+                assigneeChip(h, props, issue),
+                dueChip(h, issue),
+                showStatus
+                  ? h.span.class("issue-status").children(issue.status.name)
+                  : null,
+                h.span
+                  .class("issue-connection")
+                  .children(props.connectionLabel(issue))
+              )
+          );
+
+        return issue.id === props.focused ? row.ref(FocusedIssue) : row;
+      })
+    );
+
 /**
  * The List layout: a section per group, a row per Issue. The Status column
  * hides when grouping by Status already names it.
@@ -206,83 +315,27 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
   const showStatus = props.grouping !== "status";
 
   return props.groups.map((group) => {
+    const collapsed = props.collapsed.includes(group.key);
     const { shown, hidden } = page(props, group);
 
-    return h.section
+    const section = h.section
       .key(group.key)
       .class("issue-group")
-      .attr("aria-labelledby", groupId(group))
-      .children(
-        props.grouping === "none"
-          ? null
-          : groupTitle(h, group, "issue-group-title"),
-        h.div
-          .class("issue-list")
-          .attrs({
-            role: "listbox",
-            "aria-label": group.label,
-            "aria-multiselectable": "true",
-          })
-          .children(
-            shown.map((issue) => {
-              const titleId = `${issueRowId(issue.id)}-title`;
+      .attr("aria-labelledby", groupId(group));
 
-              const hover = hoverable(props, {
-                anchor: titleId,
-                issueId: issue.id,
-                side: "bottom",
-              });
-
-              const row = props
-                .menuTrigger(
-                  h.div
-                    .key(issue.id)
-                    .class("issue-row")
-                    .attrs({
-                      id: issueRowId(issue.id),
-                      role: "option",
-                      // Keys act on the focused Issue, so rows stay out of the Tab order.
-                      tabindex: "-1",
-                      "aria-selected": `${issue.id === props.focused}`,
-                      "aria-checked": `${props.selected(issue)}`,
-                      "data-category": issue.status.category,
-                    })
-                )
-                .on("click", (event) =>
-                  props.onClick(issue.id, rowClick(event))
-                )
-                .on("pointerenter", hover.enter)
-                .on("pointerleave", hover.leave)
-                .on("pointerdown", hover.leave)
-                .children(
-                  priorityIcon(h, issue),
-                  statusRing(h),
-                  h.span.class("issue-key").children(issue.key),
-                  h.span
-                    .class("issue-title")
-                    .attr("id", titleId)
-                    .children(issue.title),
-                  h.span
-                    .class("issue-meta")
-                    .children(
-                      plannedChip(h, props, issue),
-                      assigneeChip(h, props, issue),
-                      dueChip(h, issue),
-                      showStatus
-                        ? h.span
-                            .class("issue-status")
-                            .children(issue.status.name)
-                        : null,
-                      h.span
-                        .class("issue-connection")
-                        .children(props.connectionLabel(issue))
-                    )
-                );
-
-              return issue.id === props.focused ? row.ref(FocusedIssue) : row;
-            })
-          ),
+    if (props.grouping === "none") {
+      return section.children(
+        issueList(h, props, group, shown, showStatus),
         showMore(h, props, group, hidden)
+      );
+    }
+
+    return section
+      .attr("data-collapsed", collapsed ? "" : undefined)
+      .children(
+        collapsibleTitle(h, props, group, collapsed),
+        collapsed ? null : issueList(h, props, group, shown, showStatus),
+        collapsed ? null : showMore(h, props, group, hidden)
       );
   });
 };

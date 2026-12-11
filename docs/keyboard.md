@@ -14,7 +14,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`, `g m`, `j`/`k`, `h`/`l`, `x`, `⇧J`/`⇧K`, `Enter`, `Esc`, `s`, `a`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
+Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `-`, `g i`, `g u`, `g t`, `g s`, `g c`, `g m`, `j`/`k`, `h`/`l`, `x`, `⇧J`/`⇧K`, `Enter`, `Esc`, `s`, `a`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
 
 ### Global
 
@@ -32,6 +32,7 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`
 | `g m` | Go to MCP (Access Tokens)                                         |
 | `f`   | Filter by Status Category, Status, Priority, Connection or Source |
 | `v`   | Switch between List and Board                                     |
+| `-`   | Collapse the focused Issue's group (List)                         |
 
 ### On the focused Issue
 
@@ -89,6 +90,8 @@ Rest the mouse on an Issue for a moment to see a preview card: its whole title, 
 
 ### Display and filters
 
-The command palette also holds every display choice: "Show as List", "Show as Board", "Group by …", "Turn off grouping", "Order by …", "Filter" and "Clear filters". The Group and Order pickers in the header open with `Enter` or `Space`, like a menu.
+The command palette also holds every display choice: "Show as List", "Show as Board", "Group by …", "Turn off grouping", "Order by …", "Expand all groups", "Filter" and "Clear filters". The Group and Order pickers in the header open with `Enter` or `Space`, like a menu.
+
+In a grouped List, each group's title is a button: click it, or `Tab` to it and press `Enter`, to collapse the group or open it again. `-` collapses the focused Issue's group. A collapsed group still shows its count, and `j`/`k` pass over its Issues, so focus moves to the next group and the group's Issues leave the Selection. Collapsed groups are part of the Display. A Board keeps every column open.
 
 In the filter menu, `Enter` turns a value on or off and keeps the menu open, so several values can be picked in a row. `Esc` closes it.

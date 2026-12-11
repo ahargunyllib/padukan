@@ -9,7 +9,7 @@ import { ConnectionPage } from "#components/connection-page";
 import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
 import { FollowedSourcesNav } from "#components/followed-sources-nav";
-import { IssueAction, IssueRequest, IssuesView } from "#components/issues-view";
+import { IssueRequest, IssuesView } from "#components/issues-view";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
 import { RestoreFocus, SaveDisplay } from "#domain/browser";
@@ -108,6 +108,8 @@ const PaletteCommand = Schema.Literals([
   "filter",
   "search",
   "clearFilters",
+  "collapseGroup",
+  "expandGroups",
   "goToMyIssues",
   "goToUnassigned",
   "goToToday",
@@ -190,6 +192,12 @@ const paletteCommands: readonly {
     shortcut: shortcuts.search,
   },
   { value: "clearFilters", label: "Clear filters", shortcut: undefined },
+  {
+    value: "collapseGroup",
+    label: shortcuts.collapseGroup.label,
+    shortcut: shortcuts.collapseGroup,
+  },
+  { value: "expandGroups", label: "Expand all groups", shortcut: undefined },
   {
     value: "goToMyIssues",
     label: shortcuts.goToMyIssues.label,
@@ -278,7 +286,7 @@ const paletteItems = (mod: ModKey): readonly FilterMenuItem[] => [
   ...displayCommands,
 ];
 
-const isIssueAction = Schema.is(IssueAction);
+const isIssueRequest = Schema.is(IssueRequest.fields.action);
 
 /** A sidebar button that shows its shortcut, which is how people learn it. */
 const sidebarButton = <M>(
@@ -449,7 +457,7 @@ export const Shell = Html.component({
         return closed;
       }
 
-      if (isIssueAction(value)) {
+      if (isIssueRequest(value)) {
         const request = {
           action: value,
           seq: ($.model.request?.seq ?? 0) + 1,

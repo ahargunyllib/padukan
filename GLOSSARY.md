@@ -44,7 +44,7 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **View**: A saved way of listing **Issues** across all **Connections**. The built-in **Views** are My Issues, Unassigned, Source, and Today. _Avoid_: Filter, page, tab
 
-**Display**: How a **View** is drawn: its layout (List or Board), what it is grouped by and what it is ordered by. It is saved per browser, not per **User**. _Avoid_: View settings, layout mode
+**Display**: How a **View** is drawn: its layout (List or Board), what it is grouped by, what it is ordered by and which List groups are collapsed. It is saved per browser, not per **User**. _Avoid_: View settings, layout mode
 
 **Filter**: A narrowing of a **View** to some values of **Status Category**, **Status**, **Priority**, **Connection** or **Source**. It lives in the URL. _Avoid_: Query, view
 

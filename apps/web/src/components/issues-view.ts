@@ -51,6 +51,7 @@ import {
 } from "#domain/day-plan";
 import type { FilterField, IssueFilters, IssueGroup } from "#domain/issue-view";
 import {
+  collapses,
   connectionLabel,
   Display,
   extendSelection,
@@ -71,6 +72,8 @@ import {
   noFilters,
   Ordering,
   orderingLabels,
+  reachableGroups,
+  toggleCollapsed,
   toggleFilter,
   toggleSelected,
   valueLabel,
@@ -131,9 +134,19 @@ export type IssueAction = typeof IssueAction.Type;
 
 const isIssueAction = Schema.is(IssueAction);
 
+/**
+ * `-` collapses the focused Issue's List group; "Expand all groups" opens
+ * every collapsed one.
+ */
+export const GroupAction = Schema.Literals(["collapseGroup", "expandGroups"]);
+
+type GroupAction = typeof GroupAction.Type;
+
+const isGroupAction = Schema.is(GroupAction);
+
 /** A palette pick for an Issues View. `seq` changes on every pick, so a repeat counts. */
 export const IssueRequest = Schema.Struct({
-  action: IssueAction,
+  action: Schema.Union([IssueAction, GroupAction]),
   seq: Schema.Int,
 });
 
@@ -203,6 +216,7 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PressedExtendPrevious: {},
   /** `only` acts on one Issue whatever is selected, as the detail panel does. */
   Requested: { action: IssueAction, only: Schema.optionalKey(IssueId) },
+  RequestedGroups: { action: GroupAction },
   ClickedRow: { id: IssueId, range: Schema.Boolean, toggle: Schema.Boolean },
   ScrolledToFocus: {},
   MovedFocus: {},
@@ -229,6 +243,7 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PickedGrouping: { grouping: Grouping },
   PickedOrdering: { ordering: Ordering },
   PressedShowMore: { group: Schema.String },
+  ClickedGroup: { group: Schema.String },
   SavedPlan: {},
   FailedPlan: {},
   OpenedIssueMenu: { rowId: Schema.NullOr(Schema.String) },
@@ -252,6 +267,12 @@ const Message = IssuesViewMessage;
 export const IssuesViewEvents = UiSchema.TaggedEnum({
   ChangedDisplay: { display: Display },
 });
+
+/** The message a palette pick sends. */
+const requestMessage = (action: typeof IssueRequest.Type.action) =>
+  isGroupAction(action)
+    ? Message.RequestedGroups({ action })
+    : Message.Requested({ action });
 
 const SearchInput = Html.ref("IssueSearch", "input");
 
@@ -383,8 +404,14 @@ interface ViewData {
   readonly all: readonly Issue[];
   readonly connections: readonly Connection[];
   readonly filters: IssueFilters;
+  /** Every group with its Issues, which the layout draws. */
+  readonly drawn: readonly IssueGroup[];
+  /** The groups keys reach: a collapsed group has no Issues here. */
   readonly groups: readonly IssueGroup[];
+  /** The Issues keys reach, in order. */
   readonly rows: readonly Issue[];
+  /** How many Issues pass the filters, collapsed or not. */
+  readonly total: number;
 }
 
 interface ViewQueries {
@@ -396,7 +423,7 @@ interface ViewQueries {
 /** Today is a List in the plan's order, whatever the saved Display says. */
 const displayOf = (route: IssuesRoute, display: Display): Display =>
   route._tag === "Today"
-    ? { layout: "list", grouping: "none", ordering: display.ordering }
+    ? { ...display, layout: "list", grouping: "none" }
     : display;
 
 /** Everything a render and an update derive from the queries and the URL. */
@@ -417,16 +444,20 @@ const viewData = (
   if (route._tag === "Today") {
     const all = plan === null ? [] : plannedIssues(plan);
 
+    const groups =
+      all.length === 0
+        ? []
+        : [{ key: "plan", label: "Today", category: null, issues: all }];
+
     return {
       plan,
       all,
       connections,
       filters: noFilters,
-      groups:
-        all.length === 0
-          ? []
-          : [{ key: "plan", label: "Today", category: null, issues: all }],
+      drawn: groups,
+      groups,
       rows: all,
+      total: all.length,
     };
   }
 
@@ -439,26 +470,97 @@ const viewData = (
   const all = listed.filter((issue) => ownedInView(route, issue.assignee));
   const filters = filtersOf(route, query);
 
-  const groups = groupIssues(
+  const drawn = groupIssues(
     filterIssues(all, filters),
     display,
     { connections },
     { keepEmptyCategories: display.layout === "board" }
   );
 
+  const groups = reachableGroups(drawn, display);
+
   return {
     plan,
     all,
     connections,
     filters,
+    drawn,
     groups,
     rows: groups.flatMap((group) => group.issues),
+    total: drawn.reduce((sum, group) => sum + group.issues.length, 0),
   };
 };
 
 /** The focused Issue, or the first one when nothing is focused yet. */
 const focusedIssue = (data: ViewData, focused: IssueId | null) =>
   data.rows.find((issue) => issue.id === focused) ?? data.rows[0];
+
+/**
+ * The groups to collapse after `-` (the focused Issue's group) or "Expand
+ * all groups" (none), or `null` when nothing changes.
+ */
+const requestedCollapse = (
+  action: GroupAction,
+  data: ViewData,
+  focused: IssueId | null,
+  display: Display
+): readonly string[] | null => {
+  if (action === "expandGroups") {
+    return display.collapsed.length === 0 ? null : [];
+  }
+
+  const issue = focusedIssue(data, focused);
+
+  const group = collapses(display)
+    ? data.groups.find((g) => g.issues.some((other) => other.id === issue?.id))
+    : undefined;
+
+  return group === undefined ? null : [...display.collapsed, group.key];
+};
+
+/**
+ * Collapses or opens groups. Focus leaves a group that collapses for the
+ * next Issue still in reach, and the group's Issues leave the selection,
+ * so no Action acts on an Issue out of sight.
+ */
+const collapseStep = (
+  data: ViewData,
+  model: {
+    readonly focused: IssueId | null;
+    readonly selected: readonly IssueId[];
+    readonly anchor: IssueId | null;
+  },
+  display: Display,
+  collapsed: readonly string[]
+) => {
+  const next = { ...display, collapsed };
+  const all = data.drawn.flatMap((group) => group.issues);
+
+  const reached = new Set(
+    reachableGroups(data.drawn, next).flatMap((group) =>
+      group.issues.map((issue) => issue.id)
+    )
+  );
+
+  const leaving = new Set(
+    all.flatMap((issue) => (reached.has(issue.id) ? [] : [issue.id]))
+  );
+
+  const focused = focusedIssue(data, model.focused)?.id ?? null;
+
+  return {
+    display: next,
+    model: {
+      focused:
+        focused === null ? null : focusAfterLeaving(all, focused, leaving),
+      selected: model.selected.filter((id) => !leaving.has(id)),
+      anchor:
+        model.anchor !== null && leaving.has(model.anchor)
+          ? null
+          : model.anchor,
+    },
+  };
+};
 
 /**
  * The selected Issues still in the View, in its order. A selected Issue
@@ -1569,7 +1671,7 @@ const headingFacts = <M>(
             .class("view-count")
             .children(
               options.filtered
-                ? `${data.rows.length} of ${options.openCount}`
+                ? `${data.total} of ${options.openCount}`
                 : String(options.openCount)
             )
         : null,
@@ -1777,7 +1879,7 @@ export const IssuesViewNoDeps = Html.component({
   }),
   onPropsChange: (props, previous) =>
     props.request !== null && props.request.seq !== previous.request?.seq
-      ? Message.Requested({ action: props.request.action })
+      ? requestMessage(props.request.action)
       : undefined,
   update: {
     PressedNext: ($) => {
@@ -2021,6 +2123,31 @@ export const IssuesViewNoDeps = Html.component({
           return action satisfies never;
         }
       }
+    },
+    RequestedGroups: ($, { action }) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const collapsed = requestedCollapse(
+        action,
+        data,
+        $.model.focused,
+        displayOf($.props.route, $.props.display)
+      );
+
+      if (collapsed === null) {
+        return $.model;
+      }
+
+      const step = collapseStep(data, $.model, $.props.display, collapsed);
+
+      return $.evolve(step.model)
+        .emit(IssuesViewEvents.ChangedDisplay({ display: step.display }))
+        .run(scroll);
     },
     // A click or tap opens the panel, so touch reaches it without Enter.
     // With ⇧ it selects a range, and with ⌘ or Ctrl it selects one Issue.
@@ -2286,6 +2413,18 @@ export const IssuesViewNoDeps = Html.component({
       $.evolve({
         pages: (pages) => ({ ...pages, [group]: (pages[group] ?? 1) + 1 }),
       }),
+    ClickedGroup: ($, { group }) => {
+      const step = collapseStep(
+        viewData($.queries, $.props.route, $.model.query, $.props.display),
+        $.model,
+        $.props.display,
+        toggleCollapsed($.props.display.collapsed, group)
+      );
+
+      return $.evolve(step.model).emit(
+        IssuesViewEvents.ChangedDisplay({ display: step.display })
+      );
+    },
     SavedPlan: ($) => $.model,
     // The patch has dropped, so the plan is back as it was.
     FailedPlan: ($) =>
@@ -2472,6 +2611,12 @@ export const IssuesViewNoDeps = Html.component({
                     message: Message.Requested({ action: "search" }),
                   },
                   { key: "v", message: Message.PressedToggleLayout() },
+                  {
+                    key: "-",
+                    message: Message.RequestedGroups({
+                      action: "collapseGroup",
+                    }),
+                  },
                 ]),
             ...(model.panel || model.selected.length > 0
               ? [{ key: "Escape", message: Message.PressedEscape() }]
@@ -2707,8 +2852,9 @@ export const IssuesViewNoDeps = Html.component({
     );
 
     const layoutProps = {
-      groups: data.groups,
+      groups: data.drawn,
       grouping: display.grouping,
+      collapsed: collapses(display) ? display.collapsed : [],
       showAssignee: route._tag === "Source",
       // Today lists only planned Issues, so the mark would say nothing there.
       planned: (issue: Issue) => !isToday && plannedIds.has(issue.id),
@@ -2719,6 +2865,7 @@ export const IssuesViewNoDeps = Html.component({
       onClick: (id: IssueId, click: RowClick) =>
         Message.ClickedRow({ id, ...click }),
       onShowMore: (group: string) => Message.PressedShowMore({ group }),
+      onToggleGroup: (group: string) => Message.ClickedGroup({ group }),
       onHover: (target: IssueHover) => Message.EnteredIssue({ target }),
       onUnhover: (anchor: string) => Message.LeftIssue({ anchor }),
     };
@@ -2748,7 +2895,7 @@ export const IssuesViewNoDeps = Html.component({
             `Couldn't load ${isToday ? "today's Day Plan" : "your Issues"}. Reload to try again.`
           ),
       onSuccess: () => {
-        if (data.rows.length === 0) {
+        if (data.total === 0) {
           if (filtered) {
             return h.div
               .class("empty")
