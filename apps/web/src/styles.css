@@ -553,8 +553,18 @@ textarea.input {
   background: var(--bg-sidebar);
 }
 
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Opens the drawer; only a narrow screen has one. */
+.nav-toggle {
+  display: none;
+}
+
 .brand {
-  align-self: flex-start;
   padding: 2px 8px;
   color: var(--text);
   font-size: var(--text-lg);
@@ -637,9 +647,41 @@ textarea.input {
   }
 }
 
-/* The Views, Followed Sources and settings: a wrapper only on narrow screens. */
+/* Everything under the actions: the list, then the footer. */
+.sidebar-drawer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.sidebar-drawer:focus {
+  outline: none;
+}
+
+/*
+ * The Views, Saved Views, Followed Sources and settings scroll on their own,
+ * so following many Sources never pushes the footer off the screen. The
+ * negative margin puts the scrollbar at the sidebar's edge and leaves room
+ * for focus rings.
+ */
 .sidebar-nav {
-  display: contents;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  margin: -4px -12px;
+  padding: 4px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* Dims the View while the drawer is open on a narrow screen. */
+.sidebar-scrim {
+  display: none;
 }
 
 /* Sources, Connections and MCP sit at the foot, apart from the Issue Views. */
@@ -3346,6 +3388,15 @@ html:has(.overlay) {
   display: contents;
 }
 
+/*
+ * The wrapper has no box, so the rule above that lifts an overlay's content
+ * over its scrim misses the menu. Lifted here, a tap picks the command
+ * instead of closing the palette.
+ */
+.palette > * {
+  position: relative;
+}
+
 /* The menu, then the notice under it. */
 .overlay:has(> .palette) {
   flex-direction: column;
@@ -3622,6 +3673,23 @@ html:has(.overlay) {
     min-height: 44px;
   }
 
+  /*
+   * A section's buttons stay the size of its title, so they don't outweigh
+   * it; a hit area past the edges keeps them 44px to a finger.
+   */
+  .page-section-actions .button {
+    position: relative;
+    height: 32px;
+    padding: 0 10px;
+    font-size: var(--text-sm);
+  }
+
+  .page-section-actions .button::after {
+    content: "";
+    position: absolute;
+    inset: -6px -4px;
+  }
+
   .button-large,
   .issue-group-title,
   .show-more,
@@ -3729,90 +3797,75 @@ html:has(.overlay) {
   }
 
   /*
-   * Two rows that scroll away with the page, so the View gets the screen:
-   * the brand and actions, then the Views beside Sign out.
+   * One row that scrolls away with the page, so the View gets the screen:
+   * the menu and brand, then Create Issue and Commands as icons. The rest
+   * of the sidebar opens as a drawer from the menu.
    */
   .sidebar {
     position: static;
     z-index: var(--z-panel);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "brand actions"
-      "nav footer";
+    flex-direction: row;
     align-items: center;
-    gap: 4px 8px;
+    gap: 8px;
     height: auto;
-    padding: 8px 12px;
+    padding: 6px 8px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
 
+  .sidebar-top {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nav-toggle {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--control-height);
+    height: var(--control-height);
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .nav-toggle[aria-expanded="true"],
+  .nav-toggle:active {
+    background: var(--bg-selected);
+    color: var(--text);
+  }
+
+  /* Three lines, drawn as the layout icons are. */
+  .nav-toggle-icon {
+    width: 16px;
+    height: 12px;
+    background:
+      linear-gradient(currentcolor, currentcolor) 0 0 / 100% 1.5px no-repeat,
+      linear-gradient(currentcolor, currentcolor) 0 50% / 100% 1.5px no-repeat,
+      linear-gradient(currentcolor, currentcolor) 0 100% / 100% 1.5px no-repeat;
+  }
+
   .brand {
-    grid-area: brand;
-    align-self: center;
+    padding: 2px 6px;
   }
 
   .sidebar-actions {
-    grid-area: actions;
-  }
-
-  .sidebar-footer {
-    grid-area: footer;
-    margin-top: 0;
-  }
-
-  .sidebar-actions,
-  .views,
-  .sidebar-footer {
     flex-direction: row;
+    gap: 4px;
   }
 
-  /* Every View and Followed Source in one strip, scrolled sideways. */
-  .sidebar-nav {
+  .sidebar-actions .sidebar-button {
     position: relative;
-    grid-area: nav;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-    overflow-x: auto;
-    padding-right: 24px;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-    /* A fade at the end says the strip scrolls. */
-    mask-image: linear-gradient(to left, transparent, #000 24px);
+    justify-content: center;
+    width: var(--control-height);
+    padding: 0;
+    color: var(--text);
   }
 
-  .sidebar-nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .sidebar-nav .views {
-    flex: none;
-  }
-
-  .sidebar-nav .view-link {
-    flex: none;
-  }
-
-  .sidebar-sources .view-link {
-    max-width: 180px;
-  }
-
-  .sidebar-sources .views,
-  .sidebar-nav .sidebar-settings {
-    margin-left: 6px;
-    padding-left: 8px;
-    border-left: 1px solid var(--line);
-  }
-
-  .sidebar-nav .sidebar-settings {
-    margin-top: 0;
-  }
-
-  /* The divider stands for the heading; screen readers still get it. */
-  .sidebar-sources .views-title {
+  /* The label stays for screen readers; the icon shows. */
+  .sidebar-actions .sidebar-button span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -3821,10 +3874,75 @@ html:has(.overlay) {
     white-space: nowrap;
   }
 
+  /* A plus for Create Issue. */
+  .sidebar-button-new::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    background:
+      linear-gradient(currentcolor, currentcolor) 50% 0 / 1.5px 100% no-repeat,
+      linear-gradient(currentcolor, currentcolor) 0 50% / 100% 1.5px no-repeat;
+  }
+
+  /* A magnifier for Commands, which also searches Issues. */
+  .sidebar-button-commands::before {
+    content: "";
+    width: 11px;
+    height: 11px;
+    margin: -3px 0 0 -3px;
+    border: 1.5px solid currentcolor;
+    border-radius: 50%;
+  }
+
+  .sidebar-button-commands::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 5px;
+    height: 1.5px;
+    background: currentcolor;
+    transform: translate(1px, 3.5px) rotate(45deg);
+  }
+
+  /* The drawer slides in from the left, over a dimmed View. */
+  .sidebar-drawer {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: calc(var(--z-overlay) + 1);
+    width: min(300px, 85vw);
+    padding: max(12px, env(safe-area-inset-top)) 12px
+      max(12px, env(safe-area-inset-bottom));
+    border-right: 1px solid var(--line);
+    background: var(--bg-sidebar);
+    box-shadow: var(--shadow-overlay);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 200ms var(--ease-out),
+      visibility 0s linear 200ms;
+  }
+
+  .sidebar[data-nav="open"] .sidebar-drawer {
+    transform: none;
+    visibility: visible;
+    transition: transform 200ms var(--ease-out);
+  }
+
+  .sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: block;
+    background: var(--scrim);
+  }
+
+  html:has(.sidebar[data-nav="open"]) {
+    overflow: hidden;
+  }
+
   .sidebar-button kbd,
-  .sidebar-button-shortcuts,
-  .sidebar-footer .user,
-  .sync-status {
+  .sidebar-button-shortcuts {
     display: none;
   }
 
@@ -3857,15 +3975,55 @@ html:has(.overlay) {
   }
 
   .view-header {
-    align-items: flex-start;
+    align-items: center;
   }
 
+  /*
+   * Layout, Group and Order share one row: the layouts as icons, and a
+   * long value gives way with an ellipsis rather than wrapping.
+   */
   .display-controls {
+    flex-wrap: nowrap;
     width: 100%;
   }
 
+  .display-controls .select {
+    flex: 0 1 auto;
+  }
+
+  /* Order's values are short, so Group's long one gives way first. */
+  .display-controls .select:last-child {
+    flex: none;
+  }
+
+  .display-controls .select-trigger {
+    gap: 6px;
+    padding: 0 6px;
+  }
+
+  .segmented {
+    flex: none;
+  }
+
+  .segmented-button {
+    position: relative;
+    padding: 0 14px;
+  }
+
+  .segmented-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Search takes the row, with Filter beside it. */
   .search {
-    width: 100%;
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
   }
 
   .search-kbd {

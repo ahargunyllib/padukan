@@ -7,6 +7,13 @@ import { Html } from "effect/ui/html";
 import { ListSources } from "#api/queries/list-sources";
 import { AppRoute } from "#routes";
 
+const FollowedSourcesNavMessage = UiSchema.TaggedEnum({ ClickedSource: {} });
+
+export const FollowedSourcesNavEvents = UiSchema.TaggedEnum({
+  /** A Source's link was followed, so a drawer holding it can close. */
+  Picked: {},
+});
+
 /**
  * The sidebar's list of Followed Sources, each a link to its Source View.
  * It draws nothing until a Source is followed.
@@ -15,11 +22,14 @@ export const FollowedSourcesNavNoDeps = Html.component({
   name: "FollowedSourcesNav",
   props: Schema.Struct({ current: Schema.NullOr(SourceId) }),
   model: Schema.Struct({}),
-  message: UiSchema.TaggedEnum({}),
+  message: FollowedSourcesNavMessage,
+  events: FollowedSourcesNavEvents,
   queries: { sources: { query: ListSources, args: () => ({}) } },
 }).make({
   init: () => ({}),
-  update: {},
+  update: {
+    ClickedSource: ($) => $.emit(FollowedSourcesNavEvents.Picked()),
+  },
   view: (h) => {
     const followed = AsyncResult.isSuccess(h.queries.sources)
       ? h.queries.sources.value.filter((source) => source.followed)
@@ -45,6 +55,7 @@ export const FollowedSourcesNavNoDeps = Html.component({
                     "aria-current":
                       source.id === h.props.current ? "page" : undefined,
                   })
+                  .on("click", FollowedSourcesNavMessage.ClickedSource())
                   .children(
                     h.span.attr("title", source.name).children(source.name)
                   )
