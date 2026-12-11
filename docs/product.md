@@ -44,7 +44,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ## Principles
 
-1. **Keyboard first.** Every **Action** and every navigation works without a mouse and is listed in the command palette. See [keyboard.md](./keyboard.md).
+1. **Keyboard first.** Every **Action** and every navigation works without a mouse and is listed in the command palette. Every **Action** on an **Issue** also works with the pointer, from its right-click menu. See [keyboard.md](./keyboard.md).
 2. **The Provider is the truth.** Padukan never invents statuses, fields or workflows. If a **Provider** cannot do something, Padukan does not pretend it can.
 3. **Fast before complete.** Lists render from Padukan's copy right away. Fresh data arrives quietly in the background.
 4. **Small surface.** Status, comment, create and plan. Everything else is "open in Provider".

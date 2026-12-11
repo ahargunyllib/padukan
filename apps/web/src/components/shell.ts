@@ -27,6 +27,21 @@ import type { Shortcut } from "#domain/shortcut";
 import { Backdrop } from "#kit/backdrop";
 import { FilterMenu } from "#kit/filter-menu";
 import type { FilterMenuItem } from "#kit/filter-menu";
+import type { HintEvents } from "#kit/hover";
+import {
+  hoverCooled,
+  hoverElapsed,
+  hoverEntered,
+  Hint,
+  hint,
+  HINT_DELAY,
+  HintPopup,
+  Hover,
+  hoverSubscriptions,
+  hoverLeft,
+  noHover,
+  withHint,
+} from "#kit/hover";
 import { Keycaps } from "#kit/keycaps";
 import { AppRoute, IssuesRoute, MyIssuesRoute } from "#routes";
 import type { IssuesRoute as IssuesRouteType } from "#routes";
@@ -54,7 +69,17 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ChangedDisplay: { display: Display },
   VisitedMyIssues: { route: MyIssuesRoute },
   TickedClock: { today: PlanDate },
+  EnteredHint: { hint: Hint },
+  LeftHint: { anchor: Schema.String },
+  ElapsedHint: {},
+  CooledHint: {},
+  PlacedHint: {},
 });
+
+const hintEvents: HintEvents<typeof ShellMessage.Type> = {
+  enter: (item) => ShellMessage.EnteredHint({ hint: item }),
+  leave: (anchor) => ShellMessage.LeftHint({ anchor }),
+};
 
 const HelpDialog = Html.ref("HelpDialog", "section");
 
@@ -249,16 +274,29 @@ const sidebarButton = <M>(
       Keycaps(h, options.shortcut.keys, options.mod)
     );
 
-const viewLink = <M>(
-  h: Html.H<M>,
-  href: string,
-  label: string,
-  current: boolean
+/** A link to a View. Hovering it shows its `g` shortcut. */
+const viewLink = (
+  h: Html.H<typeof ShellMessage.Type>,
+  options: {
+    readonly href: string;
+    readonly label: string;
+    readonly current: boolean;
+    readonly shortcut: Shortcut;
+  }
 ) =>
-  h.a
-    .class("view-link")
-    .attrs({ href, "aria-current": current ? "page" : undefined })
-    .children(h.span.children(label));
+  withHint(
+    h.a.class("view-link").attrs({
+      href: options.href,
+      "aria-current": options.current ? "page" : undefined,
+    }),
+    hint(
+      `hint-view-${options.label.toLowerCase().replaceAll(" ", "-")}`,
+      `Go to ${options.label}`,
+      options.shortcut.keys,
+      "right"
+    ),
+    hintEvents
+  ).children(h.span.children(options.label));
 
 /** My Issues as the User left it, minus a one-off sign-in error. */
 const withoutSignInError = (route: MyIssuesRoute): MyIssuesRoute => {
@@ -323,6 +361,8 @@ export const Shell = Html.component({
     request: Schema.NullOr(IssueRequest),
     /** Today's date, which names today's Day Plan. Moves at midnight. */
     today: PlanDate,
+    /** The sidebar tooltip the pointer rests on. */
+    hint: Hover(Hint),
   }),
   message: ShellMessage,
 }).make({
@@ -342,6 +382,7 @@ export const Shell = Html.component({
     lastSourceId: null,
     request: null,
     today: $.props.today,
+    hint: noHover,
   }),
   update: {
     PressedOpenPalette: ($) => $.evolve({ overlay: "palette", flash: null }),
@@ -442,8 +483,22 @@ export const Shell = Html.component({
       $.evolve({
         notice: "Signing out failed. Check your connection and try again.",
       }),
+    EnteredHint: ($, { hint: item }) =>
+      $.evolve({
+        hint: (hover) => hoverEntered(hover, item, { instantWhenWarm: true }),
+      }),
+    LeftHint: ($, { anchor }) =>
+      $.evolve({ hint: (hover) => hoverLeft(hover, anchor) }),
+    ElapsedHint: ($) => $.evolve({ hint: hoverElapsed }),
+    CooledHint: ($) => $.evolve({ hint: hoverCooled }),
+    PlacedHint: ($) => $.model,
   },
   subscriptions: ({ model }) => [
+    ...hoverSubscriptions("hint", model.hint, {
+      delay: HINT_DELAY,
+      onElapsed: ShellMessage.ElapsedHint(),
+      onCooled: ShellMessage.CooledHint(),
+    }),
     Subscription.make(
       "clock",
       Stream.tick(CLOCK_EVERY).pipe(
@@ -546,37 +601,38 @@ export const Shell = Html.component({
             .class("views")
             .attr("aria-label", "Views")
             .children(
-              viewLink(
-                h,
-                AppRoute.print(model.myIssues),
-                "My Issues",
-                h.props.route._tag === "MyIssues"
-              ),
-              viewLink(
-                h,
-                AppRoute.Today.href({}),
-                "Today",
-                h.props.route._tag === "Today"
-              ),
-              viewLink(
-                h,
-                AppRoute.Unassigned.href({}),
-                "Unassigned",
-                h.props.route._tag === "Unassigned"
-              ),
-              viewLink(
-                h,
-                AppRoute.Sources.href({}),
-                "Sources",
-                h.props.route._tag === "Sources"
-              ),
-              viewLink(
-                h,
-                AppRoute.Connections.href({}),
-                "Connections",
-                h.props.route._tag === "Connections" ||
-                  h.props.route._tag === "Connection"
-              )
+              viewLink(h, {
+                href: AppRoute.print(model.myIssues),
+                label: "My Issues",
+                current: h.props.route._tag === "MyIssues",
+                shortcut: shortcuts.goToMyIssues,
+              }),
+              viewLink(h, {
+                href: AppRoute.Today.href({}),
+                label: "Today",
+                current: h.props.route._tag === "Today",
+                shortcut: shortcuts.goToToday,
+              }),
+              viewLink(h, {
+                href: AppRoute.Unassigned.href({}),
+                label: "Unassigned",
+                current: h.props.route._tag === "Unassigned",
+                shortcut: shortcuts.goToUnassigned,
+              }),
+              viewLink(h, {
+                href: AppRoute.Sources.href({}),
+                label: "Sources",
+                current: h.props.route._tag === "Sources",
+                shortcut: shortcuts.goToSources,
+              }),
+              viewLink(h, {
+                href: AppRoute.Connections.href({}),
+                label: "Connections",
+                current:
+                  h.props.route._tag === "Connections" ||
+                  h.props.route._tag === "Connection",
+                shortcut: shortcuts.goToConnections,
+              })
             ),
           FollowedSourcesNav(h, {
             props: {
@@ -746,7 +802,10 @@ export const Shell = Html.component({
                   )
               )
           )
-        : null
+        : null,
+      blocked
+        ? null
+        : HintPopup(h, model.hint.shown, h.props.mod, ShellMessage.PlacedHint())
     );
   },
 });

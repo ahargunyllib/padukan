@@ -10,10 +10,31 @@ import { IssueDetailQuery } from "#api/queries/issue-detail";
 import { priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
+import type { HintEvents } from "#kit/hover";
+import {
+  hoverCooled,
+  hoverElapsed,
+  hoverEntered,
+  Hint,
+  hint,
+  HINT_DELAY,
+  HintPopup,
+  Hover,
+  hoverSubscriptions,
+  hoverLeft,
+  noHover,
+  withHint,
+} from "#kit/hover";
 import { Keycaps } from "#kit/keycaps";
 import { MarkdownText } from "#kit/markdown";
 
+/** The Actions the panel offers as buttons, each the same as its key. */
+export const PanelAction = Schema.Literals(["plan", "status", "open"]);
+
+export type PanelAction = typeof PanelAction.Type;
+
 export const IssuePanelMessage = UiSchema.TaggedEnum({
+  ClickedAction: { action: PanelAction },
   UpdatedDraft: { value: Schema.String },
   PressedSend: {},
   PressedLeaveDraft: {},
@@ -22,11 +43,23 @@ export const IssuePanelMessage = UiSchema.TaggedEnum({
   Sent: {},
   FailedSend: {},
   MovedFocus: {},
+  EnteredHint: { hint: Hint },
+  LeftHint: { anchor: Schema.String },
+  ElapsedHint: {},
+  CooledHint: {},
 });
 
-export const IssuePanelEvents = UiSchema.TaggedEnum({ Closed: {} });
+export const IssuePanelEvents = UiSchema.TaggedEnum({
+  Closed: {},
+  Requested: { action: PanelAction },
+});
 
 const Message = IssuePanelMessage;
+
+const hintEvents: HintEvents<typeof IssuePanelMessage.Type> = {
+  enter: (item) => Message.EnteredHint({ hint: item }),
+  leave: (anchor) => Message.LeftHint({ anchor }),
+};
 
 const CommentBox = Html.ref("CommentBox", "textarea");
 
@@ -68,9 +101,25 @@ const property = <M>(
     .class("issue-property")
     .children(h.dt.children(name), h.dd.children(value));
 
+/** A button for one of the panel's Actions, with its key beside it. */
+const actionButton = <M>(
+  h: Html.H<M>,
+  label: string,
+  keys: readonly string[],
+  mod: ModKey,
+  onClick: M
+) =>
+  h.button
+    .class("button")
+    .attr("type", "button")
+    .on("click", onClick)
+    .children(label, Keycaps(h, keys, mod));
+
 /**
  * The detail panel: the focused Issue's description and Comments, read live
- * from its Provider, and a box to write a Comment.
+ * from its Provider, and a box to write a Comment. Its buttons add the Issue
+ * to today's Day Plan, change its Status and open it in its Provider, for
+ * whoever reaches for the pointer instead of `t`, `s` and `o`.
  */
 export const IssuePanelNoDeps = Html.component({
   name: "IssuePanel",
@@ -80,11 +129,17 @@ export const IssuePanelNoDeps = Html.component({
     /** Above 0 focuses the Comment box; each change focuses it again. */
     compose: Schema.Int,
     mod: ModKey,
+    /** Whether the Issue is in today's Day Plan. */
+    planned: Schema.Boolean,
+    /** Names the Provider, for "Open in GitHub". */
+    providerName: Schema.String,
   }),
   model: Schema.Struct({
     draft: Schema.String,
     sending: Schema.Boolean,
     error: Schema.NullOr(Schema.String),
+    /** The tooltip the pointer rests on. */
+    hint: Hover(Hint),
   }),
   message: IssuePanelMessage,
   events: IssuePanelEvents,
@@ -96,13 +151,20 @@ export const IssuePanelNoDeps = Html.component({
   },
 }).make({
   init: ($) => {
-    const model = $.set({ draft: "", sending: false, error: null });
+    const model = $.set({
+      draft: "",
+      sending: false,
+      error: null,
+      hint: noHover,
+    });
 
     return $.props.compose > 0 ? model.run(focusCommentBox) : model;
   },
   onPropsChange: (props, previous) =>
     props.compose > previous.compose ? Message.RequestedCompose() : undefined,
   update: {
+    ClickedAction: ($, { action }) =>
+      $.emit(IssuePanelEvents.Requested({ action })),
     UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
     PressedSend: ($) => {
       const body = $.model.draft.trim();
@@ -135,7 +197,21 @@ export const IssuePanelNoDeps = Html.component({
         error: `Couldn't add the Comment. Press ${formatKeys(shortcuts.send.keys, $.props.mod)} to try again.`,
       }),
     MovedFocus: ($) => $.model,
+    EnteredHint: ($, { hint: item }) =>
+      $.evolve({
+        hint: (hover) => hoverEntered(hover, item, { instantWhenWarm: true }),
+      }),
+    LeftHint: ($, { anchor }) =>
+      $.evolve({ hint: (hover) => hoverLeft(hover, anchor) }),
+    ElapsedHint: ($) => $.evolve({ hint: hoverElapsed }),
+    CooledHint: ($) => $.evolve({ hint: hoverCooled }),
   },
+  subscriptions: ({ model }) =>
+    hoverSubscriptions("hint", model.hint, {
+      delay: HINT_DELAY,
+      onElapsed: Message.ElapsedHint(),
+      onCooled: Message.CooledHint(),
+    }),
   view: (h, model) => {
     const { issue } = h.props;
     const { sending } = model;
@@ -144,30 +220,65 @@ export const IssuePanelNoDeps = Html.component({
       .class("issue-panel")
       .attrs({ "aria-label": `${issue.key} details` })
       .children(
-        h.header
-          .class("issue-panel-header")
-          .children(
-            h.p
-              .class("issue-panel-meta")
-              .children(
-                h.span.class("issue-key").children(issue.key),
-                h.span.children(issue.sourceName)
-              ),
+        h.header.class("issue-panel-header").children(
+          h.p
+            .class("issue-panel-meta")
+            .children(
+              h.span.class("issue-key").children(issue.key),
+              h.span.children(issue.sourceName)
+            ),
+          withHint(
             h.button
               .class("button button-quiet")
-              .attrs({ type: "button", "aria-label": "Close details" })
-              .on("click", Message.ClickedClose())
-              .children("Close", h.kbd.children("Esc"))
-          ),
+              .attrs({ type: "button", "aria-label": "Close details" }),
+            hint("hint-panel-close", "Close the details", shortcuts.close.keys),
+            hintEvents
+          )
+            .on("click", Message.ClickedClose())
+            .children("Close", h.kbd.children("Esc"))
+        ),
         h.h2.class("issue-panel-title").children(
-          h.a
-            .attrs({
+          withHint(
+            h.a.attrs({
               href: issue.url,
               target: "_blank",
               rel: "noopener noreferrer external",
-            })
-            .children(issue.title)
+            }),
+            hint(
+              "hint-panel-title",
+              `Open in ${h.props.providerName} (new tab)`,
+              shortcuts.open.keys,
+              "bottom"
+            ),
+            hintEvents
+          ).children(issue.title)
         ),
+        h.div
+          .class("issue-panel-actions")
+          .attrs({ role: "toolbar", "aria-label": `${issue.key} Actions` })
+          .children(
+            actionButton(
+              h,
+              h.props.planned ? "Remove from Today" : "Add to Today",
+              shortcuts.plan.keys,
+              h.props.mod,
+              Message.ClickedAction({ action: "plan" })
+            ),
+            actionButton(
+              h,
+              "Change Status",
+              shortcuts.changeStatus.keys,
+              h.props.mod,
+              Message.ClickedAction({ action: "status" })
+            ),
+            actionButton(
+              h,
+              `Open in ${h.props.providerName}`,
+              shortcuts.open.keys,
+              h.props.mod,
+              Message.ClickedAction({ action: "open" })
+            )
+          ),
         h.dl.class("issue-properties").children(
           property(
             h,
@@ -292,7 +403,8 @@ export const IssuePanelNoDeps = Html.component({
                 .attr("type", "submit")
                 .children(sending ? "Sending…" : "Comment")
             )
-          )
+          ),
+        HintPopup(h, model.hint.shown, h.props.mod, Message.MovedFocus())
       );
   },
 });

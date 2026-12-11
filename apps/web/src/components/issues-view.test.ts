@@ -11,10 +11,12 @@ import type { Scope } from "effect";
 import { Command, Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Menu } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SetDayPlan } from "#api/set-day-plan";
+import { issueRowId } from "#components/issue-layouts";
 import { defaultDisplay } from "#domain/issue-view";
 import { AppRoute } from "#routes";
 import type { IssuesRoute } from "#routes";
@@ -83,6 +85,7 @@ const scene = (effect: Effect.Effect<void, never, Scope.Scope>) => () => {
 };
 
 const rows = HtmlLocator.role("option");
+const row = (name: RegExp) => HtmlLocator.role("option", { name });
 
 describe("Today", () => {
   it("lists the Day Plan in order, Done Issues included", () => {
@@ -234,6 +237,45 @@ describe("My Issues and the Day Plan", () => {
             .loaded("sources", [])
             .fireDocument("keydown", { key: "ArrowDown", alt: true })
             .expectIgnored();
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("An Issue's right-click menu", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+  it("focuses the right-clicked Issue and adds it to Today", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [four, one])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .childEmit(Menu, "issue-menu", {
+              _tag: "RequestedOpen",
+              reason: "trigger-press",
+              triggerId: issueRowId(four.id),
+            })
+            .expect(row(/ENG-4/u))
+            .toHaveAttribute("aria-selected", "true")
+            // The Menu's own update doesn't run in a Scene, so its popup
+            // stays hidden; the item is drawn all the same.
+            .expect(Locator.text("Add to Today"))
+            .toExist()
+            .childEmit(Menu, "issue-menu", { _tag: "Picked", value: "plan" })
+            .expectExact(
+              save([one.id, two.id, three.id, four.id]),
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(SetDayPlan, {
+              ...plan,
+              issueIds: [one.id, two.id, three.id, four.id],
+            });
         })
       )
     ).not.toThrow();
