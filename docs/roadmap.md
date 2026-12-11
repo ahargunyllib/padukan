@@ -28,34 +28,30 @@ Each milestone ends with something usable every day. Don't start the next one un
 - Unassigned and Source Views. ~~Filters by Connection, Source and Status Category. `/` search.~~ Done for My Issues, with List and Board layouts, grouping and ordering.
 - **Exit:** I can triage issues that aren't assigned to me yet in my Followed Linear teams.
 
-## M3: Jira
-
-- 3LO OAuth with one Connection per site. A shared token set across sites.
-- JQL incremental pull. Status changes through transitions. Comments converted to and from ADF.
-- **Exit:** a client's Jira issues sit next to Linear issues and I can move them through their workflow.
-
-## M4: GitHub Issues
+## M3: GitHub Issues
 
 - GitHub App with the Issues permission. One Connection per installation.
 - Open/closed with `state_reason`. Native issue statuses if they're GA by then.
 - **Exit:** issues assigned to me on GitHub repos appear in My Issues and I can close or comment on them.
 
-## M5: Today (Day Plan)
+## M4: Today (Day Plan)
 
 - Today View: add with `t`, reorder with `⌥↑`/`⌥↓`, carry over unfinished Issues with `⇧T`.
 - Live Status shown on planned Issues.
 - **Exit:** I start each day by building a Day Plan in Padukan.
 
-## M6: Native tracker
+## M5: Native tracker
 
 - One automatic Native Connection with a single list: title, notes, Todo/Done, comments.
 - Native Issues appear in My Issues and can be added to a Day Plan.
 - **Exit:** personal to-dos live here instead of a separate app.
 
-## M7: Trello
+## Deferred: Jira and Trello
 
-- OAuth 2.0 with PKCE. Boards as Sources, lists as Statuses, with a Status Category mapping UI.
-- **Exit:** a friend's Trello board works next to everything else.
+Padukan will still support Jira and Trello, but they are off the main roadmap: I have no project in either right now, so I can't use them every day or check an exit criterion. A Provider goes back on the roadmap, after the current milestone, when I start working in it. The Provider interface stays ready for both, and their facts stay in [Providers](./providers.md).
+
+- **Jira:** 3LO OAuth with one Connection per site. A shared token set across sites. JQL incremental pull. Status changes through transitions. Comments converted to and from ADF. **Exit:** a client's Jira issues sit next to Linear issues and I can move them through their workflow.
+- **Trello:** OAuth 2.0 with PKCE. Boards as Sources, lists as Statuses, with a Status Category mapping UI. **Exit:** a friend's Trello board works next to everything else.
 
 ## After v1
 
