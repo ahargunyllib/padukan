@@ -200,13 +200,6 @@ const staleChip = <M>(h: Html.H<M>, issue: Issue) =>
         ),
   });
 
-/**
- * A chip's short text, which a screen reader skips for the words beside it:
- * a plain span can't carry an accessible name.
- */
-const shownAs = <M>(h: Html.H<M>, text: string) =>
-  h.span.attr("aria-hidden", "true").children(text);
-
 /** Marks an Issue an open Issue blocks (ADR 0018). */
 const blockedChip = <M>(h: Html.H<M>, issue: Issue) =>
   Option.match(blockedText(issue), {
