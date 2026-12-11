@@ -65,16 +65,18 @@ Adding a required name is a breaking change for the deploy: put `!` in the pull 
 
 Padukan reads GitHub through a GitHub App, not an OAuth App, so it can ask for the Issues permission alone. See [Provider facts](../providers.md#github-issues-m3).
 
-1. Create the app at `https://github.com/settings/apps/new`:
+The app exists as `padukan` (install page: `https://github.com/apps/padukan/installations/new`). Check its settings against step 1 when something about connecting looks wrong.
+
+1. Create the app at `https://github.com/settings/apps/new`, or check the existing one's settings:
    - **Callback URLs:** `https://padukan.ahargunyllib.dev/connections/github/callback` and `http://localhost:3100/connections/github/callback`.
    - **Expire user authorization tokens:** on. Tokens last 8 hours and refresh tokens 6 months.
    - **Request user authorization (OAuth) during installation:** off.
    - **Setup URL:** `https://padukan.ahargunyllib.dev/connections/github/authorize`, with **Redirect on update** on. Installing the app on another account then comes back to Padukan and connects it.
    - **Webhook:** off.
    - **Repository permissions:** Issues, read and write. Metadata, read-only, is added for you. Nothing else.
-   - **Where can this GitHub App be installed?** Any account, so organizations can install it.
+   - **Where can this GitHub App be installed?** Any account. With "Only on this account", no organization can install it, and its Issues never reach Padukan.
 2. Generate a client secret. Set `GH_APP_CLIENT_ID`, `GH_APP_CLIENT_SECRET` and `GH_APP_PROVIDER=github` in the `production` environment, then run `gh workflow run deploy-api.yml`.
-3. Install the app on your account and on each organization whose Issues you want, at `https://github.com/apps/<app-slug>/installations/new`. Each account where it is installed becomes one Connection.
+3. Install the app on your account and on each organization whose Issues you want, at `https://github.com/apps/padukan/installations/new`. Each account where it is installed becomes one Connection.
 4. Disconnect any GitHub Connections made with the fake. Their tokens do not work against the real GitHub.
 
 ## A pull request is done when it has
