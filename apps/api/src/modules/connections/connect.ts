@@ -26,6 +26,13 @@ export class NeedsInstall extends Schema.TaggedError<NeedsInstall>()(
 ) {}
 
 export interface ConnectShape {
+  /**
+   * Where the User installs the Provider's app on another account, if the
+   * Provider has that step. Installing comes back to connect.
+   */
+  readonly installUrl: (input: {
+    readonly provider: ProviderId;
+  }) => Effect.Effect<Option.Option<URL>>;
   readonly start: (input: { readonly provider: ProviderId }) => Effect.Effect<{
     readonly authorizationUrl: URL;
     readonly connectStateCookie: string;
@@ -80,6 +87,10 @@ export const make = Effect.gen(function* () {
     );
 
   return Connect.of({
+    installUrl: Effect.fn("connect.installUrl")(function* ({ provider }) {
+      return (yield* registry.get(provider).pipe(Effect.orDie)).installUrl;
+    }),
+
     start: Effect.fn("connect.start")(function* ({ provider: providerId }) {
       const provider = yield* registry.get(providerId).pipe(Effect.orDie);
       const state = yield* randomToken;

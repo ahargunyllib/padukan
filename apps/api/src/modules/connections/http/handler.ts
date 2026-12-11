@@ -1,6 +1,6 @@
 import type { ConnectErrorCode } from "@padukan/api";
 import { Api, connectStateCookie, CurrentUser } from "@padukan/api";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { Cookies } from "effect/http";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
@@ -41,6 +41,16 @@ export const layer = HttpApiBuilder.group(
         );
 
         return HttpServerResponse.redirect(started.authorizationUrl);
+      }),
+      install: Effect.fn("api.connections.install")(function* ({ params }) {
+        const url = yield* connect.installUrl({ provider: params.provider });
+
+        return HttpServerResponse.redirect(
+          Option.match(url, {
+            onNone: () => `/connections/${params.provider}/authorize`,
+            onSome: (found) => found.href,
+          })
+        );
       }),
       callback: Effect.fn("api.connections.callback")(
         function* ({ params, query }) {
