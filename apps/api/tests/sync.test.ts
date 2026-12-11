@@ -17,6 +17,7 @@ import * as Sync from "../src/modules/issues/sync.ts";
 const connectionId = ConnectionId.make("0b8f2a4e-1111-4222-8333-444455556666");
 const userId = UserId.make("7d1c3c58-1111-4222-8333-444455556666");
 const sourceId = SourceId.make("5e0c3c58-1111-4222-8333-444455556666");
+const otherSourceId = SourceId.make("5e0c3c58-2222-4222-8333-444455556666");
 
 const unused = () => Effect.die("not used in this test");
 
@@ -44,6 +45,8 @@ interface World {
   readonly since: Option.Option<DateTime.Utc>;
   /** Pages the Provider has, in order. */
   readonly pages: readonly (readonly ProviderIssue[])[];
+  /** Whether the Source "team" is followed. "other" never is. */
+  readonly followed?: boolean;
 }
 
 const run = async (world: World) => {
@@ -81,7 +84,8 @@ const run = async (world: World) => {
   };
 
   const issueStore: IssueStore.StoreShape = {
-    mine: unused,
+    list: unused,
+    follow: unused,
     issueRef: unused,
     byExternalId: unused,
     listSources: unused,
@@ -93,7 +97,13 @@ const run = async (world: World) => {
         marked = since;
       }),
     tracked: () => Effect.succeed(["issue-tracked"]),
-    sources: () => Effect.succeed(new Map([["team", sourceId]])),
+    sources: () =>
+      Effect.succeed(
+        new Map([
+          ["team", { id: sourceId, followed: world.followed ?? false }],
+          ["other", { id: otherSourceId, followed: false }],
+        ])
+      ),
     upsertChanged: ({ issues }) =>
       Effect.sync(() => {
         written.push(...issues.map((issue) => issue.key));
@@ -210,6 +220,17 @@ describe("syncing one Connection", () => {
     expect(result.marked).toStrictEqual(
       Option.some("2026-12-10T09:07:00.000Z")
     );
+  });
+
+  it("asks for the Issues of the Followed Sources too", async () => {
+    const result = await run({
+      lastSyncedAt: Option.none(),
+      since: Option.none(),
+      pages: [[issueAt(1, 0)]],
+      followed: true,
+    });
+
+    expect(result.pulls.map((pull) => pull.followed)).toStrictEqual([["team"]]);
   });
 
   it("stops after three pages and leaves the rest for the next poll", async () => {

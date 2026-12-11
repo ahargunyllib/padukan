@@ -18,6 +18,8 @@ export interface IssueLayoutProps<M> {
   readonly groups: readonly IssueGroup[];
   readonly grouping: Grouping;
   readonly focused: IssueId | null;
+  /** Whether to say who owns each Issue, for a View that mixes owners. */
+  readonly showAssignee: boolean;
   /** Pages shown per group key. A group not listed shows one page. */
   readonly pages: Readonly<Record<string, number>>;
   /** Names a Connection, such as "Work · Linear". */
@@ -61,6 +63,24 @@ const dueChip = <M>(h: Html.H<M>, issue: Issue) =>
         .attrs({ datetime: day, title: `Due ${day}` })
         .children(shortDate(day)),
   });
+
+const assigneeLabels: Record<Issue["assignee"], string> = {
+  identity: "You",
+  someone: "Someone else",
+  nobody: "Unassigned",
+};
+
+const assigneeChip = <M>(
+  h: Html.H<M>,
+  props: IssueLayoutProps<M>,
+  issue: Issue
+) =>
+  props.showAssignee
+    ? h.span
+        .class("issue-assignee")
+        .attrs({ "data-assignee": issue.assignee, title: "Assignee" })
+        .children(assigneeLabels[issue.assignee])
+    : null;
 
 const groupId = (group: IssueGroup) => `group-${group.key}`;
 
@@ -155,6 +175,7 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
                   h.span
                     .class("issue-meta")
                     .children(
+                      assigneeChip(h, props, issue),
                       dueChip(h, issue),
                       showStatus
                         ? h.span
@@ -228,6 +249,7 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                               h.span
                                 .class("board-card-status")
                                 .children(statusRing(h), issue.status.name),
+                              assigneeChip(h, props, issue),
                               dueChip(h, issue),
                               h.span
                                 .class("issue-connection")

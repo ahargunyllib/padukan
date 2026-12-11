@@ -64,6 +64,7 @@ const issue = (
     category,
     position,
   },
+  assignee: "identity",
   priority: Option.none(),
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(0),

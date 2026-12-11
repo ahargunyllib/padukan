@@ -63,6 +63,7 @@ const stored: Issue = {
   title: "Retry webhook deliveries",
   url: "https://linear.app/x/issue/ENG-142",
   status: done,
+  assignee: "identity",
   priority: Option.none(),
   dueOn: Option.none(),
   updatedAt,
@@ -118,7 +119,8 @@ const run = async <A, E>(
   };
 
   const store: IssueStore.StoreShape = {
-    mine: unused,
+    list: unused,
+    follow: unused,
     syncState: unused,
     markSynced: unused,
     tracked: unused,
@@ -128,7 +130,8 @@ const run = async <A, E>(
 
         return issues.length;
       }),
-    sources: () => Effect.succeed(new Map([["team", sourceId]])),
+    sources: () =>
+      Effect.succeed(new Map([["team", { id: sourceId, followed: false }]])),
     listSources: unused,
     issueRef: ({ id }) =>
       id === issueId

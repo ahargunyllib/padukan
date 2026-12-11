@@ -482,6 +482,9 @@ export const make = (options: LinearOptions) =>
         const scope = {
           or: [
             { assignee: { id: { eq: connection.identityExternalId } } },
+            ...(request.followed.length > 0
+              ? [{ team: { id: { in: request.followed } } }]
+              : []),
             ...(request.tracked.length > 0
               ? [{ id: { in: request.tracked } }]
               : []),

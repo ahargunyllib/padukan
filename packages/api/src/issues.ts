@@ -52,10 +52,27 @@ export const CreateIssuePayload = Schema.Struct({
 
 export type CreateIssuePayload = typeof CreateIssuePayload.Type;
 
+/**
+ * Which built-in View to list: My Issues, Unassigned, or one Source (with
+ * `source`). Each lists open Issues only.
+ */
+export const IssueView = Schema.Literals(["mine", "unassigned", "source"]);
+
+export type IssueView = typeof IssueView.Type;
+
+export const ListIssuesQuery = Schema.Struct({
+  view: IssueView,
+  source: SourceId.pipe(Schema.optionalKey),
+});
+
+export type ListIssuesQuery = typeof ListIssuesQuery.Type;
+
 export class IssuesApiGroup extends HttpApiGroup.make("issues")
   .add(
-    HttpApiEndpoint.get("mine", "/api/issues/mine", {
+    HttpApiEndpoint.get("list", "/api/issues", {
+      query: ListIssuesQuery,
       success: Schema.Array(Issue),
+      error: SourceNotFound,
     }).middleware(RequireAuth)
   )
   .add(
@@ -68,6 +85,14 @@ export class IssuesApiGroup extends HttpApiGroup.make("issues")
   .add(
     HttpApiEndpoint.get("sources", "/api/sources", {
       success: Schema.Array(Source),
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.patch("followSource", "/api/sources/:id", {
+      params: { id: SourceId },
+      payload: Schema.Struct({ followed: Schema.Boolean }),
+      success: Source,
+      error: SourceNotFound,
     }).middleware(RequireAuth)
   )
   .add(

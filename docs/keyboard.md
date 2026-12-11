@@ -14,7 +14,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g c`, `j`/`k`, `h`/`l`, `Enter`, `Esc`, `s`, `m`, `o`, `z`. The rest come with the milestones that add their Views.
+Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g s`, `g c`, `j`/`k`, `h`/`l`, `Enter`, `Esc`, `s`, `m`, `o`, `z`, and `Space` on the Sources page. The rest come with the milestones that add their Views.
 
 ### Global
 
@@ -47,6 +47,14 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g c`, `j`/`k`, `h`/`l`, `
 | `z`                  | Undo or retry the last Status change             |
 | `⌘C`                 | Copy the Issue link                              |
 | `r`                  | Refresh this Issue from its Provider             |
+
+### On the Sources page
+
+| Keys                 | Does                                  |
+| -------------------- | ------------------------------------- |
+| `j` / `k`, `↓` / `↑` | Move focus                            |
+| `Space`              | Follow or unfollow the focused Source |
+| `Enter`              | Open the focused Source's View        |
 
 ### In Today
 

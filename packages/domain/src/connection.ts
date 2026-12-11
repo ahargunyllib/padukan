@@ -46,12 +46,17 @@ export const SourceId = Uuidv4.pipe(Schema.brand("SourceId"));
 
 export type SourceId = typeof SourceId.Type;
 
-/** A container of Issues inside a Connection, such as a Linear team. */
+/**
+ * A container of Issues inside a Connection, such as a Linear team. A
+ * Followed Source is synced in full, not only the Issues assigned to the
+ * Identity.
+ */
 export const Source = Schema.Struct({
   id: SourceId,
   connectionId: ConnectionId,
   name: Schema.String,
   key: Schema.OptionFromNullOr(Schema.String),
+  followed: Schema.Boolean,
 });
 
 export type Source = typeof Source.Type;

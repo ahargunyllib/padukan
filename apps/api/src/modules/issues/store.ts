@@ -1,5 +1,6 @@
 import { D1Client } from "@effect/sql-d1";
-import type { UserId, Source } from "@padukan/domain";
+import type { IssueView } from "@padukan/api";
+import type { Assignee, UserId, Source } from "@padukan/domain";
 import {
   ConnectionId,
   Issue,
@@ -29,12 +30,22 @@ const IssueRow = Schema.Struct({
   statusName: Schema.String,
   statusCategory: StatusCategory,
   statusPosition: Schema.Finite,
+  assigneeExternalId: Schema.NullOr(Schema.String),
+  assignedToMe: Schema.Finite,
   priority: Schema.NullOr(Schema.Finite),
   dueOn: Schema.NullOr(Schema.String),
   externalUpdatedAt: Schema.String,
 });
 
 type IssueRow = typeof IssueRow.Type;
+
+const assigneeOf = (row: IssueRow): Assignee => {
+  if (row.assignedToMe === 1) {
+    return "identity";
+  }
+
+  return row.assigneeExternalId === null ? "nobody" : "someone";
+};
 
 const decodeIssue = Schema.decodeUnknownEffect(Issue);
 
@@ -53,6 +64,7 @@ const toIssue = (row: IssueRow) =>
       category: row.statusCategory,
       position: row.statusPosition,
     },
+    assignee: assigneeOf(row),
     priority: row.priority,
     dueOn: row.dueOn,
     updatedAt: row.externalUpdatedAt,
@@ -86,17 +98,42 @@ const SourceRow = Schema.Struct({
   connectionId: ConnectionId,
   name: Schema.String,
   key: Schema.NullOr(Schema.String),
+  followed: Schema.Finite,
 });
+
+type SourceRow = typeof SourceRow.Type;
+
+const toSource = (row: SourceRow): Source => ({
+  ...row,
+  key: Option.fromNullOr(row.key),
+  followed: row.followed === 1,
+});
+
+/** What sync needs to know about one Source. */
+export interface SyncSource {
+  readonly id: SourceId;
+  readonly followed: boolean;
+}
 
 const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
-  i.status_position, i.priority, i.due_on, i.external_updated_at`;
+  i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
+  i.due_on, i.external_updated_at`;
+
+/** Open means not Done and not Canceled. */
+const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
 
 export interface StoreShape {
-  /** Open Issues assigned to the User's Identity, across every Connection. */
-  readonly mine: (input: {
+  /**
+   * The open Issues of one View, across every Connection. `mine`: assigned to
+   * the Identity. `unassigned`: in a Followed Source, assigned to nobody.
+   * `source`: in `sourceId`, whoever owns them.
+   */
+  readonly list: (input: {
     readonly userId: UserId;
-  }) => Effect.Effect<readonly Issue[]>;
+    readonly view: IssueView;
+    readonly sourceId: Option.Option<SourceId>;
+  }) => Effect.Effect<readonly Issue[], SourceNotFound>;
   /** One Issue, if its Connection belongs to the User. */
   readonly issueRef: (input: {
     readonly userId: UserId;
@@ -113,6 +150,16 @@ export interface StoreShape {
     readonly userId: UserId;
     readonly id: SourceId;
   }) => Effect.Effect<ExternalRef, SourceNotFound>;
+  /**
+   * Follows or unfollows a Source. Following clears the Connection's sync
+   * cursor, so the next sync pulls the Source's open Issues from the start.
+   * Unfollowing drops its Issues that aren't assigned to the Identity.
+   */
+  readonly follow: (input: {
+    readonly userId: UserId;
+    readonly id: SourceId;
+    readonly followed: boolean;
+  }) => Effect.Effect<Source, SourceNotFound>;
   readonly syncState: (input: {
     readonly connectionId: ConnectionId;
   }) => Effect.Effect<SyncState>;
@@ -120,22 +167,27 @@ export interface StoreShape {
     readonly connectionId: ConnectionId;
     readonly since: Option.Option<DateTime.Utc>;
   }) => Effect.Effect<void>;
-  /** Open Issues held as "mine", so a pull sees them leave scope. */
+  /**
+   * Open Issues held in scope, so a pull sees them leave it. Issues outside
+   * the Followed Sources come first: a reassignment takes them out of scope.
+   */
   readonly tracked: (input: {
     readonly connectionId: ConnectionId;
   }) => Effect.Effect<readonly string[]>;
-  /** Source ids by the Provider's external id. */
+  /** The Connection's Sources by the Provider's external id. */
   readonly sources: (input: {
     readonly connectionId: ConnectionId;
-  }) => Effect.Effect<ReadonlyMap<string, SourceId>>;
+  }) => Effect.Effect<ReadonlyMap<string, SyncSource>>;
   /**
-   * Writes the Issues whose `updatedAt` changed and returns how many. Issues
-   * in an unknown Source are skipped.
+   * Writes the Issues whose `updatedAt` or scope changed, in one batch, and
+   * returns how many. An Issue is in scope while it is assigned to the
+   * Identity or sits in a Followed Source. Issues in an unknown Source are
+   * skipped.
    */
   readonly upsertChanged: (input: {
     readonly connectionId: ConnectionId;
     readonly identityExternalId: string;
-    readonly sources: ReadonlyMap<string, SourceId>;
+    readonly sources: ReadonlyMap<string, SyncSource>;
     readonly issues: readonly ProviderIssue[];
   }) => Effect.Effect<number>;
 }
@@ -166,19 +218,37 @@ export const make = Effect.gen(function* () {
   const encodeCursor = Schema.encodeSync(SyncCursor);
 
   return Store.of({
-    mine: ({ userId }) =>
-      d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
-          FROM issue i
-          JOIN connection c ON c.id = i.connection_id
-          JOIN source s ON s.id = i.source_id
-          WHERE c.user_id = ${userId} AND i.assigned_to_me = 1 AND i.removed = 0
-            AND i.status_category IN ('backlog', 'todo', 'in_progress')
-          ORDER BY i.status_position, i.external_updated_at DESC`.pipe(
-        Effect.flatMap(decodeRows),
-        Effect.flatMap((rows) => Effect.forEach(rows, toIssue)),
+    list: ({ userId, view, sourceId }) =>
+      Effect.gen(function* () {
+        let scope = d1`i.assigned_to_me = 1`;
+
+        if (view === "unassigned") {
+          scope = d1`s.followed = 1 AND i.assignee_external_id IS NULL`;
+        }
+
+        if (view === "source") {
+          if (Option.isNone(sourceId)) {
+            return yield* new SourceNotFound();
+          }
+
+          scope = d1`i.source_id = ${sourceId.value}`;
+        }
+
+        const rows = yield* d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
+            FROM issue i
+            JOIN connection c ON c.id = i.connection_id
+            JOIN source s ON s.id = i.source_id
+            WHERE c.user_id = ${userId} AND i.removed = 0
+              AND ${d1.literal(OPEN)} AND ${scope}
+            ORDER BY i.status_position, i.external_updated_at DESC`.pipe(
+          Effect.flatMap(decodeRows)
+        );
+
+        return yield* Effect.forEach(rows, toIssue);
+      }).pipe(
         Effect.catchTags({
-          SqlError: persistenceDefect("issues.store.mine"),
-          SchemaError: persistenceDefect("issues.store.mine"),
+          SqlError: persistenceDefect("issues.store.list"),
+          SchemaError: persistenceDefect("issues.store.list"),
         })
       ),
 
@@ -221,14 +291,12 @@ export const make = Effect.gen(function* () {
       ),
 
     listSources: ({ userId }) =>
-      d1`SELECT s.id, s.connection_id, s.name, s.key FROM source s
+      d1`SELECT s.id, s.connection_id, s.name, s.key, s.followed FROM source s
           JOIN connection c ON c.id = s.connection_id
           WHERE c.user_id = ${userId}
           ORDER BY c.created_at, s.name`.pipe(
         Effect.flatMap(decodeSources),
-        Effect.map((rows) =>
-          rows.map((row) => ({ ...row, key: Option.fromNullOr(row.key) }))
-        ),
+        Effect.map((rows) => rows.map(toSource)),
         Effect.catchTags({
           SqlError: persistenceDefect("issues.store.listSources"),
           SchemaError: persistenceDefect("issues.store.listSources"),
@@ -249,6 +317,46 @@ export const make = Effect.gen(function* () {
             ? Effect.fail(new SourceNotFound())
             : Effect.succeed(row)
         )
+      ),
+
+    follow: ({ userId, id, followed }) =>
+      Effect.gen(function* () {
+        const [found] =
+          yield* d1`SELECT s.id, s.connection_id, s.name, s.key, s.followed
+            FROM source s JOIN connection c ON c.id = s.connection_id
+            WHERE s.id = ${id} AND c.user_id = ${userId}`.pipe(
+            Effect.flatMap(decodeSources)
+          );
+
+        if (found === undefined) {
+          return yield* new SourceNotFound();
+        }
+
+        if ((found.followed === 1) === followed) {
+          return toSource(found);
+        }
+
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const mark = d1`UPDATE source SET followed = ${followed ? 1 : 0} WHERE id = ${id}`;
+
+        yield* followed
+          ? d1.batch([
+              mark,
+              d1`UPDATE connection SET sync_cursor = NULL, last_synced_at = NULL,
+                  updated_at = ${now} WHERE id = ${found.connectionId}`,
+            ])
+          : d1.batch([
+              mark,
+              d1`UPDATE issue SET removed = 1, synced_at = ${now}
+                  WHERE source_id = ${id} AND assigned_to_me = 0 AND removed = 0`,
+            ]);
+
+        return toSource({ ...found, followed: followed ? 1 : 0 });
+      }).pipe(
+        Effect.catchTags({
+          SqlError: persistenceDefect("issues.store.follow"),
+          SchemaError: persistenceDefect("issues.store.follow"),
+        })
       ),
 
     syncState: ({ connectionId }) =>
@@ -287,10 +395,12 @@ export const make = Effect.gen(function* () {
       ),
 
     tracked: ({ connectionId }) =>
-      d1<{ externalId: string }>`SELECT external_id FROM issue
-          WHERE connection_id = ${connectionId} AND assigned_to_me = 1 AND removed = 0
-            AND status_category IN ('backlog', 'todo', 'in_progress')
-          ORDER BY external_updated_at DESC LIMIT ${TRACKED_LIMIT}`.pipe(
+      d1<{ externalId: string }>`SELECT i.external_id FROM issue i
+          JOIN source s ON s.id = i.source_id
+          WHERE i.connection_id = ${connectionId} AND i.removed = 0
+            AND ${d1.literal(OPEN)}
+          ORDER BY s.followed, i.external_updated_at DESC
+          LIMIT ${TRACKED_LIMIT}`.pipe(
         Effect.map((rows) => rows.map((row) => row.externalId)),
         Effect.catchTag("SqlError", persistenceDefect("issues.store.tracked"))
       ),
@@ -299,10 +409,17 @@ export const make = Effect.gen(function* () {
       d1<{
         id: SourceId;
         externalId: string;
-      }>`SELECT id, external_id FROM source
+        followed: number;
+      }>`SELECT id, external_id, followed FROM source
           WHERE connection_id = ${connectionId}`.pipe(
         Effect.map(
-          (rows) => new Map(rows.map((row) => [row.externalId, row.id]))
+          (rows) =>
+            new Map(
+              rows.map((row) => [
+                row.externalId,
+                { id: row.id, followed: row.followed === 1 },
+              ])
+            )
         ),
         Effect.catchTag("SqlError", persistenceDefect("issues.store.sources"))
       ),
@@ -316,25 +433,20 @@ export const make = Effect.gen(function* () {
         const known = yield* d1<{
           externalId: string;
           externalUpdatedAt: string;
-        }>`SELECT external_id, external_updated_at FROM issue
+          removed: number;
+        }>`SELECT external_id, external_updated_at, removed FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
 
-        const stored = new Map(
-          known.map((row) => [row.externalId, row.externalUpdatedAt])
-        );
-
+        const stored = new Map(known.map((row) => [row.externalId, row]));
         const now = DateTime.formatIso(yield* DateTime.now);
-        let changed = 0;
+        const writes = [];
 
         for (const issue of issues) {
           const updatedAt = DateTime.formatIso(issue.updatedAt);
-          const sourceId = sources.get(issue.sourceExternalId);
+          const source = sources.get(issue.sourceExternalId);
 
-          if (
-            stored.get(issue.externalId) === updatedAt ||
-            sourceId === undefined
-          ) {
+          if (source === undefined) {
             continue;
           }
 
@@ -343,8 +455,20 @@ export const make = Effect.gen(function* () {
             identityExternalId
           );
 
+          const removed = issue.gone || !(assignedToMe || source.followed);
+          const before = stored.get(issue.externalId);
+
+          // Unchanged in the Provider and still in (or out of) scope.
+          if (
+            before !== undefined &&
+            before.externalUpdatedAt === updatedAt &&
+            before.removed === (removed ? 1 : 0)
+          ) {
+            continue;
+          }
+
           const row = {
-            sourceId,
+            sourceId: source.id,
             key: issue.key,
             title: issue.title,
             url: issue.url,
@@ -358,19 +482,24 @@ export const make = Effect.gen(function* () {
             dueOn: Option.getOrNull(issue.dueOn),
             externalUpdatedAt: updatedAt,
             syncedAt: now,
-            removed: issue.gone || !assignedToMe ? 1 : 0,
+            removed: removed ? 1 : 0,
           };
 
-          yield* d1`INSERT INTO issue ${d1.insert({
-            id: IssueId.make(yield* random.uuidV4()),
-            connectionId,
-            externalId: issue.externalId,
-            ...row,
-          })} ON CONFLICT (connection_id, external_id) DO UPDATE SET ${d1.update(row, [])}`;
-          changed += 1;
+          writes.push(
+            d1`INSERT INTO issue ${d1.insert({
+              id: IssueId.make(yield* random.uuidV4()),
+              connectionId,
+              externalId: issue.externalId,
+              ...row,
+            })} ON CONFLICT (connection_id, external_id) DO UPDATE SET ${d1.update(row, [])}`
+          );
         }
 
-        return changed;
+        if (writes.length > 0) {
+          yield* d1.batch(writes);
+        }
+
+        return writes.length;
       }).pipe(
         Effect.catchTag(
           "SqlError",

@@ -24,8 +24,8 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 ## M2: Seeing more than "mine"
 
-- Sources page: list every Source per Connection, follow or unfollow.
-- Unassigned and Source Views. ~~Filters by Connection, Source and Status Category. `/` search.~~ Done for My Issues, with List and Board layouts, grouping and ordering.
+- ~~Sources page: list every Source per Connection, follow or unfollow.~~ Done: `g s`, with `Space` to follow. Sync pulls every Issue in a Followed Source.
+- ~~Unassigned and Source Views. Filters by Connection, Source and Status Category. `/` search.~~ Done: `g u` and one View per Source, with the same layouts, grouping, ordering and filters as My Issues.
 - **Exit:** I can triage issues that aren't assigned to me yet in my Followed Linear teams.
 
 ## M3: GitHub Issues

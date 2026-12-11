@@ -134,6 +134,9 @@ const PullFilter = Schema.Struct({
           Schema.Struct({ id: Schema.Struct({ eq: Schema.String }) })
         ),
         id: Schema.optional(Schema.Struct({ in: Ids })),
+        team: Schema.optional(
+          Schema.Struct({ id: Schema.Struct({ in: Ids }) })
+        ),
       })
     )
   ),
@@ -179,7 +182,8 @@ const inScope = (issue: FixtureIssue, filter: PullFilter) =>
   filter.or.some(
     (branch) =>
       branch.assignee?.id.eq === issue.assigneeId ||
-      (branch.id?.in.includes(issue.id) ?? false)
+      (branch.id?.in.includes(issue.id) ?? false) ||
+      (branch.team?.id.in.includes(issue.teamId) ?? false)
   );
 
 const matches = (

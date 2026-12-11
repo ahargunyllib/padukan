@@ -8,7 +8,7 @@ import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 import { DisconnectConnection } from "#api/disconnect-connection";
 import { ListConnections } from "#api/queries/list-connections";
-import { ListMyIssues } from "#api/queries/list-my-issues";
+import { ListIssues, myIssuesArgs } from "#api/queries/list-issues";
 import { ListSources } from "#api/queries/list-sources";
 import { RenameConnection } from "#api/rename-connection";
 import { SyncConnectionNow } from "#api/sync-connection";
@@ -100,7 +100,7 @@ export const ConnectionPageNoDeps = Html.component({
   queries: {
     connections: { query: ListConnections, args: () => ({}) },
     sources: { query: ListSources, args: () => ({}) },
-    issues: { query: ListMyIssues, args: () => ({}) },
+    issues: { query: ListIssues, args: () => myIssuesArgs },
   },
 }).make({
   init: () => ({
@@ -463,13 +463,21 @@ export const ConnectionPageNoDeps = Html.component({
         .class("page-section")
         .attr("aria-labelledby", "sources-title")
         .children(
-          h.h2
-            .class("page-section-title")
-            .attr("id", "sources-title")
-            .children(
-              "Sources",
-              h.span.class("count").children(String(sources.length))
-            ),
+          h.div.class("page-section-header").children(
+            h.h2
+              .class("page-section-title")
+              .attr("id", "sources-title")
+              .children(
+                "Sources",
+                h.span.class("count").children(String(sources.length))
+              ),
+            sources.length === 0
+              ? null
+              : h.a
+                  .class("link-button")
+                  .attr("href", AppRoute.Sources.href({}))
+                  .children("Follow or unfollow")
+          ),
           sources.length === 0
             ? h.p
                 .class("muted")
@@ -492,18 +500,26 @@ export const ConnectionPageNoDeps = Html.component({
                         .class("source-row")
                         .attr(
                           "href",
-                          issuesHref({
-                            connection: [connection.id],
-                            source: [source.id],
-                          })
+                          AppRoute.Source.href({ params: { id: source.id } })
                         )
                         .children(
                           h.span
                             .class("source-name")
-                            .children(sourceName(source)),
+                            .children(
+                              sourceName(source),
+                              source.followed
+                                ? h.span
+                                    .class("badge badge-quiet")
+                                    .children("Followed")
+                                : null
+                            ),
                           h.span
                             .class("source-count")
-                            .children(open === 0 ? "None open" : `${open} open`)
+                            .children(
+                              open === 0
+                                ? "None assigned to you"
+                                : `${open} assigned to you`
+                            )
                         )
                     );
                   })
@@ -516,7 +532,7 @@ export const ConnectionPageNoDeps = Html.component({
 export const ConnectionPage = ConnectionPageNoDeps.pipe(
   Component.provide(ListConnections.layer),
   Component.provide(ListSources.layer),
-  Component.provide(ListMyIssues.layer),
+  Component.provide(ListIssues.layer),
   Component.provide(RenameConnection.layer),
   Component.provide(DisconnectConnection.layer),
   Component.provide(SyncConnectionNow.layer)
