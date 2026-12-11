@@ -52,12 +52,45 @@ Each milestone ends with something usable every day. Don't start the next one un
 - ~~Change assignee: `a` assigns the focused or selected Issues to the Identity or to nobody, from the keyboard, the palette, the right-click menu, the detail panel and MCP ([ADR 0011](./adr/0011-assign-to-the-identity-or-nobody.md)).~~ Done.
 - ~~MCP server: agents such as Claude Code read and act on Issues and Day Plans, signed in with Access Tokens ([ADR 0009](./adr/0009-mcp-server-with-access-tokens.md)).~~ Done. OAuth for MCP clients is next ([#33](https://github.com/ahargunyllib/padukan/issues/33)).
 
-## Deferred: Jira and Trello
+## M6: Catch up
 
-Padukan will still support Jira and Trello, but they are off the main roadmap: I have no project in either right now, so I can't use them every day or check an exit criterion. A Provider goes back on the roadmap, after the current milestone, when I start working in it. The Provider interface stays ready for both, and their facts stay in [Providers](./providers.md).
+My Issues becomes something I can clear each morning, not only a list. Everything here is Padukan's own data, like a Day Plan, and never writes to a Provider. Read state and snooze are new state on an Issue, so each needs an ADR before it is built.
+
+- **What changed since I looked.** Mark an Issue whose Status, Comments or assignee changed since I last opened it, with a key to mark it read or unread. Sync already sees the change; the new data is when the User last saw each Issue.
+- **Snooze and remind.** Snooze hides an Issue from its Views until a date, or until it changes again. Remind me adds it to that date's Day Plan. It needs its own key: Linear uses `h`, but `h` already moves between Board columns.
+- **Needs your reply.** Issues where I'm mentioned, and Issues assigned to me whose latest Comment someone else wrote. Check first what each Provider exposes: GitHub's notifications API may not accept GitHub App user tokens, so working it out from Comments may be the only route.
+- **Exit (draft):** for one week, I start the day from what changed and what needs a reply in Padukan, instead of from each Provider's notifications.
+
+## M7: Know what to start
+
+- **Due soon in Today.** A section for Issues due today or overdue, offered when I build the Day Plan. Sync already reads the due date.
+- **Saved Views.** Save a filtered View under a name. It shows in the sidebar and the palette. Filters already live in the URL.
+- **Blocked and sub-issue badges.** Show "blocked by" and sub-issue progress, read-only, from Linear relations and GitHub dependencies and sub-issues. The pull reads more fields for this, so check its cost against the rate limits and the 10 ms CPU limit.
+- **Smaller improvements:**
+  - Natural-language dates, such as "tomorrow 9am", wherever a date is typed, starting with snooze.
+  - Recently viewed Issues first in the palette.
+  - A stale badge on an Issue that has kept the same Status for N days. It needs the time the Status last changed.
+  - An end-of-day review of the Day Plan, next to carry-over.
+  - A mark on Issues an agent changed through MCP.
+- **Exit (draft):** each morning, the Day Plan I build starts from what is due and what I can start, without opening a Provider to check.
+
+## Backlog
+
+These are planned but off the main roadmap: I can't use them every day or check an exit criterion right now. An item goes back on the roadmap, after the current milestone, when I need it every day. For a Provider, that means when I start working in it. The Provider interface stays ready for every Provider, and their facts stay in [Providers](./providers.md).
+
+### Providers
 
 - **Jira:** 3LO OAuth with one Connection per site. A shared token set across sites. JQL incremental pull. Status changes through transitions. Comments converted to and from ADF. **Exit:** a client's Jira issues sit next to Linear issues and I can move them through their workflow.
 - **Trello:** OAuth 2.0 with PKCE. Boards as Sources, lists as Statuses, with a Status Category mapping UI. **Exit:** a friend's Trello board works next to everything else.
+- **GitLab Issues:** OAuth 2.0 with PKCE, close to the GitHub Provider. Projects as Sources. Configurable statuses on paid tiers, open and closed on Free. Self-managed instances each need their own OAuth app.
+- **ClickUp:** OAuth 2.0 without PKCE or refresh tokens. One pull per workspace, filtered by assignee and update time. Status types map to Status Categories.
+- **Asana:** OAuth 2.0 with PKCE; one grant covers every workspace. Projects as Sources. Only done or not done, unless sections are mapped.
+- **Plane:** OAuth 2.0. State groups map one to one onto Status Categories. The work-items API documents no update-time filter yet, and the limit is 60 requests a minute.
+
+### Features
+
+- **GitHub review requests:** pull requests that ask for my review, next to my Issues. It needs a decision first: a pull request isn't an Issue in the glossary, and the GitHub App asks only for the Issues permission.
+- **Quick capture into Native:** forward an email (Cloudflare Email Workers) to create a Native Issue. Due dates on Native Issues would come with it.
 
 ## After v1
 
