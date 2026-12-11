@@ -38,6 +38,7 @@ import { RefreshIssue } from "#api/refresh-issue";
 import { SetAssignee } from "#api/set-assignee";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
+import { RemindMe, SnoozeIssues } from "#api/snooze";
 import { SyncConnection } from "#api/sync-connection";
 import type { IssueLayoutProps, RowClick } from "#components/issue-layouts";
 import {
@@ -106,6 +107,13 @@ import {
 import { providerNames } from "#domain/provider";
 import type { Shortcut } from "#domain/shortcut";
 import { ModKey, shortcuts } from "#domain/shortcut";
+import {
+  shortDateLabel,
+  snoozeChoices,
+  snoozeLabel,
+  startOfDate,
+  UNTIL_CHANGE,
+} from "#domain/snooze";
 import { isOpenCategory, sharedStatusKey } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
 import type { FilterMenuIcon } from "#kit/filter-menu";
@@ -141,6 +149,8 @@ import { AppRoute, IssuesRoute } from "#routes";
  * `copyLink` copies the Issue's page in its Provider, and `refresh` reads
  * the Issue from its Provider now. `read` marks the targets read, or unread
  * when every one is read already; like `plan`, it acts on the selection.
+ * `snooze` opens the Snooze menu, or unsnoozes targets that are all
+ * snoozed, and `remind` opens the Remind me menu (ADR 0013).
  */
 export const IssueAction = Schema.Literals([
   "select",
@@ -154,6 +164,8 @@ export const IssueAction = Schema.Literals([
   "copyLink",
   "refresh",
   "read",
+  "snooze",
+  "remind",
   "plan",
   "moveUp",
   "moveDown",
@@ -278,7 +290,14 @@ const toastKind = (toast: Toast) =>
   toast.failed.length > 0 ? ("failed" as const) : ("moved" as const);
 
 /** The menus that make the View behind them inert. */
-const Menu = Schema.Literals(["none", "status", "assignee", "filter"]);
+const Menu = Schema.Literals([
+  "none",
+  "status",
+  "assignee",
+  "filter",
+  "snooze",
+  "remind",
+]);
 
 /** The display Select that is open, if any. */
 const OpenSelect = Schema.Literals(["none", "grouping", "ordering"]);
@@ -335,6 +354,10 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   FailedPlan: {},
   MarkedRead: {},
   FailedRead: {},
+  TypedSnooze: { text: Schema.String },
+  PickedSnooze: { value: Schema.String },
+  Snoozed: { text: Schema.String },
+  FailedSnooze: { full: Schema.Boolean },
   OpenedIssueMenu: { rowId: Schema.NullOr(Schema.String) },
   EnteredHint: { hint: Hint },
   LeftHint: { anchor: Schema.String },
@@ -450,6 +473,10 @@ const listArgs = (route: FilteredRoute) => {
       return { query: { view: "unassigned" } satisfies ListIssuesQuery };
     }
 
+    case "Snoozed": {
+      return { query: { view: "snoozed" } satisfies ListIssuesQuery };
+    }
+
     case "Source": {
       return {
         query: {
@@ -496,6 +523,10 @@ const viewTitle = (route: IssuesRoute, source: Source | undefined) => {
 
     case "Today": {
       return "Today";
+    }
+
+    case "Snoozed": {
+      return "Snoozed";
     }
 
     default: {
@@ -573,7 +604,14 @@ const viewData = (
     ? queries.issues.value
     : [];
 
-  const all = listed.filter((issue) => ownedInView(route, issue.assignee));
+  // The Worker lists snoozed Issues only in Snoozed; this keeps `b` in step
+  // before the list comes back.
+  const all = listed.filter(
+    (issue) =>
+      ownedInView(route, issue.assignee) &&
+      Option.isSome(issue.snooze) === (route._tag === "Snoozed")
+  );
+
   const filters = filtersOf(route, query);
 
   const drawn = groupIssues(
@@ -1112,7 +1150,8 @@ const ownedInView = (route: IssuesRoute, assignee: Assignee) => {
     }
 
     case "Source":
-    case "Today": {
+    case "Today":
+    case "Snoozed": {
       return true;
     }
 
@@ -1206,18 +1245,168 @@ const markUnread = (targets: readonly Issue[]) =>
   !targets.some((issue) => issue.unread);
 
 /** Marks Issues read or unread. The rows change at once. */
-const markReadCommand = (targets: readonly Issue[]) =>
-  MarkRead.make({
+/** Marks the targets read or unread: no command when there are none. */
+const markReadCommands = (targets: readonly Issue[]) =>
+  targets.length === 0
+    ? []
+    : [
+        MarkRead.make({
+          payload: {
+            issueIds: targets.map((issue) => issue.id),
+            unread: markUnread(targets),
+          },
+        }).pipe(
+          Command.match({
+            onSuccess: () => Message.MarkedRead(),
+            onFailure: () => Message.FailedRead(),
+          })
+        ),
+      ];
+
+const isSnoozed = (issue: Issue) => Option.isSome(issue.snooze);
+
+const isPlanDate = Schema.is(PlanDate);
+
+/** One Issue's key, or how many Issues, for a confirmation. */
+const whichIssues = (targets: readonly Issue[]) =>
+  targets.length === 1 && targets[0] !== undefined
+    ? targets[0].key
+    : issueCount(targets.length);
+
+/** Brings snoozed Issues back: `b` on Issues that are all snoozed. */
+const unsnoozeCommand = (targets: readonly Issue[]) =>
+  SnoozeIssues.make({
     payload: {
       issueIds: targets.map((issue) => issue.id),
-      unread: markUnread(targets),
+      snooze: Option.none(),
     },
   }).pipe(
     Command.match({
-      onSuccess: () => Message.MarkedRead(),
-      onFailure: () => Message.FailedRead(),
+      onSuccess: () =>
+        Message.Snoozed({ text: `Brought back ${whichIssues(targets)}.` }),
+      onFailure: () => Message.FailedSnooze({ full: false }),
     })
   );
+
+/**
+ * What a pick in the Snooze or Remind me menu sends: a Snooze until the
+ * date (or until it changes), or Remind me on the date.
+ */
+const snoozeCommand = (options: {
+  readonly targets: readonly Issue[];
+  readonly date: PlanDate | null;
+  readonly remind: boolean;
+  readonly today: PlanDate;
+}) => {
+  const { targets, date, today } = options;
+  const issueIds = targets.map((issue) => issue.id);
+  const which = whichIssues(targets);
+
+  if (options.remind && date !== null) {
+    return RemindMe.make({
+      params: { date },
+      payload: { issueIds, until: startOfDate(date) },
+    }).pipe(
+      Command.match({
+        onSuccess: () =>
+          Message.Snoozed({
+            text: `Planned ${which} for ${shortDateLabel(date, today)}.`,
+          }),
+        onFailure: (error) =>
+          Message.FailedSnooze({
+            full: Predicate.isTagged(error, "DayPlanFull"),
+          }),
+      })
+    );
+  }
+
+  const until = date === null ? Option.none() : Option.some(date);
+
+  return SnoozeIssues.make({
+    payload: {
+      issueIds,
+      snooze: Option.some({ until: Option.map(until, startOfDate) }),
+    },
+  }).pipe(
+    Command.match({
+      onSuccess: () =>
+        Message.Snoozed({
+          text: Option.match(until, {
+            onNone: () => `Snoozed ${which} until it changes.`,
+            onSome: (day) =>
+              `Snoozed ${which} until ${shortDateLabel(day, today)}.`,
+          }),
+        }),
+      onFailure: () => Message.FailedSnooze({ full: false }),
+    })
+  );
+};
+
+/**
+ * Snoozed Issues leave every View but Snoozed and Today, and unsnoozed ones
+ * leave Snoozed: focus moves past them and the selection drops them.
+ */
+const leavingStep = (
+  route: IssuesRoute,
+  data: ViewData,
+  model: {
+    readonly focused: IssueId | null;
+    readonly selected: readonly IssueId[];
+  },
+  targets: readonly Issue[]
+) => {
+  const issue = focusedIssue(data, model.focused);
+
+  if (route._tag === "Today" || issue === undefined) {
+    return {};
+  }
+
+  const leaving = new Set(targets.map((target) => target.id));
+
+  return {
+    focused: focusAfter(data, issue.id, leaving),
+    selected: model.selected.filter((id) => !leaving.has(id)),
+  };
+};
+
+/**
+ * What `b` and `⇧B` do: open the Snooze or Remind me menu for the targets,
+ * or, when `b` finds them all snoozed, bring them back.
+ */
+const snoozeStep = (
+  action: "snooze" | "remind",
+  route: IssuesRoute,
+  data: ViewData,
+  model: {
+    readonly focused: IssueId | null;
+    readonly selected: readonly IssueId[];
+    readonly menu: typeof Menu.Type;
+  },
+  targets: readonly Issue[]
+) => {
+  if (targets.length === 0) {
+    return { model: {}, commands: [], events: [] };
+  }
+
+  if (action === "snooze" && targets.every(isSnoozed)) {
+    return {
+      model: leavingStep(route, data, model, targets),
+      commands: [unsnoozeCommand(targets), scroll],
+      events: [],
+    };
+  }
+
+  return {
+    model: {
+      menu: action,
+      select: "none" as const,
+      snoozeTargets: targets.map((target) => target.id),
+      snoozeText: "",
+    },
+    commands: [],
+    events: menuChange(model.menu, action),
+  };
+};
 
 /** The plan holds at most this many, which `t` and `⇧T` say when it is full. */
 const fullPlanNotice = `A Day Plan holds at most ${DAY_PLAN_LIMIT} Issues. Take one out first.`;
@@ -1389,6 +1578,18 @@ const issueMenuGroups = (options: {
     shortcut: shortcuts.markRead,
   };
 
+  const snooze: IssueMenuItem = {
+    value: "snooze",
+    label: targets.every(isSnoozed) ? `Unsnooze${many}` : `Snooze${many}…`,
+    shortcut: shortcuts.snooze,
+  };
+
+  const remind: IssueMenuItem = {
+    value: "remind",
+    label: many === "" ? "Remind me…" : `Remind me about${many}…`,
+    shortcut: shortcuts.remind,
+  };
+
   return [
     [
       { value: "detail", label: "Open details", shortcut: shortcuts.detail },
@@ -1412,6 +1613,8 @@ const issueMenuGroups = (options: {
       ? [
           plan,
           read,
+          snooze,
+          remind,
           {
             value: "moveUp",
             label: "Move up",
@@ -1425,7 +1628,7 @@ const issueMenuGroups = (options: {
             disabled: index === -1 || index >= data.rows.length - 1,
           },
         ]
-      : [plan, read],
+      : [plan, read, snooze, remind],
     [
       {
         value: "open",
@@ -2036,6 +2239,55 @@ const assigneeMenu = (
         })
       );
 
+/**
+ * The Snooze menu (`b`) or the Remind me menu (`⇧B`) for the targets:
+ * Tomorrow, Next Monday, a typed date and, for a Snooze, Until it changes.
+ */
+const snoozeMenu = (
+  h: Html.H<typeof IssuesViewMessage.Type>,
+  options: {
+    readonly menu: typeof Menu.Type;
+    readonly targets: readonly IssueId[];
+    readonly typed: string;
+    readonly today: PlanDate;
+  }
+) => {
+  if (options.menu !== "snooze" && options.menu !== "remind") {
+    return null;
+  }
+
+  const remind = options.menu === "remind";
+
+  const many =
+    options.targets.length === 1
+      ? ""
+      : ` ${issueCount(options.targets.length)}`;
+
+  return Backdrop(
+    h,
+    Message.ClosedMenu(),
+    FilterMenu(h, {
+      key: `${remind ? "remind" : "snooze"}-${options.targets.join(",")}`,
+      props: {
+        label: remind
+          ? `Remind me about${many || " this Issue"} on…`
+          : `Snooze${many} until…`,
+        placeholder: "Type a date, such as fri, dec 20 or in 3 days",
+        items: snoozeChoices(options.today, options.typed, {
+          untilChange: !remind,
+        }),
+        selected: null,
+        emptyText: "That isn't a date after today.",
+      },
+      onEmit: {
+        Picked: ({ value }) => Message.PickedSnooze({ value }),
+        Closed: () => Message.ClosedMenu(),
+        Filtered: ({ filter }) => Message.TypedSnooze({ text: filter }),
+      },
+    })
+  );
+};
+
 /** The choice every target has now, so the menu can highlight it. */
 const currentAssignee = (targets: readonly Issue[]): AssignTo | null => {
   const assignees = new Set(targets.map((issue) => issue.assignee));
@@ -2367,6 +2619,14 @@ const emptyView = <M>(
       );
     }
 
+    case "Snoozed": {
+      return empty(
+        "Nothing is snoozed",
+        "Press b on an Issue to hide it until a date, or until it changes. It shows here until then, with when it comes back.",
+        { href: AppRoute.MyIssues.href({}), label: "Go to My Issues" }
+      );
+    }
+
     case "Source": {
       return options.source === undefined
         ? empty(
@@ -2436,6 +2696,10 @@ export const IssuesViewNoDeps = Html.component({
     statusTargets: Schema.Array(IssueId),
     /** The Issues the open assignee menu acts on. */
     assigneeTargets: Schema.Array(IssueId),
+    /** The Issues the open Snooze or Remind me menu acts on. */
+    snoozeTargets: Schema.Array(IssueId),
+    /** What is typed in the Snooze or Remind me menu: maybe a date. */
+    snoozeText: Schema.String,
     /** The selected Issues, in the order they were picked. */
     selected: Schema.Array(IssueId),
     /** Where `⇧J`/`⇧K` and ⇧-click select from: the Issue picked last. */
@@ -2498,6 +2762,8 @@ export const IssuesViewNoDeps = Html.component({
       flashSeq: 0,
       statusTargets: [],
       assigneeTargets: [],
+      snoozeTargets: [],
+      snoozeText: "",
       selected: [],
       anchor: null,
       query: "",
@@ -2742,9 +3008,29 @@ export const IssuesViewNoDeps = Html.component({
             only
           );
 
-          return targets.length === 0
-            ? $.model
-            : $.run(markReadCommand(targets));
+          return $.run(...markReadCommands(targets));
+        }
+
+        case "snooze":
+        case "remind": {
+          const data = viewData(
+            $.queries,
+            $.props.route,
+            $.model.query,
+            $.props.display
+          );
+
+          const step = snoozeStep(
+            action,
+            $.props.route,
+            data,
+            $.model,
+            targetsOf(data, $.model, only)
+          );
+
+          return $.evolve(step.model)
+            .emit(...step.events)
+            .run(...step.commands);
         }
 
         case "plan":
@@ -2981,7 +3267,13 @@ export const IssuesViewNoDeps = Html.component({
       return closed.evolve(batch.model).run(...batch.commands, ...afterMenu);
     },
     ClosedMenu: ($) =>
-      $.evolve({ menu: "none", statusTargets: [], assigneeTargets: [] })
+      $.evolve({
+        menu: "none",
+        statusTargets: [],
+        assigneeTargets: [],
+        snoozeTargets: [],
+        snoozeText: "",
+      })
         .emit(...menuChange($.model.menu, "none"))
         .run(...afterMenu),
     ClosedPanel: ($) => $.evolve({ panel: false, compose: 0 }).run(...focusRow),
@@ -3222,6 +3514,52 @@ export const IssuesViewNoDeps = Html.component({
           "Couldn’t save today’s Day Plan. Check your internet connection and try again.",
       }),
     MarkedRead: ($) => $.model,
+    TypedSnooze: ($, { text }) => $.evolve({ snoozeText: text }),
+    PickedSnooze: ($, { value }) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const remind = $.model.menu === "remind";
+
+      const targets = data.rows.filter((issue) =>
+        $.model.snoozeTargets.includes(issue.id)
+      );
+
+      const closed = $.evolve({
+        menu: "none",
+        snoozeTargets: [],
+        snoozeText: "",
+      }).emit(...menuChange($.model.menu, "none"));
+
+      const date = isPlanDate(value) ? value : null;
+
+      if (targets.length === 0 || (date === null && value !== UNTIL_CHANGE)) {
+        return closed.run(...afterMenu);
+      }
+
+      return closed
+        .evolve(leavingStep($.props.route, data, $.model, targets))
+        .run(
+          snoozeCommand({ targets, date, remind, today: $.props.today }),
+          ...afterMenu
+        );
+    },
+    Snoozed: ($, { text }) =>
+      $.evolve({
+        flash: { seq: $.model.flashSeq + 1, text },
+        flashSeq: $.model.flashSeq + 1,
+      }),
+    // The patch has dropped, so the Issues are back where they were.
+    FailedSnooze: ($, { full }) =>
+      $.evolve({
+        notice: full
+          ? fullPlanNotice
+          : "Couldn't snooze or bring back the Issues. Check your connection and try again.",
+      }),
     // The patch has dropped, so the rows are back as they were.
     FailedRead: ($) =>
       $.evolve({
@@ -3413,6 +3751,12 @@ export const IssuesViewNoDeps = Html.component({
             { key: "m", message: Message.Requested({ action: "comment" }) },
             { key: "t", message: Message.Requested({ action: "plan" }) },
             { key: "u", message: Message.Requested({ action: "read" }) },
+            { key: "b", message: Message.Requested({ action: "snooze" }) },
+            {
+              key: "B",
+              shift: true,
+              message: Message.Requested({ action: "remind" }),
+            },
             ...(props.route._tag === "Today"
               ? [
                   {
@@ -3692,6 +4036,11 @@ export const IssuesViewNoDeps = Html.component({
       grouping: display.grouping,
       collapsed: collapses(display) ? display.collapsed : [],
       showAssignee: route._tag === "Source",
+      snoozeLabel: (issue: Issue) =>
+        Option.match(issue.snooze, {
+          onNone: () => null,
+          onSome: (snooze) => snoozeLabel(snooze, h.props.today),
+        }),
       // Today lists only planned Issues, so the mark would say nothing there.
       planned: (issue: Issue) => !isToday && plannedIds.has(issue.id),
       focused: focused?.id ?? null,
@@ -3857,6 +4206,12 @@ export const IssuesViewNoDeps = Html.component({
         model.menu === "assignee"
           ? assigneeMenu(h, model.assigneeTargets, data.rows)
           : null,
+        snoozeMenu(h, {
+          menu: model.menu,
+          targets: model.snoozeTargets,
+          typed: model.snoozeText,
+          today: h.props.today,
+        }),
         selected.length === 0
           ? null
           : selectionBar(h, {
@@ -3939,6 +4294,8 @@ export const IssuesView = IssuesViewNoDeps.pipe(
   Component.provide(SetAssignee.layer),
   Component.provide(RefreshIssue.layer),
   Component.provide(MarkRead.layer),
+  Component.provide(SnoozeIssues.layer),
+  Component.provide(RemindMe.layer),
   Component.provide(GetDayPlan.layer),
   Component.provide(SetDayPlan.layer)
 );

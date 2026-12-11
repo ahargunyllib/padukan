@@ -1,6 +1,6 @@
 import { D1Client } from "@effect/sql-d1";
 import type { IssueView } from "@padukan/api";
-import type { Assignee, UserId, Source } from "@padukan/domain";
+import type { Assignee, Snooze, UserId, Source } from "@padukan/domain";
 import {
   ConnectionId,
   Issue,
@@ -36,6 +36,8 @@ export const IssueRow = Schema.Struct({
   dueOn: Schema.NullOr(Schema.String),
   externalUpdatedAt: Schema.String,
   unread: Schema.Finite,
+  snoozed: Schema.Finite,
+  snoozedUntil: Schema.NullOr(Schema.String),
 });
 
 type IssueRow = typeof IssueRow.Type;
@@ -76,6 +78,7 @@ export const toIssue = (row: IssueRow) =>
     dueOn: row.dueOn,
     updatedAt: row.externalUpdatedAt,
     unread: row.unread === 1,
+    snooze: row.snoozed === 1 ? { until: row.snoozedUntil } : null,
   });
 
 const SyncCursor = Schema.fromJsonString(Schema.Struct({ since: Timestamp }));
@@ -123,11 +126,30 @@ export interface SyncSource {
   readonly followed: boolean;
 }
 
+/**
+ * A Snooze that hasn't ended: no date, or a date still ahead (ADR 0013).
+ * `snoozed_until` is written by `DateTime.formatIso`, which this matches, so
+ * the strings compare in time order.
+ */
+export const SNOOZED = `(i.snoozed = 1 AND (i.snoozed_until IS NULL
+  OR i.snoozed_until > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`;
+
+/**
+ * A date Snooze whose date has passed. Its Issue reads as unread until the
+ * User reads it, which clears the Snooze (ADR 0013).
+ */
+const SNOOZE_ENDED = `(i.snoozed = 1 AND i.snoozed_until IS NOT NULL
+  AND i.snoozed_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
+
+/** Unread: someone else changed it (ADR 0012), or its Snooze just ended. */
+const UNREAD = `(i.unread = 1 OR ${SNOOZE_ENDED})`;
+
 /** The columns `IssueRow` reads, from `issue i` joined to `source s`. */
 export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
   i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
-  i.due_on, i.external_updated_at, i.unread`;
+  i.due_on, i.external_updated_at, ${UNREAD} AS unread, ${SNOOZED} AS snoozed,
+  i.snoozed_until`;
 
 /** Open means not Done and not Canceled. */
 export const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
@@ -136,7 +158,8 @@ export interface StoreShape {
   /**
    * The open Issues of one View, across every Connection. `mine`: assigned to
    * the Identity. `unassigned`: in a Followed Source, assigned to nobody.
-   * `source`: in `sourceId`, whoever owns them.
+   * `source`: in `sourceId`, whoever owns them. These three leave snoozed
+   * Issues out, and `snoozed` lists only those, soonest back first.
    */
   readonly list: (input: {
     readonly userId: UserId;
@@ -206,8 +229,8 @@ export interface StoreShape {
    *
    * With `markUnread`, an Issue whose Status or assignee changed, that has
    * a new Comment someone else wrote, or that came into scope, becomes
-   * unread (ADR 0012). An Action's result and a Connection's first pull
-   * leave read state as it was.
+   * unread (ADR 0012) and its Snooze ends (ADR 0013). An Action's result
+   * and a Connection's first pull leave both as they were.
    */
   readonly upsertChanged: (input: {
     readonly connectionId: ConnectionId;
@@ -224,6 +247,15 @@ export interface StoreShape {
     readonly userId: UserId;
     readonly ids: readonly IssueId[];
     readonly unread: boolean;
+  }) => Effect.Effect<void>;
+  /**
+   * Snoozes the User's Issues among `ids`, or with none brings them back.
+   * Ids of other Users' Issues change nothing.
+   */
+  readonly snooze: (input: {
+    readonly userId: UserId;
+    readonly ids: readonly IssueId[];
+    readonly snooze: Option.Option<Snooze>;
   }) => Effect.Effect<void>;
   /**
    * Records a Comment the Identity just wrote through Padukan as the
@@ -266,11 +298,6 @@ export const persistenceDefect =
   (e: SqlError.SqlError | Schema.SchemaError): Effect.Effect<never> =>
     Effect.die(PersistenceError.make({ op, cause: e }));
 
-/**
- * The newest Comment to store: the pulled one when it is newer than the
- * stored one, else the stored one. A Provider that didn't read Comments
- * changes nothing.
- */
 /** What `upsertChanged` reads back for an Issue it already holds. */
 interface StoredIssue {
   readonly externalId: string;
@@ -283,10 +310,17 @@ interface StoredIssue {
   readonly changedAt: string | null;
   readonly lastCommentAt: string | null;
   readonly lastCommentMine: number;
+  readonly snoozed: number;
+  readonly snoozedUntil: string | null;
 }
 
 type NewestComment = ReturnType<typeof newestComment>;
 
+/**
+ * The newest Comment to store: the pulled one when it is newer than the
+ * stored one, else the stored one. A Provider that didn't read Comments
+ * changes nothing.
+ */
 const newestComment = (
   before: StoredIssue | undefined,
   issue: ProviderIssue
@@ -343,6 +377,24 @@ const changedByOthers = (
     before.assigneeExternalId !== next.assignee ||
     (next.comment.isNew && next.comment.mine === 0));
 
+/**
+ * The read state and Snooze to write: a change by someone else marks the
+ * Issue unread and ends its Snooze (ADRs 0012 and 0013); else they stay.
+ */
+const ownState = (
+  before: StoredIssue | undefined,
+  changed: boolean,
+  now: string
+) =>
+  changed
+    ? { unread: 1, changedAt: now, snoozed: 0, snoozedUntil: null }
+    : {
+        unread: before?.unread ?? 0,
+        changedAt: before?.changedAt ?? null,
+        snoozed: before?.snoozed ?? 0,
+        snoozedUntil: before?.snoozedUntil ?? null,
+      };
+
 const parseTime = (value: string | null) =>
   Option.flatMap(Option.fromNullOr(value), DateTime.make);
 
@@ -359,10 +411,17 @@ export const make = Effect.gen(function* () {
   return Store.of({
     list: ({ userId, view, sourceId }) =>
       Effect.gen(function* () {
-        let scope = d1`i.assigned_to_me = 1`;
+        let scope = d1`i.assigned_to_me = 1 AND NOT ${d1.literal(SNOOZED)}`;
+        let order = d1`i.status_position, i.external_updated_at DESC`;
+
+        if (view === "snoozed") {
+          scope = d1`${d1.literal(SNOOZED)}`;
+          order = d1`i.snoozed_until IS NULL, i.snoozed_until, i.external_updated_at DESC`;
+        }
 
         if (view === "unassigned") {
-          scope = d1`s.followed = 1 AND i.assignee_external_id IS NULL`;
+          scope = d1`s.followed = 1 AND i.assignee_external_id IS NULL
+            AND NOT ${d1.literal(SNOOZED)}`;
         }
 
         if (view === "source") {
@@ -370,7 +429,8 @@ export const make = Effect.gen(function* () {
             return yield* new SourceNotFound();
           }
 
-          scope = d1`i.source_id = ${sourceId.value}`;
+          scope = d1`i.source_id = ${sourceId.value}
+            AND NOT ${d1.literal(SNOOZED)}`;
         }
 
         const rows = yield* d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
@@ -379,9 +439,7 @@ export const make = Effect.gen(function* () {
             JOIN source s ON s.id = i.source_id
             WHERE c.user_id = ${userId} AND i.removed = 0
               AND ${d1.literal(OPEN)} AND ${scope}
-            ORDER BY i.status_position, i.external_updated_at DESC`.pipe(
-          Effect.flatMap(decodeRows)
-        );
+            ORDER BY ${order}`.pipe(Effect.flatMap(decodeRows));
 
         return yield* Effect.forEach(rows, toIssue);
       }).pipe(
@@ -612,7 +670,8 @@ export const make = Effect.gen(function* () {
         const known =
           yield* d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
               status_external_id, assignee_external_id, unread, changed_at,
-              last_comment_at, last_comment_mine FROM issue
+              last_comment_at, last_comment_mine, snoozed, snoozed_until
+            FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
 
@@ -661,10 +720,9 @@ export const make = Effect.gen(function* () {
             externalUpdatedAt: updatedAt,
             syncedAt: now,
             removed: removed ? 1 : 0,
-            unread: changed ? 1 : (before?.unread ?? 0),
-            changedAt: changed ? now : (before?.changedAt ?? null),
             lastCommentAt: comment.at,
             lastCommentMine: comment.mine,
+            ...ownState(before, changed, now),
           };
 
           writes.push(
@@ -690,11 +748,27 @@ export const make = Effect.gen(function* () {
       ),
 
     markRead: ({ userId, ids, unread }) =>
-      d1`UPDATE issue SET unread = ${unread ? 1 : 0}
+      d1`UPDATE issue AS i SET unread = ${unread ? 1 : 0},
+            snoozed = CASE WHEN ${d1.literal(SNOOZE_ENDED)} THEN 0 ELSE snoozed END,
+            snoozed_until = CASE WHEN ${d1.literal(SNOOZE_ENDED)} THEN NULL
+              ELSE snoozed_until END
           WHERE id IN ${d1.in(ids)}
             AND connection_id IN (SELECT id FROM connection WHERE user_id = ${userId})`.pipe(
         Effect.asVoid,
         Effect.catchTag("SqlError", persistenceDefect("issues.store.markRead"))
+      ),
+
+    snooze: ({ userId, ids, snooze }) =>
+      d1`UPDATE issue SET snoozed = ${Option.isSome(snooze) ? 1 : 0},
+            snoozed_until = ${Option.getOrNull(
+              Option.flatMap(snooze, (value) =>
+                Option.map(value.until, DateTime.formatIso)
+              )
+            )}
+          WHERE id IN ${d1.in(ids)}
+            AND connection_id IN (SELECT id FROM connection WHERE user_id = ${userId})`.pipe(
+        Effect.asVoid,
+        Effect.catchTag("SqlError", persistenceDefect("issues.store.snooze"))
       ),
 
     commented: ({ connectionId, externalId, createdAt }) =>

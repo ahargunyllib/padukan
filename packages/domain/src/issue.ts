@@ -44,6 +44,16 @@ export const IssueId = Uuidv4.pipe(Schema.brand("IssueId"));
 
 export type IssueId = typeof IssueId.Type;
 
+/**
+ * An Issue hidden from its Views until `until`, or with no `until` until it
+ * changes (ADR 0013). Someone else's change ends either early.
+ */
+export const Snooze = Schema.Struct({
+  until: Schema.OptionFromNullOr(Timestamp),
+});
+
+export type Snooze = typeof Snooze.Type;
+
 /** Padukan's copy of one Issue. The Provider owns the truth. */
 export const Issue = Schema.Struct({
   id: IssueId,
@@ -64,16 +74,18 @@ export const Issue = Schema.Struct({
    * User last read it. Padukan's own data, never written to a Provider.
    */
   unread: Schema.Boolean,
+  /** Its Snooze while one is active. Padukan's own data, like `unread`. */
+  snooze: Schema.OptionFromNullOr(Snooze),
 });
 
 export type Issue = typeof Issue.Type;
 
-/** The most Issues one read-state change takes: a View's Selection. */
-export const READ_LIMIT = 50;
+/** The most Issues one change of read state or Snooze takes: a View's Selection. */
+export const BATCH_LIMIT = 50;
 
-/** The Issues `u` marks read or unread. */
-export const ReadIssueIds = Schema.Array(IssueId).pipe(
-  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(READ_LIMIT))
+/** The Issues `u`, `b` or `⇧B` acts on. */
+export const IssueIdBatch = Schema.Array(IssueId).pipe(
+  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(BATCH_LIMIT))
 );
 
 export const Comment = Schema.Struct({

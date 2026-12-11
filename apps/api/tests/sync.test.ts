@@ -96,6 +96,7 @@ const run = async (world: World) => {
     listSources: unused,
     sourceRef: unused,
     markRead: unused,
+    snooze: unused,
     commented: unused,
     syncState: () =>
       Effect.succeed({ lastSyncedAt: world.lastSyncedAt, since: world.since }),

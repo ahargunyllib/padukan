@@ -1,7 +1,12 @@
 import { D1Client } from "@effect/sql-d1";
 import type { DayPlan, IssueId, PlanDate, UserId } from "@padukan/domain";
-import { IssueNotFound, PlanDate as PlanDateSchema } from "@padukan/domain";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import {
+  DAY_PLAN_LIMIT,
+  DayPlanFull,
+  IssueNotFound,
+  PlanDate as PlanDateSchema,
+} from "@padukan/domain";
+import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import {
   ISSUE_COLUMNS,
@@ -31,6 +36,17 @@ export interface StoreShape {
     readonly date: PlanDate;
     readonly issueIds: readonly IssueId[];
   }) => Effect.Effect<DayPlan, IssueNotFound>;
+  /**
+   * Remind me (ADR 0013): adds the Issues to the end of the date's Day Plan,
+   * where one already in it stays, and snoozes them until `until`. Fails
+   * with DayPlanFull, and changes nothing, when they don't fit.
+   */
+  readonly remind: (input: {
+    readonly userId: UserId;
+    readonly date: PlanDate;
+    readonly issueIds: readonly IssueId[];
+    readonly until: DateTime.Utc;
+  }) => Effect.Effect<DayPlan, IssueNotFound | DayPlanFull>;
 }
 
 export class Store extends Context.Service<Store, StoreShape>()(
@@ -96,40 +112,62 @@ export const make = Effect.gen(function* () {
       })
     );
 
-  return Store.of({
-    get,
-    set: ({ userId, date, issueIds }) =>
-      Effect.gen(function* () {
-        const ids = [...new Set(issueIds)];
+  const set: StoreShape["set"] = ({ userId, date, issueIds }) =>
+    Effect.gen(function* () {
+      const ids = [...new Set(issueIds)];
 
-        if (ids.length > 0) {
-          const owned = yield* d1<{ id: string }>`SELECT i.id FROM issue i
+      if (ids.length > 0) {
+        const owned = yield* d1<{ id: string }>`SELECT i.id FROM issue i
               JOIN connection c ON c.id = i.connection_id
               WHERE c.user_id = ${userId} AND i.id IN ${d1.in(ids)}`;
 
-          if (owned.length !== ids.length) {
-            return yield* new IssueNotFound();
-          }
+        if (owned.length !== ids.length) {
+          return yield* new IssueNotFound();
+        }
+      }
+
+      // One row per statement keeps each under D1's bound parameter limit.
+      yield* d1.batch([
+        d1`DELETE FROM day_plan_entry
+              WHERE user_id = ${userId} AND plan_date = ${date}`,
+        ...ids.map(
+          (issueId, position) =>
+            d1`INSERT INTO day_plan_entry ${d1.insert({
+              userId,
+              planDate: date,
+              issueId,
+              position,
+            })}`
+        ),
+      ]);
+
+      return yield* get({ userId, date });
+    }).pipe(
+      Effect.catchTag("SqlError", persistenceDefect("dayPlans.store.set"))
+    );
+
+  return Store.of({
+    get,
+    set,
+    remind: ({ userId, date, issueIds, until }) =>
+      Effect.gen(function* () {
+        const plan = yield* get({ userId, date });
+        const ids = [...new Set([...plan.issueIds, ...issueIds])];
+
+        if (ids.length > DAY_PLAN_LIMIT) {
+          return yield* new DayPlanFull({ limit: DAY_PLAN_LIMIT });
         }
 
-        // One row per statement keeps each under D1's bound parameter limit.
-        yield* d1.batch([
-          d1`DELETE FROM day_plan_entry
-              WHERE user_id = ${userId} AND plan_date = ${date}`,
-          ...ids.map(
-            (issueId, position) =>
-              d1`INSERT INTO day_plan_entry ${d1.insert({
-                userId,
-                planDate: date,
-                issueId,
-                position,
-              })}`
-          ),
-        ]);
+        // `set` checks every Issue is the User's before this snoozes them.
+        yield* set({ userId, date, issueIds: ids });
+
+        yield* d1`UPDATE issue SET snoozed = 1,
+              snoozed_until = ${DateTime.formatIso(until)}
+            WHERE id IN ${d1.in(issueIds)}`;
 
         return yield* get({ userId, date });
       }).pipe(
-        Effect.catchTag("SqlError", persistenceDefect("dayPlans.store.set"))
+        Effect.catchTag("SqlError", persistenceDefect("dayPlans.store.remind"))
       ),
   });
 });

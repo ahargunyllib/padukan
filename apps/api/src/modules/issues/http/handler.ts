@@ -38,6 +38,15 @@ export const layer = HttpApiBuilder.group(
           unread: payload.unread,
         });
       }),
+      snooze: Effect.fn("api.issues.snooze")(function* ({ payload }) {
+        const { user } = yield* CurrentUser;
+
+        yield* store.snooze({
+          userId: user.id,
+          ids: payload.issueIds,
+          snooze: payload.snooze,
+        });
+      }),
       sync: Effect.fn("api.issues.sync")(function* ({ params }) {
         const { user } = yield* CurrentUser;
 

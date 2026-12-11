@@ -5,7 +5,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 ## Rules
 
 1. **Everything is in the command palette** (`⌘K` / `Ctrl K`). Each palette entry shows its shortcut, which is how people learn the shortcuts. The palette also finds Issues: see [The command palette](#the-command-palette).
-2. **Single keys act on the focused Issue.** There is always exactly one focused row and it is clearly visible. The exceptions are `s`, `a`, `t` and `u`, which act on the Selection while there is one.
+2. **Single keys act on the focused Issue.** There is always exactly one focused row and it is clearly visible. The exceptions are `s`, `a`, `t`, `u`, `b` and `⇧B`, which act on the Selection while there is one.
 3. **Menus are filterable lists.** A menu (status, assignee, Connection, Source) opens with the current value highlighted. Type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to pick, `Esc` to close. Number keys `1`–`9` pick an item directly. `j`, `k` and the number keys act as keys only while the filter is empty; once you type, they are text, so `↑`/`↓` (or `Ctrl N`/`Ctrl P`) keep moving.
 4. **Focus always comes back.** After an Action or when a menu closes, focus returns to the row it started from, even if the list re-sorted.
 5. **Optimistic updates.** The row changes right away. If the Provider rejects the change, the row reverts and a message appears. The message has an undo or retry action reachable with the keyboard.
@@ -27,6 +27,7 @@ Every key below is built.
 | `g i` | Go to My Issues |
 | `g u` | Go to Unassigned |
 | `g t` | Go to Today |
+| `g z` | Go to Snoozed |
 | `g s` | Go to Sources (follow or unfollow) |
 | `g c` | Go to Connections |
 | `g m` | Go to MCP (Access Tokens) |
@@ -47,6 +48,8 @@ Every key below is built.
 | `m` | Write a Comment (`⌘Enter` sends it) |
 | `t` | Add to or remove from today's Day Plan (the Selection, if any) |
 | `u` | Mark read, or unread when already read (the Selection, if any: read when any of it is unread) |
+| `b` | Snooze until Tomorrow, Next Monday, a typed date or until it changes; unsnooze when already snoozed (the Selection, if any) |
+| `⇧B` | Remind me: add to a later date's Day Plan and snooze until then (the Selection, if any) |
 | `o` | Open in Provider (new tab). A Native Issue has no page outside Padukan |
 | `z` | Undo or retry the last Status or assignee change |
 | `⌘C` | Copy the Issue link (its page in the Provider). With text selected on the page, `⌘C` copies the text instead |
@@ -61,7 +64,7 @@ Every key below is built.
 | `⇧J` / `⇧K`, `⇧↓` / `⇧↑` | Move focus and select from the last selected Issue to it |
 | `Esc` | Clear the Selection |
 
-While a Selection exists, `s`, `a`, `t` and `u` act on all of it, and a bar at the bottom says how many are selected, with buttons for each and for clearing. Every other key still acts on the focused Issue. The Selection belongs to its View: a selected Issue that leaves the View, such as one moved to Done, drops out of it.
+While a Selection exists, `s`, `a`, `t`, `u`, `b` and `⇧B` act on all of it, and a bar at the bottom says how many are selected, with buttons for each and for clearing. Every other key still acts on the focused Issue. The Selection belongs to its View: a selected Issue that leaves the View, such as one moved to Done, drops out of it.
 
 `s` on a Selection offers only the Statuses every selected Issue has, matched by name and Status Category, and moves each Issue to its own Provider's Status ([ADR 0010](./adr/0010-status-change-on-a-selection.md)). One message reports the whole change: `z` undoes all of it, or retries the Issues that failed. `a` on a Selection works the same way: one pick assigns every selected Issue to you, or unassigns them all.
 
@@ -82,9 +85,11 @@ While a Selection exists, `s`, `a`, `t` and `u` act on all of it, and a bar at t
 
 Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothing there. Away from a Mac, `⌥` is `Alt`.
 
+The Snooze and Remind me menus take a typed date as well as their choices: "fri", "next week", "in 3 days", "2w", "dec 20" or "2026-12-20". A date Snooze ends at the start of that date where you are.
+
 ### With the pointer
 
-Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, change the assignee, write a Comment, add to or remove from Today, mark read or unread, move up or down (in Today), open in its Provider, copy its link, refresh it from its Provider, select or deselect, select or deselect all in its group, and clear the Selection. With a Selection, change Status, change the assignee, Today and mark read or unread name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status, changing the assignee and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
+Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, change the assignee, write a Comment, add to or remove from Today, mark read or unread, snooze or unsnooze, Remind me, move up or down (in Today), open in its Provider, copy its link, refresh it from its Provider, select or deselect, select or deselect all in its group, and clear the Selection. With a Selection, change Status, change the assignee, Today, mark read or unread, Snooze and Remind me name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status, changing the assignee and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
 
 Click an Issue with ⇧ to select every Issue from the focused one to it, or with ⌘ (Ctrl away from a Mac) to select or deselect just that one. In the List layout each row has a checkbox at its left, shown when the pointer rests on the row and on every row while a Selection exists. Clicking it selects or deselects that Issue without opening it, and ⇧-clicking it selects the range. Each group title has one too: like `⇧X`, it selects every Issue in the group, or deselects them all when the whole group is selected, and shows a dash when only some are. A collapsed group has no checkbox, since its Issues are out of reach.
 

@@ -14,9 +14,11 @@ import {
   ConnectionNotFound,
   DAY_PLAN_LIMIT,
   DayPlan,
+  DayPlanFull,
   Issue,
   IssueDetail,
   IssueId,
+  IssueIdBatch,
   IssueNotFound,
   PlanDate,
   ProviderError,
@@ -24,6 +26,7 @@ import {
   SourceId,
   SourceNotFound,
   Status,
+  Timestamp,
 } from "@padukan/domain";
 import { Context, Effect, Option, Schema } from "effect";
 import { Tool, Toolkit } from "effect/ai";
@@ -47,16 +50,6 @@ export class StatusNotFound extends Schema.TaggedError<StatusNotFound>()(
 ) {
   override get message(): string {
     return `No such Status. This Issue's Statuses are: ${this.available.join(", ")}.`;
-  }
-}
-
-/** A Day Plan already holds the most Issues it can. */
-export class DayPlanFull extends Schema.TaggedError<DayPlanFull>()(
-  "DayPlanFull",
-  { limit: Schema.Int }
-) {
-  override get message(): string {
-    return `A Day Plan holds at most ${this.limit} Issues.`;
   }
 }
 
@@ -111,7 +104,7 @@ const ListSources = Tool.make("list_sources", {
 
 const ListIssues = Tool.make("list_issues", {
   description:
-    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'unread' means someone else changed its Status, assignee or Comments since the User last read it.",
+    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'snoozed': the snoozed Issues, soonest back first; the other views leave them out. 'unread' means someone else changed its Status, assignee or Comments since the User last read it, or its Snooze date just passed. 'snooze' holds when a snoozed Issue comes back: 'until' is an instant, or null for when it changes.",
   parameters: Schema.Struct({
     view: IssueView,
     sourceId: SourceId.pipe(Schema.optionalKey),
@@ -157,6 +150,59 @@ const SetRead = Tool.make("set_read", {
   dependencies: [McpUser],
 })
   .annotate(Tool.Title, "Mark Issues read or unread")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
+
+const issueIdBatch = IssueIdBatch.annotate({
+  description: "Padukan ids (UUIDs) of 1 to 50 Issues, from list_issues.",
+});
+
+const startOfDate = Timestamp.annotate({
+  description:
+    "The start of that date in the User's timezone, as ISO 8601, such as 2026-12-14T00:00:00+07:00.",
+});
+
+const SnoozeIssues = Tool.make("snooze_issues", {
+  description:
+    "Snoozes Issues, as `b` does in Padukan: they leave every View but Snoozed and Day Plans until `until`, or with `until` null until they change. Someone else changing their Status, assignee or Comments brings them back early. Padukan's own data: nothing changes in the Provider.",
+  parameters: Schema.Struct({
+    issueIds: issueIdBatch,
+    until: Schema.NullOr(startOfDate),
+  }),
+  success: Schema.Struct({}),
+  dependencies: [McpUser],
+})
+  .annotate(Tool.Title, "Snooze Issues")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
+
+const UnsnoozeIssues = Tool.make("unsnooze_issues", {
+  description:
+    "Brings snoozed Issues back to their Views now, as `b` does in the Snoozed View.",
+  parameters: Schema.Struct({ issueIds: issueIdBatch }),
+  success: Schema.Struct({}),
+  dependencies: [McpUser],
+})
+  .annotate(Tool.Title, "Unsnooze Issues")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
+
+const RemindMe = Tool.make("remind_me", {
+  description:
+    "Remind me, as `⇧B` does in Padukan: adds Issues to the end of a later date's Day Plan and snoozes them until that date starts. An Issue already in that Day Plan stays where it is.",
+  parameters: Schema.Struct({
+    issueIds: issueIdBatch,
+    date: planDate,
+    until: startOfDate,
+  }),
+  success: DayPlan,
+  failure: Schema.Union([IssueNotFound, DayPlanFull]),
+  dependencies: [McpUser],
+})
+  .annotate(Tool.Title, "Remind me on a date")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false);
@@ -278,6 +324,8 @@ export const PadukanToolkit = Toolkit.make(
   GetIssue,
   RefreshIssue,
   SetRead,
+  SnoozeIssues,
+  UnsnoozeIssues,
   ListStatuses,
   SetStatus,
   SetAssignee,
@@ -285,7 +333,8 @@ export const PadukanToolkit = Toolkit.make(
   CreateIssue,
   GetDayPlan,
   AddToDayPlan,
-  RemoveFromDayPlan
+  RemoveFromDayPlan,
+  RemindMe
 );
 
 const currentUserId = McpUser.useSync(({ user }) => user.id);
@@ -350,6 +399,29 @@ export const handlers = PadukanToolkit.toLayer(
         const userId = yield* currentUserId;
 
         yield* issues.markRead({ userId, ids: issueIds, unread });
+
+        return {};
+      }),
+      snooze_issues: Effect.fn("mcp.snoozeIssues")(function* ({
+        issueIds: ids,
+        until,
+      }) {
+        const userId = yield* currentUserId;
+
+        yield* issues.snooze({
+          userId,
+          ids,
+          snooze: Option.some({ until: Option.fromNullOr(until) }),
+        });
+
+        return {};
+      }),
+      unsnooze_issues: Effect.fn("mcp.unsnoozeIssues")(function* ({
+        issueIds: ids,
+      }) {
+        const userId = yield* currentUserId;
+
+        yield* issues.snooze({ userId, ids, snooze: Option.none() });
 
         return {};
       }),
@@ -420,6 +492,15 @@ export const handlers = PadukanToolkit.toLayer(
           date,
           issueIds: [...plan.issueIds, id],
         });
+      }),
+      remind_me: Effect.fn("mcp.remindMe")(function* ({
+        issueIds: ids,
+        date,
+        until,
+      }) {
+        const userId = yield* currentUserId;
+
+        return yield* dayPlans.remind({ userId, date, issueIds: ids, until });
       }),
       remove_from_day_plan: Effect.fn("mcp.removeFromDayPlan")(function* ({
         date,
