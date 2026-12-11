@@ -2305,7 +2305,7 @@ const snoozeMenu = (
         label: remind
           ? `Remind me about${many || " this Issue"} on…`
           : `Snooze${many} until…`,
-        placeholder: "Type a date, such as fri, dec 20 or in 3 days",
+        placeholder: "Type a date, such as tomorrow, next fri or dec 20",
         items: snoozeChoices(options.today, options.typed, {
           untilChange: !remind,
         }),
