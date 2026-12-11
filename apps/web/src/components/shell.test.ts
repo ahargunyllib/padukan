@@ -1,9 +1,12 @@
 import { User } from "@padukan/domain";
 import { Effect, Schema } from "effect";
 import type { Scope } from "effect";
+import { Component } from "effect/ui";
+import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { RestoreFocus } from "#domain/browser";
 import { FilterMenu, FilterMenuEvents } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 
@@ -42,11 +45,15 @@ describe(Shell, () => {
               "palette",
               FilterMenuEvents.Picked({ value: "help" })
             )
+            // Help focuses itself as it opens; a Scene settles that by hand.
+            .resolve(HtmlCommand.Focus, { found: true })
             .expect(help)
             .toExist()
             .fireDocument("keydown", { key: "Escape" })
             .expect(help)
-            .toBeAbsent();
+            .toBeAbsent()
+            // Closing hands focus back to where it was.
+            .resolve(RestoreFocus, Component.noop);
         })
       )
     ).not.toThrow();
@@ -59,7 +66,8 @@ describe(Shell, () => {
           const s = yield* HtmlScene.make(Shell, props);
           s.fireDocument("keydown", { key: "k", ctrl: true, editable: true })
             .expectDefaultPrevented()
-            .childEmit(FilterMenu, "palette", FilterMenuEvents.Closed());
+            .childEmit(FilterMenu, "palette", FilterMenuEvents.Closed())
+            .resolve(RestoreFocus, Component.noop);
         })
       )
     ).not.toThrow();

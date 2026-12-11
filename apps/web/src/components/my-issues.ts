@@ -1,8 +1,8 @@
 import type { Connection, Issue, StatusCategory } from "@padukan/domain";
 import { IssueId, Status } from "@padukan/domain";
-import { Schema } from "effect";
+import { Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { ListConnections } from "#api/queries/list-connections";
@@ -12,8 +12,10 @@ import { IssuePanel } from "#components/issue-panel";
 import { StatusMenu } from "#components/status-menu";
 import { OpenInNewTab } from "#domain/browser";
 import { providerNames } from "#domain/provider";
-import { ModKey } from "#domain/shortcut";
+import { ModKey, shortcuts } from "#domain/shortcut";
 import { isOpenCategory } from "#domain/status";
+import { Backdrop } from "#kit/backdrop";
+import { Keycaps } from "#kit/keycaps";
 import { AppRoute } from "#routes";
 
 /** Most actionable first. Done and Canceled are not "open". */
@@ -167,6 +169,37 @@ export const focusAfterLeaving = (
   return (rows[index + 1] ?? rows[index - 1])?.id ?? null;
 };
 
+/** Placeholder rows in the list's real shape, so nothing jumps when it loads. */
+const skeleton = <M>(h: Html.H<M>) =>
+  h.ul
+    .class("issue-list")
+    .attr("aria-busy", "true")
+    .attr("aria-label", "Loading Issues")
+    .children(
+      h.li
+        .key("title")
+        .class("issue-group-title skeleton")
+        .attr("aria-hidden", "true")
+        .children(
+          h.span.class("status-icon"),
+          h.span.class("skeleton-bar").attr("style", "width: 72px")
+        ),
+      [62, 48, 71, 40, 55, 66].map((width, index) =>
+        h.li
+          .key(String(index))
+          .class("issue-row skeleton")
+          .attr("aria-hidden", "true")
+          .children(
+            h.span.class("status-icon"),
+            h.span.class("skeleton-bar").attr("style", "width: 44px"),
+            h.span.class("skeleton-bar").attr("style", `width: ${width}%`)
+          )
+      )
+    );
+
+/** How long "Moved …" stays: long enough to read it and press Undo. */
+const TOAST_FOR = "8 seconds";
+
 const toastText = (toast: typeof Toast.Type) =>
   toast.kind === "moved"
     ? `Moved ${toast.change.key} to ${toast.change.to.name}.`
@@ -266,7 +299,8 @@ export const MyIssuesNoDeps = Html.component({
         }
       }
     },
-    ClickedRow: ($, { id }) => $.evolve({ focused: id }),
+    // A click or tap opens the panel, so touch reaches it without Enter.
+    ClickedRow: ($, { id }) => $.evolve({ focused: id, panel: true }),
     ScrolledToFocus: ($) => $.model,
     PickedStatus: ($, { status }) => {
       const rows = rowsOf($.queries.issues, $.queries.connections);
@@ -338,8 +372,21 @@ export const MyIssuesNoDeps = Html.component({
     },
     DismissedToast: ($) => $.evolve({ toast: null }),
   },
-  subscriptions: ({ props, model }) =>
-    props.active && !model.menu
+  subscriptions: ({ props, model }) => [
+    // A confirmation leaves on its own; a failure stays until handled.
+    ...(model.toast?.kind === "moved"
+      ? [
+          Subscription.make(
+            `toast-${model.toast.change.issueId}-${model.toast.change.to.externalId}`,
+            Stream.tick(TOAST_FOR).pipe(
+              Stream.drop(1),
+              Stream.take(1),
+              Stream.map(() => Message.DismissedToast())
+            )
+          ),
+        ]
+      : []),
+    ...(props.active && !model.menu
       ? [
           HtmlSubscription.keySequences([
             { key: "j", message: Message.PressedNext() },
@@ -353,167 +400,190 @@ export const MyIssuesNoDeps = Html.component({
             ...(model.panel
               ? [{ key: "Escape", message: Message.PressedEscape() }]
               : []),
+            ...(model.toast === null
+              ? []
+              : [
+                  {
+                    key: "z",
+                    message:
+                      model.toast.kind === "failed"
+                        ? Message.PressedRetry()
+                        : Message.PressedUndo(),
+                  },
+                ]),
           ]),
         ]
-      : [],
-  view: (h, model) =>
-    h.main
+      : []),
+  ],
+  view: (h, model) => {
+    const connections = AsyncResult.isSuccess(h.queries.connections)
+      ? h.queries.connections.value
+      : [];
+
+    const labels = new Map(
+      connections.map((c) => [
+        c.id,
+        `${c.label} · ${providerNames[c.provider]}`,
+      ])
+    );
+
+    const groups = AsyncResult.isSuccess(h.queries.issues)
+      ? groupIssues(h.queries.issues.value, connections)
+      : [];
+
+    const rows = groups.flatMap((group) => group.issues);
+    const focusedIssue = rows[focusedIndex(rows, model.focused)];
+    const focused = focusedIssue?.id;
+
+    const header = h.header
+      .class("view-header")
+      .children(
+        h.div
+          .class("view-heading")
+          .children(
+            h.h1
+              .class("view-title")
+              .attr("id", "view-title")
+              .children("My Issues"),
+            AsyncResult.isSuccess(h.queries.issues)
+              ? h.span.class("view-count").children(String(rows.length))
+              : null
+          )
+      );
+
+    const body = AsyncResult.match(h.queries.issues, {
+      onInitial: () => skeleton(h),
+      onFailure: () =>
+        h.p
+          .class("alert view-note")
+          .attr("role", "alert")
+          .children("Couldn't load your Issues. Reload to try again."),
+      onSuccess: () => {
+        if (rows.length === 0) {
+          return connections.length === 0
+            ? h.div
+                .class("empty")
+                .children(
+                  h.h2.class("empty-title").children("Connect a workspace"),
+                  h.p
+                    .class("muted")
+                    .children(
+                      "Padukan lists the Issues assigned to you in every Connection. Connect a Linear workspace to start."
+                    ),
+                  h.a
+                    .class("button button-primary")
+                    .attr("href", AppRoute.Connections.href({}))
+                    .children("Connect a Linear workspace")
+                )
+            : h.div
+                .class("empty")
+                .children(
+                  h.h2
+                    .class("empty-title")
+                    .children("Nothing open is assigned to you"),
+                  h.p
+                    .class("muted")
+                    .children(
+                      "New Issues show up here within a minute of being assigned to you."
+                    )
+                );
+        }
+
+        return groups.map((group) =>
+          h.section
+            .key(group.category)
+            .class("issue-group")
+            .attr("aria-labelledby", `group-${group.category}`)
+            .children(
+              h.h2
+                .class("issue-group-title")
+                .attrs({
+                  id: `group-${group.category}`,
+                  "data-category": group.category,
+                })
+                .children(
+                  h.span.class("status-icon").attr("aria-hidden", "true"),
+                  group.label,
+                  h.span.class("count").children(String(group.issues.length))
+                ),
+              h.ul
+                .class("issue-list")
+                .attr("role", "listbox")
+                .attr("aria-label", group.label)
+                .children(
+                  group.issues.map((issue) => {
+                    const row = h.li
+                      .key(issue.id)
+                      .class("issue-row")
+                      .attrs({
+                        role: "option",
+                        "aria-selected": `${issue.id === focused}`,
+                        "data-category": issue.status.category,
+                      })
+                      .on("click", Message.ClickedRow({ id: issue.id }))
+                      .children(
+                        h.span.class("status-icon").attr("aria-hidden", "true"),
+                        h.span.class("issue-key").children(issue.key),
+                        h.span.class("issue-title").children(issue.title),
+                        h.span
+                          .class("issue-status")
+                          .children(issue.status.name),
+                        h.span
+                          .class("issue-connection")
+                          .children(labels.get(issue.connectionId) ?? "")
+                      );
+
+                    return issue.id === focused ? row.ref(FocusedRow) : row;
+                  })
+                )
+            )
+        );
+      },
+    });
+
+    const panelOpen = model.panel && focusedIssue !== undefined;
+
+    return h.main
       .class("view")
       .attr("aria-labelledby", "view-title")
       .children(
-        h.h1.class("view-title").attr("id", "view-title").children("My Issues"),
-        AsyncResult.match(h.queries.issues, {
-          onInitial: () => h.p.class("muted view-note").children("Loading…"),
-          onFailure: () =>
-            h.p
-              .class("alert")
-              .attr("role", "alert")
-              .children("Couldn't load your Issues. Reload to try again."),
-          onSuccess: ({ value: issues }) => {
-            const connections = AsyncResult.isSuccess(h.queries.connections)
-              ? h.queries.connections.value
-              : [];
-
-            const labels = new Map(
-              connections.map((c) => [
-                c.id,
-                `${c.label} · ${providerNames[c.provider]}`,
-              ])
-            );
-
-            const groups = groupIssues(issues, connections);
-            const rows = groups.flatMap((group) => group.issues);
-            const focusedIssue = rows[focusedIndex(rows, model.focused)];
-            const focused = focusedIssue?.id;
-
-            if (rows.length === 0) {
-              return h.div
-                .class("empty")
-                .children(
-                  connections.length === 0
-                    ? [
-                        h.p.children("No workspace connected yet."),
-                        h.p.children(
-                          h.a
-                            .attr("href", AppRoute.Connections.href({}))
-                            .children("Connect a Linear workspace"),
-                          " to see the Issues assigned to you."
-                        ),
-                      ]
-                    : [
-                        h.p.children("Nothing open is assigned to you."),
-                        h.p
-                          .class("muted")
-                          .children(
-                            "New Issues show up here within a minute of being assigned."
-                          ),
-                      ]
-                );
-            }
-
-            const list = h.div.class("issue-groups").children(
-              groups.map((group) =>
-                h.section
-                  .key(group.category)
-                  .class("issue-group")
-                  .attr("aria-labelledby", `group-${group.category}`)
-                  .children(
-                    h.h2
-                      .class("issue-group-title")
-                      .attrs({
-                        id: `group-${group.category}`,
-                        "data-category": group.category,
-                      })
-                      .children(
-                        group.label,
-                        h.span
-                          .class("count")
-                          .children(String(group.issues.length))
-                      ),
-                    h.ul
-                      .class("issue-list")
-                      .attr("role", "listbox")
-                      .attr("aria-label", group.label)
-                      .children(
-                        group.issues.map((issue) => {
-                          const row = h.li
-                            .key(issue.id)
-                            .class("issue-row")
-                            .attrs({
-                              role: "option",
-                              "aria-selected": `${issue.id === focused}`,
-                              "data-category": issue.status.category,
-                            })
-                            .on("click", Message.ClickedRow({ id: issue.id }))
-                            .children(
-                              h.span
-                                .class("status-dot")
-                                .attr("aria-hidden", "true"),
-                              h.span.class("issue-key").children(issue.key),
-                              h.a
-                                .class("issue-title")
-                                .attrs({
-                                  href: issue.url,
-                                  target: "_blank",
-                                  rel: "noopener noreferrer external",
-                                  tabindex: "-1",
-                                })
-                                .children(issue.title),
-                              h.span
-                                .class("issue-status")
-                                .children(issue.status.name),
-                              h.span
-                                .class("issue-connection")
-                                .children(labels.get(issue.connectionId) ?? "")
-                            );
-
-                          return issue.id === focused
-                            ? row.ref(FocusedRow)
-                            : row;
-                        })
-                      )
-                  )
-              )
-            );
-
-            return [
-              h.div
-                .class("issue-layout")
-                .attr("data-panel", model.panel ? "open" : "closed")
-                .children(
-                  list,
-                  model.panel && focusedIssue !== undefined
-                    ? IssuePanel(h, {
-                        key: focusedIssue.id,
-                        props: {
-                          issue: focusedIssue,
-                          label: labels.get(focusedIssue.connectionId) ?? "",
-                          compose: model.compose,
-                          mod: h.props.mod,
-                        },
-                        onEmit: { Closed: () => Message.ClosedPanel() },
-                      })
-                    : null
-                ),
-              model.menu && focusedIssue !== undefined
-                ? h.div.class("overlay").children(
-                    StatusMenu(h, {
-                      key: `status-${focusedIssue.id}`,
-                      props: {
-                        issueId: focusedIssue.id,
-                        current: focusedIssue.status.externalId,
-                      },
-                      onEmit: {
-                        Picked: ({ status }) =>
-                          Message.PickedStatus({ status }),
-                        Closed: () => Message.ClosedMenu(),
-                      },
-                    })
-                  )
-                : null,
-            ];
-          },
-        }),
+        h.div
+          .class("issue-layout")
+          .attr("data-panel", panelOpen ? "open" : "closed")
+          // The Status menu is modal: the list behind it is inert.
+          .attr("inert", model.menu ? "" : undefined)
+          .children(
+            h.div.class("issue-column").children(header, body),
+            panelOpen
+              ? IssuePanel(h, {
+                  key: focusedIssue.id,
+                  props: {
+                    issue: focusedIssue,
+                    label: labels.get(focusedIssue.connectionId) ?? "",
+                    compose: model.compose,
+                    mod: h.props.mod,
+                  },
+                  onEmit: { Closed: () => Message.ClosedPanel() },
+                })
+              : null
+          ),
+        model.menu && focusedIssue !== undefined
+          ? Backdrop(
+              h,
+              Message.ClosedMenu(),
+              StatusMenu(h, {
+                key: `status-${focusedIssue.id}`,
+                props: {
+                  issueId: focusedIssue.id,
+                  current: focusedIssue.status.externalId,
+                },
+                onEmit: {
+                  Picked: ({ status }) => Message.PickedStatus({ status }),
+                  Closed: () => Message.ClosedMenu(),
+                },
+              })
+            )
+          : null,
         model.toast === null
           ? null
           : h.div
@@ -523,9 +593,9 @@ export const MyIssuesNoDeps = Html.component({
                 "data-kind": model.toast.kind,
               })
               .children(
-                h.span.children(toastText(model.toast)),
+                h.span.class("toast-text").children(toastText(model.toast)),
                 h.button
-                  .class("link-button")
+                  .class("button button-quiet toast-action")
                   .attr("type", "button")
                   .on(
                     "click",
@@ -533,14 +603,18 @@ export const MyIssuesNoDeps = Html.component({
                       ? Message.PressedRetry()
                       : Message.PressedUndo()
                   )
-                  .children(model.toast.kind === "failed" ? "Retry" : "Undo"),
+                  .children(
+                    model.toast.kind === "failed" ? "Retry" : "Undo",
+                    Keycaps(h, shortcuts.undo.keys, h.props.mod)
+                  ),
                 h.button
-                  .class("link-button")
-                  .attrs({ type: "button", "aria-label": "Dismiss" })
+                  .class("button button-quiet")
+                  .attr("type", "button")
                   .on("click", Message.DismissedToast())
                   .children("Dismiss")
               )
-      ),
+      );
+  },
 });
 
 export const MyIssues = MyIssuesNoDeps.pipe(

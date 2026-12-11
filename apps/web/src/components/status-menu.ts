@@ -84,11 +84,17 @@ export const StatusMenuNoDeps = Html.component({
           props: {
             label: "Change Status",
             placeholder: "Change Status to…",
-            items: value.map((status) => ({
-              value: status.externalId,
-              label: status.name,
-              hint: categoryLabels[status.category],
-            })),
+            // The category only adds something when the Provider's name
+            // differs from it, such as "In Review" under In Progress.
+            items: value.map((status) =>
+              status.name === categoryLabels[status.category]
+                ? { value: status.externalId, label: status.name }
+                : {
+                    value: status.externalId,
+                    label: status.name,
+                    hint: categoryLabels[status.category],
+                  }
+            ),
             selected: h.props.current,
             emptyText: "No Status matches.",
           },

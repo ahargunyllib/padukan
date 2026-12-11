@@ -12,3 +12,51 @@ export const OpenInNewTab = Command.make(
       return Component.noop;
     })
 );
+
+/** The element focused before an overlay opened. `null` means the page itself. */
+let focusBeforeOverlay: HTMLElement | null = null;
+
+const insideOverlay = (target: EventTarget | null) =>
+  target instanceof Element && target.closest(".overlay") !== null;
+
+/**
+ * Remembers the last element focused outside any overlay, so closing an
+ * overlay can hand focus back to whatever opened it. Called once by main.ts.
+ */
+export const trackFocusOutsideOverlays = (document: Document) => {
+  document.addEventListener("focusin", (event) => {
+    if (!insideOverlay(event.target) && event.target instanceof HTMLElement) {
+      focusBeforeOverlay = event.target;
+    }
+  });
+  // Focus left for the page itself, such as a click on a row. Opening an
+  // overlay makes the page inert, which blurs too; that one is kept.
+  document.addEventListener("focusout", (event) => {
+    const leftForPage =
+      event.relatedTarget === null &&
+      event.target instanceof Element &&
+      !insideOverlay(event.target) &&
+      event.target.closest("[inert]") === null;
+
+    if (leftForPage) {
+      focusBeforeOverlay = null;
+    }
+  });
+};
+
+/** Gives focus back to where it was before an overlay opened. */
+export const RestoreFocus = Command.make("web/RestoreFocus", { args: {} }, () =>
+  Effect.sync(() => {
+    const target = focusBeforeOverlay;
+
+    // After the next render, which lifts `inert` from the page; an inert
+    // element ignores focus().
+    globalThis.requestAnimationFrame(() => {
+      if (target?.isConnected === true) {
+        target.focus();
+      }
+    });
+
+    return Component.noop;
+  })
+);

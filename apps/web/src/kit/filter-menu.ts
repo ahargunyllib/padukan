@@ -3,13 +3,15 @@ import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 /**
- * One option in a {@link FilterMenu}. `hint` is drawn at the end of the row,
- * such as a shortcut in the command palette.
+ * One option in a {@link FilterMenu}. `hint` is quiet text at the end of the
+ * row, such as a Status Category; `kbd` is a shortcut drawn as a keycap, as
+ * in the command palette.
  */
 export const FilterMenuItem = Schema.Struct({
   value: Schema.String,
   label: Schema.String,
   hint: Schema.optional(Schema.String),
+  kbd: Schema.optional(Schema.String),
   group: Schema.optional(Schema.String),
 });
 
@@ -159,6 +161,7 @@ export const FilterMenu = Html.component({
     return h.div
       .class("menu")
       .attr("role", "dialog")
+      .attr("aria-modal", "true")
       .attr("aria-label", h.props.label)
       .children(
         h.input
@@ -218,10 +221,21 @@ export const FilterMenu = Html.component({
                             ? String(index + 1)
                             : ""
                         ),
-                      h.span.class("menu-label").children(item.label),
+                      h.span.class("menu-label").children(
+                        item.label,
+                        // Hidden from the option's name, which stays the
+                        // label; the menu opens on the current item.
+                        item.value === h.props.selected
+                          ? h.span
+                              .class("menu-current")
+                              .attr("aria-hidden", "true")
+                              .children("Current")
+                          : null
+                      ),
                       item.hint === undefined
                         ? null
-                        : h.kbd.class("menu-hint").children(item.hint)
+                        : h.span.class("menu-hint").children(item.hint),
+                      item.kbd === undefined ? null : h.kbd.children(item.kbd)
                     )
                 )
               )

@@ -22,19 +22,35 @@ export const SignIn = <M>(
   }
 ) =>
   h.main.class("sign-in").children(
-    h.h1.class("sign-in-title").children("Padukan"),
-    h.p.children("Your Issues from every tracker, in one keyboard-first list."),
-    options.error === undefined
-      ? null
-      : h.p
-          .class("alert")
-          .attr("role", "alert")
-          .children(errorText[options.error]),
-    h.a
-      .class("button button-primary")
-      .attr(
-        "href",
-        `/auth/google?${new URLSearchParams({ returnTo: options.returnTo }).toString()}`
-      )
-      .children("Sign in with Google")
+    h.div.class("sign-in-card").children(
+      h.h1.class("sign-in-title").children("Padukan"),
+      h.p
+        .class("sign-in-pitch")
+        // A non-breaking hyphen keeps "keyboard-first" on one line.
+        .children(
+          "Your Issues from every tracker, in one keyboard\u2011first list."
+        ),
+      h.ul
+        .class("sign-in-keys")
+        .attr("aria-label", "A few of the shortcuts")
+        .children(
+          h.li.children(h.kbd.children("j"), h.kbd.children("k"), "move"),
+          h.li.children(h.kbd.children("s"), "change Status"),
+          h.li.children(h.kbd.children("m"), "comment")
+        ),
+      options.error === undefined
+        ? null
+        : h.p
+            .class("alert")
+            .attr("role", "alert")
+            .children(errorText[options.error]),
+      h.a
+        .class("button button-primary button-large")
+        .attr(
+          "href",
+          `/auth/google?${new URLSearchParams({ returnTo: options.returnTo }).toString()}`
+        )
+        .children("Sign in with Google"),
+      h.p.class("sign-in-foot").children("Padukan is invite-only for now.")
+    )
   );
