@@ -395,6 +395,8 @@ export interface IssueGroup {
   /** Draws the group's Status ring, when the group has one Status Category. */
   readonly category: StatusCategory | null;
   readonly issues: readonly Issue[];
+  /** Draws the title even in a List without grouping, as Today's Due does. */
+  readonly titled?: boolean;
 }
 
 /** Where something sorts: numbers first, then a name to break ties. */

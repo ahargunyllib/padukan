@@ -3,6 +3,8 @@ import type { Issue, Snooze } from "@padukan/domain";
 import { Option } from "effect";
 import { UiHttpApi } from "effect/ui";
 
+import { mapPlanIssues } from "#domain/day-plan";
+
 import { ApiClient } from "./api-client.ts";
 import { GetDayPlan } from "./queries/get-day-plan.ts";
 import { ListIssues } from "./queries/list-issues.ts";
@@ -17,14 +19,7 @@ const snoozePatches = (
 
   return [
     ListIssues.patchAll((issues) => issues.map(snoozed)),
-    GetDayPlan.patchAll((plan) => ({
-      ...plan,
-      issues: plan.issues.map(snoozed),
-      leftover: Option.map(plan.leftover, (leftover) => ({
-        ...leftover,
-        issues: leftover.issues.map(snoozed),
-      })),
-    })),
+    GetDayPlan.patchAll((plan) => mapPlanIssues(plan, snoozed)),
   ];
 };
 

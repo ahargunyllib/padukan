@@ -44,17 +44,22 @@ export const Leftover = Schema.Struct({
 
 export type Leftover = typeof Leftover.Type;
 
+/** The most due Issues a Day Plan offers. */
+export const DUE_LIMIT = 50;
+
 /**
  * The Issues a User commits to for one date, in order. Padukan's own data,
  * never written back to a Provider. Each Issue shows its live Status, so
  * Done comes from the Provider. `issueIds` is the order, and `issues` holds
- * each planned Issue.
+ * each planned Issue. `due` offers the open Issues assigned to the Identity
+ * that are due on or before the date and aren't planned, soonest first.
  */
 export const DayPlan = Schema.Struct({
   date: PlanDate,
   issueIds: Schema.Array(IssueId),
   issues: Schema.Array(Issue),
   leftover: Schema.OptionFromNullOr(Leftover),
+  due: Schema.Array(Issue),
 });
 
 export type DayPlan = typeof DayPlan.Type;

@@ -2,6 +2,7 @@ import { D1Client } from "@effect/sql-d1";
 import type { DayPlan, IssueId, PlanDate, UserId } from "@padukan/domain";
 import {
   DAY_PLAN_LIMIT,
+  DUE_LIMIT,
   DayPlanFull,
   IssueNotFound,
   PlanDate as PlanDateSchema,
@@ -13,14 +14,15 @@ import {
   IssueRow,
   OPEN,
   persistenceDefect,
+  SNOOZED,
   toIssue,
 } from "../issues/store.ts";
 
 export interface StoreShape {
   /**
    * The Day Plan of one date, in order, with the unfinished Issues of the
-   * last Day Plan before it that aren't in this one. A date with no plan is
-   * an empty plan.
+   * last Day Plan before it that aren't in this one, and the Issues due by
+   * then that it doesn't hold. A date with no plan is an empty plan.
    */
   readonly get: (input: {
     readonly userId: UserId;
@@ -96,6 +98,24 @@ export const make = Effect.gen(function* () {
                 WHERE user_id = ${userId} AND plan_date = ${date})`
           );
 
+      // Due by the plan's date: open, assigned to the Identity, not
+      // snoozed and not planned for it. Overdue ones come first.
+      const due = yield* d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
+          FROM issue i
+          JOIN connection c ON c.id = i.connection_id
+          JOIN source s ON s.id = i.source_id
+          WHERE c.user_id = ${userId} AND i.removed = 0
+            AND ${d1.literal(OPEN)} AND i.assigned_to_me = 1
+            AND i.due_on IS NOT NULL AND i.due_on <= ${date}
+            AND NOT ${d1.literal(SNOOZED)}
+            AND i.id NOT IN (SELECT issue_id FROM day_plan_entry
+              WHERE user_id = ${userId} AND plan_date = ${date})
+          ORDER BY i.due_on, i.status_position, i.key
+          LIMIT ${DUE_LIMIT}`.pipe(
+        Effect.flatMap(decodeRows),
+        Effect.flatMap((rows) => Effect.forEach(rows, toIssue))
+      );
+
       return {
         date,
         issueIds: issues.map((issue) => issue.id),
@@ -104,6 +124,7 @@ export const make = Effect.gen(function* () {
           Option.map(lastDate, (from) => ({ date: from, issues: leftover })),
           () => leftover.length > 0
         ),
+        due,
       };
     }).pipe(
       Effect.catchTags({

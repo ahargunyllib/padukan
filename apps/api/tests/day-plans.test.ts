@@ -283,4 +283,50 @@ describe("Day Plan store", () => {
 
     expect(plan.issueIds).toStrictEqual([]);
   });
+
+  it("offers the open Issues assigned to the Identity that are due by the date and aren't planned", async () => {
+    const { issues, run, sqlite } = setup();
+
+    const due = (id: IssueId, day: string) =>
+      sqlite.prepare("UPDATE issue SET due_on = ? WHERE id = ?").run(day, id);
+
+    // ENG-1 is done, ENG-4 another User's, ENG-5 someone else's, ENG-6 due
+    // later, ENG-7 snoozed and ENG-2 planned.
+    const theirs = seedIssue(sqlite, 5, 1, "todo");
+    const later = seedIssue(sqlite, 6, 1, "todo");
+    const snoozed = seedIssue(sqlite, 7, 1, "todo");
+
+    sqlite
+      .prepare("UPDATE issue SET assigned_to_me = 0 WHERE id = ?")
+      .run(theirs);
+    sqlite
+      .prepare(
+        "UPDATE issue SET snoozed = 1, snoozed_until = '2099-01-01T00:00:00.000Z' WHERE id = ?"
+      )
+      .run(snoozed);
+
+    for (const id of [issues.finished, issues.notMine, theirs, snoozed]) {
+      due(id, "2026-12-01");
+    }
+
+    due(issues.open, "2026-12-01");
+    due(issues.other, "2026-12-11");
+    due(later, "2026-12-12");
+
+    const before = await run((store) => store.get({ userId: me, date: today }));
+
+    expect(before.due.map((issue) => issue.key)).toStrictEqual([
+      "ENG-2",
+      "ENG-3",
+    ]);
+
+    const planned = await run((store) =>
+      store.set({ userId: me, date: today, issueIds: [issues.open] })
+    );
+
+    expect(planned.due.map((issue) => issue.key)).toStrictEqual(["ENG-3"]);
+    expect(Option.getOrNull(planned.due[0]?.dueOn ?? Option.none())).toBe(
+      "2026-12-11"
+    );
+  });
 });

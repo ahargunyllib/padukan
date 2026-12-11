@@ -1,7 +1,8 @@
 import { Api } from "@padukan/api";
 import type { Issue } from "@padukan/domain";
-import { Option } from "effect";
 import { UiHttpApi } from "effect/ui";
+
+import { mapPlanIssues } from "#domain/day-plan";
 
 import { ApiClient } from "./api-client.ts";
 import { GetDayPlan } from "./queries/get-day-plan.ts";
@@ -26,14 +27,7 @@ export class SetStatus extends UiHttpApi.CommandService<SetStatus>()(
 
       return [
         ListIssues.patchAll((issues) => issues.map(moved)),
-        GetDayPlan.patchAll((plan) => ({
-          ...plan,
-          issues: plan.issues.map(moved),
-          leftover: Option.map(plan.leftover, (leftover) => ({
-            ...leftover,
-            issues: leftover.issues.map(moved),
-          })),
-        })),
+        GetDayPlan.patchAll((plan) => mapPlanIssues(plan, moved)),
       ];
     },
   }

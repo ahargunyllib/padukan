@@ -1,7 +1,8 @@
 import { Api } from "@padukan/api";
 import type { Issue } from "@padukan/domain";
-import { Option } from "effect";
 import { UiHttpApi } from "effect/ui";
+
+import { mapPlanIssues } from "#domain/day-plan";
 
 import { ApiClient } from "./api-client.ts";
 import { GetDayPlan } from "./queries/get-day-plan.ts";
@@ -28,14 +29,7 @@ export class MarkRead extends UiHttpApi.CommandService<MarkRead>()(
 
       return [
         ListIssues.patchAll((issues) => issues.map(marked)),
-        GetDayPlan.patchAll((plan) => ({
-          ...plan,
-          issues: plan.issues.map(marked),
-          leftover: Option.map(plan.leftover, (leftover) => ({
-            ...leftover,
-            issues: leftover.issues.map(marked),
-          })),
-        })),
+        GetDayPlan.patchAll((plan) => mapPlanIssues(plan, marked)),
       ];
     },
   }
