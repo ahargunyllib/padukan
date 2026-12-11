@@ -634,20 +634,80 @@ export const moveHorizontally = (
 };
 
 /**
- * Where focus goes when the focused Issue leaves the View (Done or
- * Canceled): the next Issue, or the previous one at the end.
+ * Where focus goes when Issues leave the View (Done or Canceled, or out of
+ * Today): the next row that stays, or the previous one at the end. Focus
+ * stays where it is when its own Issue stays.
  */
 export const focusAfterLeaving = (
   rows: readonly Issue[],
-  leaving: Issue["id"]
+  focused: Issue["id"],
+  leaving: ReadonlySet<Issue["id"]> = new Set([focused])
 ): Issue["id"] | null => {
-  const index = rows.findIndex((issue) => issue.id === leaving);
+  const index = rows.findIndex((issue) => issue.id === focused);
 
-  if (index === -1) {
-    return leaving;
+  if (index === -1 || !leaving.has(focused)) {
+    return focused;
   }
 
-  return (rows[index + 1] ?? rows[index - 1])?.id ?? null;
+  const stays = (issue: Issue) => !leaving.has(issue.id);
+
+  return (
+    (rows.slice(index + 1).find(stays) ?? rows.slice(0, index).findLast(stays))
+      ?.id ?? null
+  );
+};
+
+// Selecting several Issues, for an Action on all of them at once.
+
+/** The ids from one row to another, both included, in row order. */
+const rowsBetween = (
+  rows: readonly Issue[],
+  from: Issue["id"],
+  to: Issue["id"]
+): readonly Issue["id"][] => {
+  const start = rows.findIndex((issue) => issue.id === from);
+  const end = rows.findIndex((issue) => issue.id === to);
+
+  if (start === -1 || end === -1) {
+    return end === -1 ? [] : [to];
+  }
+
+  return rows
+    .slice(Math.min(start, end), Math.max(start, end) + 1)
+    .map((issue) => issue.id);
+};
+
+/** `x`: selects the Issue, or deselects it when it is selected. */
+export const toggleSelected = (
+  selected: readonly Issue["id"][],
+  id: Issue["id"]
+): readonly Issue["id"][] =>
+  selected.includes(id)
+    ? selected.filter((selectedId) => selectedId !== id)
+    : [...selected, id];
+
+/**
+ * `⇧J`/`⇧K` and a ⇧-click: selects the rows from the anchor (the Issue
+ * selected last, or else the focused one) to the new focus. Moving back
+ * toward the anchor deselects the rows it leaves.
+ */
+export const extendSelection = (
+  rows: readonly Issue[],
+  selection: {
+    readonly selected: readonly Issue["id"][];
+    readonly anchor: Issue["id"] | null;
+  },
+  from: Issue["id"],
+  to: Issue["id"]
+): readonly Issue["id"][] => {
+  const anchor = selection.anchor ?? from;
+  const before = new Set(rowsBetween(rows, anchor, from));
+  const kept = selection.selected.filter((id) => !before.has(id));
+
+  return [
+    ...kept,
+    ...rowsBetween(rows, anchor, to).filter((id) => !kept.includes(id)),
+  ];
 };
 
 // The filter menu: every value of every field, with how many Issues have it.

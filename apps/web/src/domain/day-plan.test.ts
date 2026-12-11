@@ -49,14 +49,14 @@ describe(localPlanDate, () => {
 
 describe(togglePlanned, () => {
   it("adds an Issue at the end of the plan", () => {
-    expect(togglePlanned([a, b], c)).toStrictEqual({
+    expect(togglePlanned([a, b], [c])).toStrictEqual({
       _tag: "Changed",
       issueIds: [a, b, c],
     });
   });
 
   it("takes out an Issue that is already planned", () => {
-    expect(togglePlanned([a, b, c], b)).toStrictEqual({
+    expect(togglePlanned([a, b, c], [b])).toStrictEqual({
       _tag: "Changed",
       issueIds: [a, c],
     });
@@ -65,8 +65,35 @@ describe(togglePlanned, () => {
   it("refuses to add past the limit", () => {
     const full = Array.from({ length: DAY_PLAN_LIMIT }, (_, n) => id(n + 10));
 
-    expect(togglePlanned(full, a)).toStrictEqual({ _tag: "Full" });
-    expect(togglePlanned(full, id(10))._tag).toBe("Changed");
+    expect(togglePlanned(full, [a])).toStrictEqual({ _tag: "Full" });
+    expect(togglePlanned(full, [id(10)])._tag).toBe("Changed");
+  });
+
+  it("adds the unplanned Issues of a selection, in its order", () => {
+    expect(togglePlanned([a, b], [d, b, c])).toStrictEqual({
+      _tag: "Changed",
+      issueIds: [a, b, d, c],
+    });
+  });
+
+  it("takes out a selection that is all planned", () => {
+    expect(togglePlanned([a, b, c, d], [d, b])).toStrictEqual({
+      _tag: "Changed",
+      issueIds: [a, c],
+    });
+  });
+
+  it("adds none of a selection that would pass the limit", () => {
+    const almost = Array.from({ length: DAY_PLAN_LIMIT - 1 }, (_, n) =>
+      id(n + 10)
+    );
+
+    expect(togglePlanned(almost, [a, b])).toStrictEqual({ _tag: "Full" });
+    expect(togglePlanned(almost, [a])._tag).toBe("Changed");
+  });
+
+  it("changes nothing for an empty selection", () => {
+    expect(togglePlanned([a], [])).toStrictEqual({ _tag: "Unchanged" });
   });
 });
 

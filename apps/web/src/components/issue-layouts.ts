@@ -41,11 +41,25 @@ export const issueOfRowId = <I extends { readonly id: IssueId }>(
     ? issues.find((issue) => issueRowId(issue.id) === rowId)
     : undefined;
 
+/** How a click on an Issue asks to select. */
+export interface RowClick {
+  readonly range: boolean;
+  readonly toggle: boolean;
+}
+
+const rowClick = (event: {
+  readonly shift: boolean;
+  readonly meta: boolean;
+  readonly ctrl: boolean;
+}): RowClick => ({ range: event.shift, toggle: event.meta || event.ctrl });
+
 /** What both layouts draw, and the messages a click sends. */
 export interface IssueLayoutProps<M> {
   readonly groups: readonly IssueGroup[];
   readonly grouping: Grouping;
   readonly focused: IssueId | null;
+  /** Whether an Issue is in the selection an Action acts on. */
+  readonly selected: (issue: Issue) => boolean;
   /** Whether to say who owns each Issue, for a View that mixes owners. */
   readonly showAssignee: boolean;
   /** Whether an Issue is in today's Day Plan, which its row marks. */
@@ -54,7 +68,8 @@ export interface IssueLayoutProps<M> {
   readonly pages: Readonly<Record<string, number>>;
   /** Names a Connection, such as "Work · Linear". */
   readonly connectionLabel: (issue: Issue) => string;
-  readonly onClick: (id: IssueId) => M;
+  /** A click: `range` with ⇧ held, `toggle` with ⌘ or Ctrl held. */
+  readonly onClick: (id: IssueId, click: RowClick) => M;
   readonly onShowMore: (group: string) => M;
   /** Makes a row or card open the Issue's menu on a right click or a long press. */
   readonly menuTrigger: ContextMenuParts["trigger"];
@@ -202,7 +217,11 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
           : groupTitle(h, group, "issue-group-title"),
         h.div
           .class("issue-list")
-          .attrs({ role: "listbox", "aria-label": group.label })
+          .attrs({
+            role: "listbox",
+            "aria-label": group.label,
+            "aria-multiselectable": "true",
+          })
           .children(
             shown.map((issue) => {
               const titleId = `${issueRowId(issue.id)}-title`;
@@ -224,10 +243,13 @@ export const IssueListView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) => {
                       // Keys act on the focused Issue, so rows stay out of the Tab order.
                       tabindex: "-1",
                       "aria-selected": `${issue.id === props.focused}`,
+                      "aria-checked": `${props.selected(issue)}`,
                       "data-category": issue.status.category,
                     })
                 )
-                .on("click", props.onClick(issue.id))
+                .on("click", (event) =>
+                  props.onClick(issue.id, rowClick(event))
+                )
                 .on("pointerenter", hover.enter)
                 .on("pointerleave", hover.leave)
                 .on("pointerdown", hover.leave)
@@ -285,7 +307,11 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
             groupTitle(h, group, "board-column-title"),
             h.div
               .class("board-cards")
-              .attrs({ role: "listbox", "aria-label": group.label })
+              .attrs({
+                role: "listbox",
+                "aria-label": group.label,
+                "aria-multiselectable": "true",
+              })
               .children(
                 shown.length === 0
                   ? h.div
@@ -310,10 +336,13 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                               role: "option",
                               tabindex: "-1",
                               "aria-selected": `${issue.id === props.focused}`,
+                              "aria-checked": `${props.selected(issue)}`,
                               "data-category": issue.status.category,
                             })
                         )
-                        .on("click", props.onClick(issue.id))
+                        .on("click", (event) =>
+                          props.onClick(issue.id, rowClick(event))
+                        )
                         .on("pointerenter", hover.enter)
                         .on("pointerleave", hover.leave)
                         .on("pointerdown", hover.leave)

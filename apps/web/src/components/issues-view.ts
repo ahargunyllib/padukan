@@ -26,7 +26,7 @@ import { ListSources } from "#api/queries/list-sources";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
 import { SyncConnection } from "#api/sync-connection";
-import type { IssueLayoutProps } from "#components/issue-layouts";
+import type { IssueLayoutProps, RowClick } from "#components/issue-layouts";
 import {
   FocusedIssue,
   IssueBoardView,
@@ -51,6 +51,7 @@ import type { FilterField, IssueFilters, IssueGroup } from "#domain/issue-view";
 import {
   connectionLabel,
   Display,
+  extendSelection,
   FilterField as FilterFieldSchema,
   filterFieldLabels,
   filterFields,
@@ -69,12 +70,13 @@ import {
   Ordering,
   orderingLabels,
   toggleFilter,
+  toggleSelected,
   valueLabel,
 } from "#domain/issue-view";
 import { providerNames } from "#domain/provider";
 import type { Shortcut } from "#domain/shortcut";
 import { ModKey, shortcuts } from "#domain/shortcut";
-import { isOpenCategory } from "#domain/status";
+import { isOpenCategory, sharedStatusKey } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
 import { FilterMenu } from "#kit/filter-menu";
 import type { HintEvents, Hint as HintType } from "#kit/hover";
@@ -98,11 +100,16 @@ import { SelectField } from "#kit/select";
 import { AppRoute, IssuesRoute } from "#routes";
 
 /**
- * An Action on the focused Issue, or on the View, from a key or the palette.
- * `plan` adds the focused Issue to today's Day Plan or takes it out;
- * `moveUp`, `moveDown` and `carryOver` act in Today only.
+ * An Action on the focused Issue, on the selection, or on the View, from a
+ * key or the palette. `status` and `plan` act on the selection when there is
+ * one, else on the focused Issue; the others act on the focused Issue.
+ * `plan` adds to today's Day Plan or takes out; `moveUp`, `moveDown` and
+ * `carryOver` act in Today only. `select` adds the focused Issue to the
+ * selection or takes it out.
  */
 export const IssueAction = Schema.Literals([
+  "select",
+  "clearSelection",
   "detail",
   "status",
   "comment",
@@ -136,10 +143,31 @@ const StatusChange = Schema.Struct({
 
 type StatusChange = typeof StatusChange.Type;
 
-const Toast = Schema.Struct({
-  kind: Schema.Literals(["moved", "failed"]),
-  change: StatusChange,
+/**
+ * The Status changes of one pick, one Issue or a selection, while their
+ * requests are on their way. `failed` and `settled` count the answers.
+ */
+const StatusBatch = Schema.Struct({
+  seq: Schema.Int,
+  changes: Schema.Array(StatusChange),
+  failed: Schema.Array(IssueId),
+  settled: Schema.Int,
 });
+
+type StatusBatch = typeof StatusBatch.Type;
+
+/** A batch once every answer is in: what moved, and what didn't. */
+const Toast = Schema.Struct({
+  seq: Schema.Int,
+  moved: Schema.Array(StatusChange),
+  failed: Schema.Array(StatusChange),
+});
+
+type Toast = typeof Toast.Type;
+
+/** A failure stays until handled, and offers Retry; a success offers Undo. */
+const toastKind = (toast: Toast) =>
+  toast.failed.length > 0 ? ("failed" as const) : ("moved" as const);
 
 /** The menus that make the View behind them inert. */
 const Menu = Schema.Literals(["none", "status", "filter"]);
@@ -154,15 +182,20 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PressedRight: {},
   PressedEscape: {},
   PressedToggleLayout: {},
-  Requested: { action: IssueAction },
-  ClickedRow: { id: IssueId },
+  PressedExtendNext: {},
+  PressedExtendPrevious: {},
+  /** `only` acts on one Issue whatever is selected, as the detail panel does. */
+  Requested: { action: IssueAction, only: Schema.optionalKey(IssueId) },
+  ClickedRow: { id: IssueId, range: Schema.Boolean, toggle: Schema.Boolean },
   ScrolledToFocus: {},
   MovedFocus: {},
-  PickedStatus: { status: Status },
+  PickedStatus: {
+    moves: Schema.Array(Schema.Struct({ issueId: IssueId, status: Status })),
+  },
   ClosedMenu: {},
   ClosedPanel: {},
-  ChangedStatus: { change: StatusChange },
-  FailedStatus: { change: StatusChange },
+  ChangedStatus: { seq: Schema.Int, change: StatusChange },
+  FailedStatus: { seq: Schema.Int, change: StatusChange },
   PressedUndo: {},
   PressedRetry: {},
   DismissedToast: {},
@@ -404,6 +437,132 @@ const viewData = (
 const focusedIssue = (data: ViewData, focused: IssueId | null) =>
   data.rows.find((issue) => issue.id === focused) ?? data.rows[0];
 
+/**
+ * The selected Issues still in the View, in its order. A selected Issue
+ * that leaves, such as one moved to Done, drops out.
+ */
+const selectedIssues = (
+  data: ViewData,
+  selected: readonly IssueId[]
+): readonly Issue[] => {
+  const ids = new Set(selected);
+
+  return data.rows.filter((issue) => ids.has(issue.id));
+};
+
+/**
+ * What `s` and `t` act on: the selection when there is one, else the
+ * focused Issue. `only` names one Issue, whatever is selected.
+ */
+const targetsOf = (
+  data: ViewData,
+  model: {
+    readonly focused: IssueId | null;
+    readonly selected: readonly IssueId[];
+  },
+  only?: IssueId
+): readonly Issue[] => {
+  if (only !== undefined) {
+    return data.rows.filter((issue) => issue.id === only);
+  }
+
+  const selected = selectedIssues(data, model.selected);
+  const focused = focusedIssue(data, model.focused);
+
+  if (selected.length > 0) {
+    return selected;
+  }
+
+  return focused === undefined ? [] : [focused];
+};
+
+/** What `x` and "Clear the selection" change. */
+const selectionStep = (
+  data: ViewData,
+  model: {
+    readonly focused: IssueId | null;
+    readonly selected: readonly IssueId[];
+  },
+  action: "select" | "clearSelection"
+) => {
+  const issue = focusedIssue(data, model.focused);
+
+  if (action === "clearSelection") {
+    return { selected: [], anchor: null };
+  }
+
+  return issue === undefined
+    ? {}
+    : {
+        focused: issue.id,
+        selected: toggleSelected(model.selected, issue.id),
+        anchor: issue.id,
+      };
+};
+
+/**
+ * What `Enter`, `s`, `m` and `o` do: each focuses its Issue, then opens
+ * the panel, the Status menu for the targets, the Comment box, or a tab.
+ */
+const issueStep = (
+  action: "detail" | "status" | "comment" | "open",
+  options: {
+    readonly issue: Issue;
+    readonly targets: readonly Issue[];
+    readonly compose: number;
+  }
+) => {
+  const { issue } = options;
+  const focused = { focused: issue.id };
+
+  switch (action) {
+    case "detail": {
+      return { model: { ...focused, panel: true }, commands: [] };
+    }
+
+    case "status": {
+      return {
+        model: {
+          ...focused,
+          menu: "status" as const,
+          select: "none" as const,
+          statusTargets: options.targets.map((target) => target.id),
+        },
+        commands: [],
+      };
+    }
+
+    case "comment": {
+      return {
+        model: { ...focused, panel: true, compose: options.compose + 1 },
+        commands: [],
+      };
+    }
+
+    case "open": {
+      return {
+        model: focused,
+        commands: [OpenInNewTab.make({ url: issue.url })],
+      };
+    }
+
+    default: {
+      return action satisfies never;
+    }
+  }
+};
+
+/** The Status every target is in now, so the menu can highlight it. */
+const currentStatusKey = (targets: readonly Issue[]): string | null => {
+  const keys = new Set(targets.map((issue) => sharedStatusKey(issue.status)));
+  const [only] = keys;
+
+  return keys.size === 1 && only !== undefined ? only : null;
+};
+
+const issueCount = (count: number) =>
+  count === 1 ? "1 Issue" : `${count} Issues`;
+
 const scroll = HtmlCommand.scrollIntoView(
   FocusedIssue,
   () => Message.ScrolledToFocus(),
@@ -411,14 +570,14 @@ const scroll = HtmlCommand.scrollIntoView(
 );
 
 /** Asks the Provider for the change. The row already shows it. */
-const changeStatus = (change: StatusChange) =>
+const changeStatus = (seq: number, change: StatusChange) =>
   SetStatus.make({
     params: { id: change.issueId },
     payload: { status: change.to },
   }).pipe(
     Command.match({
-      onSuccess: () => Message.ChangedStatus({ change }),
-      onFailure: () => Message.FailedStatus({ change }),
+      onSuccess: () => Message.ChangedStatus({ seq, change }),
+      onFailure: () => Message.FailedStatus({ seq, change }),
     })
   );
 
@@ -429,25 +588,99 @@ const reverse = (change: StatusChange): StatusChange => ({
 });
 
 /**
- * Where focus goes when an Issue leaves the View: the next Issue in its
- * group (its column on a Board), else the next one in the View.
+ * Where focus goes when Issues leave the View: the next Issue that stays in
+ * the focused one's group (its column on a Board), else in the View. Focus
+ * stays put when its own Issue stays.
  */
-const focusAfter = (data: ViewData, leaving: IssueId): IssueId | null => {
+const focusAfter = (
+  data: ViewData,
+  focused: IssueId,
+  leaving: ReadonlySet<IssueId> = new Set([focused])
+): IssueId | null => {
   const group = data.groups.find((g) =>
-    g.issues.some((issue) => issue.id === leaving)
+    g.issues.some((issue) => issue.id === focused)
   );
 
   const inGroup =
-    group === undefined || group.issues.length < 2
+    group === undefined || group.issues.every((issue) => leaving.has(issue.id))
       ? null
-      : focusAfterLeaving(group.issues, leaving);
+      : focusAfterLeaving(group.issues, focused, leaving);
 
-  return inGroup ?? focusAfterLeaving(data.rows, leaving);
+  return inGroup ?? focusAfterLeaving(data.rows, focused, leaving);
 };
 
 /** Whether an Issue moved to this Status Category stays in the View. */
 const staysInView = (route: IssuesRoute, category: StatusCategory) =>
   route._tag === "Today" || isOpenCategory(category);
+
+/**
+ * Starts a batch of Status changes: the rows show them at once, focus moves
+ * past the Issues that leave, and a request goes out per Issue.
+ */
+const startBatch = (options: {
+  readonly route: IssuesRoute;
+  readonly data: ViewData;
+  readonly focused: IssueId | null;
+  readonly seq: number;
+  readonly changes: readonly StatusChange[];
+}) => {
+  const { changes, seq } = options;
+
+  const leaving = new Set(
+    changes
+      .filter((change) => !staysInView(options.route, change.to.category))
+      .map((change) => change.issueId)
+  );
+
+  return {
+    model: {
+      batchSeq: seq,
+      batch: { seq, changes, failed: [], settled: 0 },
+      toast: null,
+      focused:
+        options.focused === null
+          ? null
+          : focusAfter(options.data, options.focused, leaving),
+    },
+    commands: changes.map((change) => changeStatus(seq, change)),
+  };
+};
+
+/**
+ * Counts one answer. When it is the batch's last, the batch becomes a
+ * toast. An answer to an older batch counts for nothing.
+ */
+const settle = (
+  batch: StatusBatch | null,
+  seq: number,
+  change: StatusChange,
+  ok: boolean
+): {
+  readonly batch: StatusBatch | null;
+  readonly toast: Toast | null;
+} | null => {
+  if (batch === null || batch.seq !== seq) {
+    return null;
+  }
+
+  const failed = ok ? batch.failed : [...batch.failed, change.issueId];
+  const settled = batch.settled + 1;
+
+  if (settled < batch.changes.length) {
+    return { batch: { ...batch, failed, settled }, toast: null };
+  }
+
+  const failedIds = new Set(failed);
+
+  return {
+    batch: null,
+    toast: {
+      seq,
+      moved: batch.changes.filter((c) => !failedIds.has(c.issueId)),
+      failed: batch.changes.filter((c) => failedIds.has(c.issueId)),
+    },
+  };
+};
 
 /** The plan holds at most this many, which `t` and `⇧T` say when it is full. */
 const fullPlanNotice = `A Day Plan holds at most ${DAY_PLAN_LIMIT} Issues. Take one out first.`;
@@ -500,6 +733,7 @@ const planStep = (
   route: IssuesRoute,
   data: ViewData,
   focusedId: IssueId | null,
+  targets: readonly Issue[],
   action: PlanAction
 ) => {
   const { plan } = data;
@@ -529,13 +763,14 @@ const planStep = (
   }
 
   if (action === "plan") {
-    const change = togglePlanned(plan.issueIds, issue.id);
-    // Taken out of Today, the Issue leaves the View.
+    const ids = targets.map((target) => target.id);
+    const change = togglePlanned(plan.issueIds, ids);
+    // Taken out of Today, the Issues leave the View.
     const leaving = inToday && change._tag === "Changed";
 
     return {
       plan,
-      focused: leaving ? focusAfter(data, issue.id) : issue.id,
+      focused: leaving ? focusAfter(data, issue.id, new Set(ids)) : issue.id,
       change,
     };
   }
@@ -582,14 +817,20 @@ const issueMenuGroups = (options: {
   readonly data: ViewData;
   readonly issue: Issue;
   readonly providerName: string;
+  /** What `s` and `t` act on: the selection, or else this Issue. */
+  readonly targets: readonly Issue[];
+  readonly selected: readonly Issue[];
 }): readonly (readonly IssueMenuItem[])[] => {
-  const { data, issue } = options;
-  const planned = plannedSet(data).has(issue.id);
+  const { data, issue, targets } = options;
+  const planned = plannedSet(data);
   const index = data.rows.findIndex((row) => row.id === issue.id);
+  const many = targets.length > 1 ? ` ${issueCount(targets.length)}` : "";
+  const allPlanned = targets.every((target) => planned.has(target.id));
+  const isSelected = options.selected.some((s) => s.id === issue.id);
 
   const plan: IssueMenuItem = {
     value: "plan",
-    label: planned ? "Remove from Today" : "Add to Today",
+    label: allPlanned ? `Remove${many} from Today` : `Add${many} to Today`,
     shortcut: shortcuts.plan,
   };
 
@@ -598,7 +839,7 @@ const issueMenuGroups = (options: {
       { value: "detail", label: "Open details", shortcut: shortcuts.detail },
       {
         value: "status",
-        label: "Change Status…",
+        label: many === "" ? "Change Status…" : `Change Status of${many}…`,
         shortcut: shortcuts.changeStatus,
       },
       {
@@ -631,6 +872,22 @@ const issueMenuGroups = (options: {
         shortcut: shortcuts.open,
       },
     ],
+    [
+      {
+        value: "select",
+        label: isSelected ? "Deselect" : "Select",
+        shortcut: shortcuts.select,
+      },
+      ...(options.selected.length > 0
+        ? [
+            {
+              value: "clearSelection" as const,
+              label: "Clear the selection",
+              shortcut: shortcuts.clearSelection,
+            },
+          ]
+        : []),
+    ],
   ];
 };
 
@@ -647,6 +904,8 @@ const IssueMenuArea = <M>(
     readonly open: boolean;
     readonly route: IssuesRoute;
     readonly data: ViewData;
+    readonly targets: readonly Issue[];
+    readonly selected: readonly Issue[];
     readonly mod: ModKey;
     readonly onOpen: (rowId: string | null) => M;
     readonly onClose: M;
@@ -663,6 +922,8 @@ const IssueMenuArea = <M>(
         data: options.data,
         issue,
         providerName: providerNameOf(options.data.connections, issue),
+        targets: options.targets,
+        selected: options.selected,
       })
     : [];
 
@@ -816,10 +1077,93 @@ const skeleton = <M>(h: Html.H<M>) =>
 /** How long "Moved …" stays: long enough to read it and press Undo. */
 const TOAST_FOR = "8 seconds";
 
-const toastText = (toast: typeof Toast.Type) =>
-  toast.kind === "moved"
-    ? `Moved ${toast.change.key} to ${toast.change.to.name}.`
-    : `Couldn't move ${toast.change.key} to ${toast.change.to.name}. It is back in ${toast.change.from.name}.`;
+/** The Status the changes moved to, when they all moved to the same one. */
+const sharedTarget = (changes: readonly StatusChange[]) => {
+  const names = new Set(changes.map((change) => change.to.name));
+  const [name] = names;
+
+  return names.size === 1 ? name : undefined;
+};
+
+const movedText = (changes: readonly StatusChange[]) => {
+  const [first] = changes;
+  const to = sharedTarget(changes);
+
+  if (first === undefined) {
+    return "";
+  }
+
+  const what = changes.length === 1 ? first.key : issueCount(changes.length);
+
+  return to === undefined ? `Moved ${what} back.` : `Moved ${what} to ${to}.`;
+};
+
+const failedText = (changes: readonly StatusChange[]) => {
+  const [first] = changes;
+  const to = sharedTarget(changes);
+
+  if (first === undefined) {
+    return "";
+  }
+
+  if (changes.length === 1) {
+    return `Couldn't move ${first.key} to ${first.to.name}. It is back in ${first.from.name}.`;
+  }
+
+  const what = issueCount(changes.length);
+
+  return to === undefined
+    ? `Couldn't move ${what}. They are back where they were.`
+    : `Couldn't move ${what} to ${to}. They are back where they were.`;
+};
+
+const toastText = (toast: Toast) =>
+  [movedText(toast.moved), failedText(toast.failed)]
+    .filter((text) => text !== "")
+    .join(" ");
+
+/**
+ * Over the list while Issues are selected: how many, and what `s`, `t` and
+ * `Esc` do to them.
+ */
+const selectionBar = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly count: number;
+    readonly allPlanned: boolean;
+    readonly mod: ModKey;
+    readonly onRequest: (action: IssueAction) => M;
+  }
+) => {
+  const button = (
+    label: string,
+    action: IssueAction,
+    keys: readonly string[]
+  ) =>
+    h.button
+      .key(action)
+      .class("button button-quiet")
+      .attr("type", "button")
+      .on("click", options.onRequest(action))
+      .children(label, Keycaps(h, keys, options.mod));
+
+  return h.div
+    .class("selection-bar")
+    .attrs({ role: "toolbar", "aria-label": "Selected Issues" })
+    .children(
+      h.span
+        .class("selection-count")
+        .attr("role", "status")
+        .children(`${options.count} selected`),
+      button("Change Status", "status", shortcuts.changeStatus.keys),
+      button(
+        options.allPlanned ? "Remove from Today" : "Add to Today",
+        "plan",
+        shortcuts.plan.keys
+      ),
+      button("Clear", "clearSelection", shortcuts.clearSelection.keys)
+    );
+};
 
 /** Keys the search box hears: `Esc`, `Enter` and `↓` hand the keys back to the list. */
 const searchKeys = HtmlKeyboard.shortcuts([
@@ -1101,7 +1445,8 @@ const emptyView = <M>(
  * focused Issue. `j`/`k` move it (and `h`/`l` across a Board's
  * columns), `Enter` opens the detail panel, `s` changes Status, `m` writes
  * a Comment, `o` opens the Issue in its Provider, `f` filters, `/`
- * searches and `v` switches between List and Board.
+ * searches and `v` switches between List and Board. `x` selects Issues
+ * (`⇧J`/`⇧K` while moving), and then `s` and `t` act on all of them.
  */
 export const IssuesViewNoDeps = Html.component({
   name: "IssuesView",
@@ -1122,6 +1467,16 @@ export const IssuesViewNoDeps = Html.component({
     menu: Menu,
     select: OpenSelect,
     toast: Schema.NullOr(Toast),
+    /** The Status changes on their way, which become the toast. */
+    batch: Schema.NullOr(StatusBatch),
+    /** Bumped per batch, so a late answer to an old one is ignored. */
+    batchSeq: Schema.Int,
+    /** The Issues the open Status menu acts on. */
+    statusTargets: Schema.Array(IssueId),
+    /** The selected Issues, in the order they were picked. */
+    selected: Schema.Array(IssueId),
+    /** Where `⇧J`/`⇧K` and ⇧-click select from: the Issue picked last. */
+    anchor: Schema.NullOr(IssueId),
     /** Search text. Kept here, not in the URL, so typing never lags. */
     query: Schema.String,
     /** Pages shown per group, past the first. */
@@ -1162,6 +1517,11 @@ export const IssuesViewNoDeps = Html.component({
     menu: "none" as const,
     select: "none" as const,
     toast: null,
+    batch: null,
+    batchSeq: 0,
+    statusTargets: [],
+    selected: [],
+    anchor: null,
     query: "",
     pages: {},
     following: false,
@@ -1241,7 +1601,69 @@ export const IssuesViewNoDeps = Html.component({
         ? $.model
         : $.evolve({ focused: right.id, compose: 0 }).run(scroll);
     },
-    PressedEscape: ($) => $.evolve({ panel: false, compose: 0 }),
+    PressedExtendNext: ($) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const from = focusedIssue(data, $.model.focused);
+
+      if (from === undefined) {
+        return $.model;
+      }
+
+      const to =
+        moveVertically(
+          data.groups,
+          from.id,
+          displayOf($.props.route, $.props.display).layout,
+          1
+        ) ?? from;
+
+      return $.evolve({
+        focused: to.id,
+        compose: 0,
+        selected: extendSelection(data.rows, $.model, from.id, to.id),
+        anchor: $.model.anchor ?? from.id,
+      }).run(scroll);
+    },
+    PressedExtendPrevious: ($) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const from = focusedIssue(data, $.model.focused);
+
+      if (from === undefined) {
+        return $.model;
+      }
+
+      const to =
+        moveVertically(
+          data.groups,
+          from.id,
+          displayOf($.props.route, $.props.display).layout,
+          -1
+        ) ?? from;
+
+      return $.evolve({
+        focused: to.id,
+        compose: 0,
+        selected: extendSelection(data.rows, $.model, from.id, to.id),
+        anchor: $.model.anchor ?? from.id,
+      }).run(scroll);
+    },
+    // Esc closes the panel first, then clears the selection.
+    PressedEscape: ($) =>
+      $.model.panel
+        ? $.evolve({ panel: false, compose: 0 })
+        : $.evolve({ selected: [], anchor: null }),
     PressedToggleLayout: ($) =>
       $.props.route._tag === "Today"
         ? $.model
@@ -1253,8 +1675,24 @@ export const IssuesViewNoDeps = Html.component({
               },
             })
           ),
-    Requested: ($, { action }) => {
+    Requested: ($, { action, only }) => {
       switch (action) {
+        case "select":
+        case "clearSelection": {
+          return $.evolve(
+            selectionStep(
+              viewData(
+                $.queries,
+                $.props.route,
+                $.model.query,
+                $.props.display
+              ),
+              $.model,
+              action
+            )
+          );
+        }
+
         // Today keeps the plan's own order, with no filters or search.
         case "filter": {
           return $.props.route._tag === "Today"
@@ -1280,10 +1718,18 @@ export const IssuesViewNoDeps = Html.component({
         case "moveUp":
         case "moveDown":
         case "carryOver": {
+          const data = viewData(
+            $.queries,
+            $.props.route,
+            $.model.query,
+            $.props.display
+          );
+
           const step = planStep(
             $.props.route,
-            viewData($.queries, $.props.route, $.model.query, $.props.display),
+            data,
             $.model.focused,
+            targetsOf(data, $.model, only),
             action
           );
 
@@ -1316,21 +1762,13 @@ export const IssuesViewNoDeps = Html.component({
             return $.model;
           }
 
-          const focused = $.evolve({ focused: issue.id });
+          const step = issueStep(action, {
+            issue,
+            targets: targetsOf(data, $.model, only),
+            compose: $.model.compose,
+          });
 
-          if (action === "detail") {
-            return focused.evolve({ panel: true });
-          }
-
-          if (action === "status") {
-            return focused.evolve({ menu: "status", select: "none" });
-          }
-
-          if (action === "comment") {
-            return focused.evolve({ panel: true, compose: (n) => n + 1 });
-          }
-
-          return focused.run(OpenInNewTab.make({ url: issue.url }));
+          return $.evolve(step.model).run(...step.commands);
         }
 
         default: {
@@ -1339,10 +1777,20 @@ export const IssuesViewNoDeps = Html.component({
       }
     },
     // A click or tap opens the panel, so touch reaches it without Enter.
-    ClickedRow: ($, { id }) => $.evolve({ focused: id, panel: true }),
-    ScrolledToFocus: ($) => $.model,
-    MovedFocus: ($) => $.model,
-    PickedStatus: ($, { status }) => {
+    // With ⇧ it selects a range, and with ⌘ or Ctrl it selects one Issue.
+    ClickedRow: ($, { id, range, toggle }) => {
+      if (toggle) {
+        return $.evolve({
+          focused: id,
+          selected: toggleSelected($.model.selected, id),
+          anchor: id,
+        });
+      }
+
+      if (!range) {
+        return $.evolve({ focused: id, panel: true });
+      }
+
       const data = viewData(
         $.queries,
         $.props.route,
@@ -1350,60 +1798,99 @@ export const IssuesViewNoDeps = Html.component({
         $.props.display
       );
 
-      const issue = focusedIssue(data, $.model.focused);
-      const closed = $.evolve({ menu: "none" });
+      const from = focusedIssue(data, $.model.focused)?.id ?? id;
 
-      if (
-        issue === undefined ||
-        issue.status.externalId === status.externalId
-      ) {
+      return $.evolve({
+        focused: id,
+        selected: extendSelection(data.rows, $.model, from, id),
+        anchor: $.model.anchor ?? from,
+      });
+    },
+    ScrolledToFocus: ($) => $.model,
+    MovedFocus: ($) => $.model,
+    // Each Issue moves to its own Provider's Status; one already there
+    // stays out of the batch.
+    PickedStatus: ($, { moves }) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const closed = $.evolve({ menu: "none", statusTargets: [] });
+
+      const changes = moves.flatMap(({ issueId, status }) => {
+        const issue = data.rows.find((row) => row.id === issueId);
+
+        return issue === undefined ||
+          issue.status.externalId === status.externalId
+          ? []
+          : [{ issueId, key: issue.key, from: issue.status, to: status }];
+      });
+
+      if (changes.length === 0) {
         return closed;
       }
 
-      const change = {
-        issueId: issue.id,
-        key: issue.key,
-        from: issue.status,
-        to: status,
-      };
+      const batch = startBatch({
+        route: $.props.route,
+        data,
+        focused: focusedIssue(data, $.model.focused)?.id ?? null,
+        seq: $.model.batchSeq + 1,
+        changes,
+      });
 
-      return closed
-        .evolve({
-          toast: null,
-          focused: staysInView($.props.route, status.category)
-            ? issue.id
-            : focusAfter(data, issue.id),
-        })
-        .run(changeStatus(change), scroll);
+      return closed.evolve(batch.model).run(...batch.commands, scroll);
     },
-    ClosedMenu: ($) => $.evolve({ menu: "none" }),
+    ClosedMenu: ($) => $.evolve({ menu: "none", statusTargets: [] }),
     ClosedPanel: ($) => $.evolve({ panel: false, compose: 0 }),
-    ChangedStatus: ($, { change }) =>
-      $.evolve({ toast: { kind: "moved", change } }),
-    // The patch has dropped, so the row is back. So is focus.
-    FailedStatus: ($, { change }) =>
-      $.evolve({
-        toast: { kind: "failed", change },
-        focused: change.issueId,
-      }).run(scroll),
-    PressedUndo: ($) => {
-      const { toast } = $.model;
+    ChangedStatus: ($, { seq, change }) => {
+      const next = settle($.model.batch, seq, change, true);
 
-      if (toast === null) {
+      return next === null ? $.model : $.evolve(next);
+    },
+    // The patch has dropped, so the row is back. Once the batch is in,
+    // focus goes to the first Issue that failed.
+    FailedStatus: ($, { seq, change }) => {
+      const next = settle($.model.batch, seq, change, false);
+      const firstFailed = next?.toast?.failed[0];
+
+      if (next === null) {
         return $.model;
       }
 
-      const change = reverse(toast.change);
+      return firstFailed === undefined
+        ? $.evolve(next)
+        : $.evolve({ ...next, focused: firstFailed.issueId }).run(scroll);
+    },
+    PressedUndo: ($) => {
+      const { toast } = $.model;
+      const [first] = toast?.moved ?? [];
 
-      return $.evolve({
-        toast: null,
-        focused: change.issueId,
-      }).run(changeStatus(change), scroll);
+      if (toast === null || first === undefined) {
+        return $.model;
+      }
+
+      const batch = startBatch({
+        route: $.props.route,
+        data: viewData(
+          $.queries,
+          $.props.route,
+          $.model.query,
+          $.props.display
+        ),
+        focused: first.issueId,
+        seq: $.model.batchSeq + 1,
+        changes: toast.moved.map(reverse),
+      });
+
+      return $.evolve(batch.model).run(...batch.commands, scroll);
     },
     PressedRetry: ($) => {
       const { toast } = $.model;
 
-      if (toast === null) {
+      if (toast === null || toast.failed.length === 0) {
         return $.model;
       }
 
@@ -1414,12 +1901,15 @@ export const IssuesViewNoDeps = Html.component({
         $.props.display
       );
 
-      return $.evolve({
-        toast: null,
-        focused: staysInView($.props.route, toast.change.to.category)
-          ? toast.change.issueId
-          : focusAfter(data, toast.change.issueId),
-      }).run(changeStatus(toast.change));
+      const batch = startBatch({
+        route: $.props.route,
+        data,
+        focused: focusedIssue(data, $.model.focused)?.id ?? null,
+        seq: $.model.batchSeq + 1,
+        changes: toast.failed,
+      });
+
+      return $.evolve(batch.model).run(...batch.commands);
     },
     DismissedToast: ($) => $.evolve({ toast: null }),
     TypedSearch: ($, { text }) => $.evolve({ query: text }),
@@ -1600,10 +2090,10 @@ export const IssuesViewNoDeps = Html.component({
       onCooled: Message.CooledPreview(),
     }),
     // A confirmation leaves on its own; a failure stays until handled.
-    ...(model.toast?.kind === "moved"
+    ...(model.toast !== null && toastKind(model.toast) === "moved"
       ? [
           Subscription.make(
-            `toast-${model.toast.change.issueId}-${model.toast.change.to.externalId}`,
+            `toast-${model.toast.seq}`,
             Stream.tick(TOAST_FOR).pipe(
               Stream.drop(1),
               Stream.take(1),
@@ -1619,9 +2109,26 @@ export const IssuesViewNoDeps = Html.component({
       ? [
           HtmlSubscription.keySequences([
             { key: "j", message: Message.PressedNext() },
-            { key: "ArrowDown", message: Message.PressedNext() },
+            { key: "ArrowDown", shift: false, message: Message.PressedNext() },
             { key: "k", message: Message.PressedPrevious() },
-            { key: "ArrowUp", message: Message.PressedPrevious() },
+            {
+              key: "ArrowUp",
+              shift: false,
+              message: Message.PressedPrevious(),
+            },
+            { key: "J", shift: true, message: Message.PressedExtendNext() },
+            {
+              key: "ArrowDown",
+              shift: true,
+              message: Message.PressedExtendNext(),
+            },
+            { key: "K", shift: true, message: Message.PressedExtendPrevious() },
+            {
+              key: "ArrowUp",
+              shift: true,
+              message: Message.PressedExtendPrevious(),
+            },
+            { key: "x", message: Message.Requested({ action: "select" }) },
             ...(displayOf(props.route, props.display).layout === "board"
               ? [
                   { key: "h", message: Message.PressedLeft() },
@@ -1664,7 +2171,7 @@ export const IssuesViewNoDeps = Html.component({
                   },
                   { key: "v", message: Message.PressedToggleLayout() },
                 ]),
-            ...(model.panel
+            ...(model.panel || model.selected.length > 0
               ? [{ key: "Escape", message: Message.PressedEscape() }]
               : []),
             ...(model.toast === null
@@ -1673,7 +2180,7 @@ export const IssuesViewNoDeps = Html.component({
                   {
                     key: "z",
                     message:
-                      model.toast.kind === "failed"
+                      toastKind(model.toast) === "failed"
                         ? Message.PressedRetry()
                         : Message.PressedUndo(),
                   },
@@ -1712,6 +2219,9 @@ export const IssuesViewNoDeps = Html.component({
       : h.queries.issues;
 
     const plannedIds = plannedSet(data);
+    const selected = selectedIssues(data, model.selected);
+    const selectedIds = new Set(selected.map((issue) => issue.id));
+    const targets = targetsOf(data, model);
 
     const header = h.header.class("view-header").children(
       h.div.class("view-heading").children(
@@ -1909,9 +2419,11 @@ export const IssuesViewNoDeps = Html.component({
       // Today lists only planned Issues, so the mark would say nothing there.
       planned: (issue: Issue) => !isToday && plannedIds.has(issue.id),
       focused: focused?.id ?? null,
+      selected: (issue: Issue) => selectedIds.has(issue.id),
       pages: model.pages,
       connectionLabel: labelOf,
-      onClick: (id: IssueId) => Message.ClickedRow({ id }),
+      onClick: (id: IssueId, click: RowClick) =>
+        Message.ClickedRow({ id, ...click }),
       onShowMore: (group: string) => Message.PressedShowMore({ group }),
       onHover: (target: IssueHover) => Message.EnteredIssue({ target }),
       onUnhover: (anchor: string) => Message.LeftIssue({ anchor }),
@@ -1924,6 +2436,8 @@ export const IssuesViewNoDeps = Html.component({
       open: model.issueMenu,
       route,
       data,
+      targets,
+      selected,
       mod: h.props.mod,
       onOpen: (rowId) => Message.OpenedIssueMenu({ rowId }),
       onClose: Message.ClosedIssueMenu(),
@@ -2015,28 +2529,42 @@ export const IssuesViewNoDeps = Html.component({
                   },
                   onEmit: {
                     Closed: () => Message.ClosedPanel(),
-                    Requested: ({ action }) => Message.Requested({ action }),
+                    // The panel's buttons act on its own Issue.
+                    Requested: ({ action }) =>
+                      Message.Requested({ action, only: focused.id }),
                   },
                 })
               : null
           ),
-        model.menu === "status" && focused !== undefined
+        model.menu === "status" && model.statusTargets.length > 0
           ? Backdrop(
               h,
               Message.ClosedMenu(),
               StatusMenu(h, {
-                key: `status-${focused.id}`,
+                key: `status-${model.statusTargets.join(",")}`,
                 props: {
-                  issueId: focused.id,
-                  current: focused.status.externalId,
+                  issueIds: model.statusTargets,
+                  current: currentStatusKey(
+                    data.rows.filter((issue) =>
+                      model.statusTargets.includes(issue.id)
+                    )
+                  ),
                 },
                 onEmit: {
-                  Picked: ({ status }) => Message.PickedStatus({ status }),
+                  Picked: ({ moves }) => Message.PickedStatus({ moves }),
                   Closed: () => Message.ClosedMenu(),
                 },
               })
             )
           : null,
+        selected.length === 0
+          ? null
+          : selectionBar(h, {
+              count: selected.length,
+              allPlanned: selected.every((issue) => plannedIds.has(issue.id)),
+              mod: h.props.mod,
+              onRequest: (action) => Message.Requested({ action }),
+            }),
         model.menu === "filter"
           ? Backdrop(
               h,
@@ -2076,8 +2604,8 @@ export const IssuesViewNoDeps = Html.component({
           : h.div
               .class("toast")
               .attrs({
-                role: model.toast.kind === "failed" ? "alert" : "status",
-                "data-kind": model.toast.kind,
+                role: toastKind(model.toast) === "failed" ? "alert" : "status",
+                "data-kind": toastKind(model.toast),
               })
               .children(
                 h.span.class("toast-text").children(toastText(model.toast)),
@@ -2086,12 +2614,12 @@ export const IssuesViewNoDeps = Html.component({
                   .attr("type", "button")
                   .on(
                     "click",
-                    model.toast.kind === "failed"
+                    toastKind(model.toast) === "failed"
                       ? Message.PressedRetry()
                       : Message.PressedUndo()
                   )
                   .children(
-                    model.toast.kind === "failed" ? "Retry" : "Undo",
+                    toastKind(model.toast) === "failed" ? "Retry" : "Undo",
                     Keycaps(h, shortcuts.undo.keys, h.props.mod)
                   ),
                 h.button

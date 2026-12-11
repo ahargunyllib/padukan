@@ -30,6 +30,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - **Comment.** Read the thread and add a **Comment**.
 - **Create an issue.** Pick a **Connection** and **Source** (remembering the last one you used), type a title and an optional description, and save. The new **Issue** is assigned to your **Identity**, so it shows up in My Issues.
 - **Open in Provider.** One key opens the original **Issue**, as an escape hatch for anything Padukan doesn't support.
+- **Act on several at once.** Select **Issues** with `x`, then change their **Status** or add them to **Today** together. Only the **Statuses** every selected **Issue** shares are offered.
 
 ### Plan
 

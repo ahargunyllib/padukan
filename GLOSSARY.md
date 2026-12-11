@@ -58,4 +58,6 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Leftover**: The unfinished **Issues** of the last **Day Plan** before today that aren't in today's yet. Today offers to carry them over. _Avoid_: Backlog, rollover, spillover
 
+**Selection**: The **Issues** of a **View** the user picked to act on together, with `x`, `⇧J`/`⇧K` or a click with ⇧ or ⌘. Changing **Status** and adding to or taking out of **Today** act on the whole **Selection**; everything else acts on the focused **Issue**. It belongs to one **View** and clears with `Esc`. _Avoid_: Bulk, batch, multi-select, checked
+
 **Action**: Something the user does to an **Issue** that changes it in its **Provider**: change **Status**, add a **Comment**, create an **Issue**. _Avoid_: Mutation, operation, command

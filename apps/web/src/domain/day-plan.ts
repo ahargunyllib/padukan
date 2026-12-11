@@ -65,18 +65,28 @@ const changed = (issueIds: readonly IssueId[]): PlanChange => ({
 
 const unchanged: PlanChange = { _tag: "Unchanged" };
 
-/** `t`: adds the Issue at the end of the plan, or takes it out. */
+/**
+ * `t` on one Issue or a selection: takes them all out when every one is
+ * planned, else adds the rest at the end, in the order given. Adding past
+ * the limit adds none.
+ */
 export const togglePlanned = (
   issueIds: readonly IssueId[],
-  id: IssueId
+  ids: readonly IssueId[]
 ): PlanChange => {
-  if (issueIds.includes(id)) {
-    return changed(issueIds.filter((planned) => planned !== id));
+  const adding = [...new Set(ids)].filter((id) => !issueIds.includes(id));
+
+  if (ids.length === 0) {
+    return unchanged;
   }
 
-  return issueIds.length >= DAY_PLAN_LIMIT
+  if (adding.length === 0) {
+    return changed(issueIds.filter((planned) => !ids.includes(planned)));
+  }
+
+  return issueIds.length + adding.length > DAY_PLAN_LIMIT
     ? { _tag: "Full" }
-    : changed([...issueIds, id]);
+    : changed([...issueIds, ...adding]);
 };
 
 /** `⌥↑` / `⌥↓` (`step` -1 or 1): swaps the Issue with its neighbor. */
