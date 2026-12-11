@@ -43,6 +43,12 @@ The Worker reads these at deploy time. Production values live in the GitHub envi
 | `LINEAR_REDIRECT_URI` | variable | `https://padukan.ahargunyllib.dev/connections/linear/callback` |
 | `LINEAR_CLIENT_ID` | variable | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear`. See [Linear OAuth app](#linear-oauth-app) |
 | `LINEAR_CLIENT_SECRET` | secret | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear` |
+| `GITHUB_PROVIDER` | variable `GH_APP_PROVIDER` | `fake` (sample accounts, see [ADR 0008](../adr/0008-fake-github-until-the-github-app-exists.md)) or `github`. Unset means `fake` |
+| `GITHUB_REDIRECT_URI` | variable `GH_APP_REDIRECT_URI` | `https://padukan.ahargunyllib.dev/connections/github/callback`. Unset means that path on the origin of `LINEAR_REDIRECT_URI` |
+| `GITHUB_CLIENT_ID` | variable `GH_APP_CLIENT_ID` | The Padukan GitHub App. Needed only when `GITHUB_PROVIDER=github`. See [GitHub App](#github-app) |
+| `GITHUB_CLIENT_SECRET` | secret `GH_APP_CLIENT_SECRET` | The Padukan GitHub App. Needed only when `GITHUB_PROVIDER=github` |
+
+GitHub Actions doesn't allow variable or secret names that start with `GITHUB_`, so the GitHub App's values are stored as `GH_APP_*` in the `production` environment. `deploy-api.yml` passes them to the Worker under the names above.
 
 Adding a required name is a breaking change for the deploy: put `!` in the pull request title and set the value before merging.
 
@@ -54,6 +60,24 @@ Adding a required name is a breaking change for the deploy: put `!` in the pull 
 2. Turn on **Public**, so every workspace can authorize it, not only the one that created it. See [Provider facts](../providers.md#linear-m1).
 3. Set `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` and `LINEAR_PROVIDER=linear` in the `production` environment, then run `gh workflow run deploy-api.yml`.
 4. Disconnect any Connections made with the fake. Their tokens do not work against the real Linear.
+
+### GitHub App
+
+Padukan reads GitHub through a GitHub App, not an OAuth App, so it can ask for the Issues permission alone. See [Provider facts](../providers.md#github-issues-m3).
+
+The app is **Padukan Inbox** (`padukan-inbox`), settings at `https://github.com/settings/apps/padukan-inbox`. App names are unique across GitHub, and `padukan` belongs to someone else.
+
+1. Create the app at `https://github.com/settings/apps/new`, or check the existing one against this list:
+   - **Callback URLs:** `https://padukan.ahargunyllib.dev/connections/github/callback` and `http://localhost:3100/connections/github/callback`.
+   - **Expire user authorization tokens:** on. Tokens last 8 hours and refresh tokens 6 months.
+   - **Request user authorization (OAuth) during installation:** off.
+   - **Setup URL:** `https://padukan.ahargunyllib.dev/connections/github/authorize`, with **Redirect on update** on. Installing the app on another account then comes back to Padukan and connects it.
+   - **Webhook:** off.
+   - **Repository permissions:** Issues, read and write. Metadata, read-only, is added for you. Nothing else.
+   - **Where can this GitHub App be installed?** Any account. With "Only on this account", no organization can install it, and its Issues never reach Padukan.
+2. Generate a client secret. Set `GH_APP_CLIENT_ID`, `GH_APP_CLIENT_SECRET` and `GH_APP_PROVIDER=github` in the `production` environment, then run `gh workflow run deploy-api.yml`.
+3. Install the app on your account and on each organization whose Issues you want, at `https://github.com/apps/padukan-inbox/installations/new`. Each account where it is installed becomes one Connection.
+4. Disconnect any GitHub Connections made with the fake. Their tokens do not work against the real GitHub.
 
 ## A pull request is done when it has
 

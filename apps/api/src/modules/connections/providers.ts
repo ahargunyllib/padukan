@@ -1,34 +1,59 @@
 import {
+  GitHub,
+  GitHubFake,
   Linear,
   LinearFake,
   ProviderRegistry,
   UnknownProvider,
 } from "@padukan/providers";
+import type { Provider } from "@padukan/providers";
 import { Config, Effect, Layer, Option, Redacted } from "effect";
 import type { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
+/** A value CI may pass as "" when it is unset. */
+const optionalString = (name: string) =>
+  Config.String(name).pipe(
+    Config.withDefault(""),
+    Config.map((value) => Option.liftPredicate(value, (v) => v !== ""))
+  );
+
+const optionalSecret = (name: string) =>
+  Config.Redacted(name).pipe(
+    Config.option,
+    Config.map(Option.filter((value) => Redacted.value(value) !== ""))
+  );
+
 /**
- * Which Linear the Worker talks to. `fake` serves sample workspaces from
- * memory, so everything can be built and tried before a Linear OAuth app
- * exists. `linear` needs the client id and secret.
+ * Which Linear and which GitHub the Worker talks to. `fake` serves sample
+ * data from memory, so everything can be built and tried before an OAuth app
+ * exists. `linear` and `github` need the app's client id and secret.
  */
 export const config = Config.all({
   linear: Config.Literals(["fake", "linear"], "LINEAR_PROVIDER"),
   linearRedirectUri: Config.URL("LINEAR_REDIRECT_URI"),
-  // Optional while Linear is fake. CI passes an unset value as "".
-  linearClientId: Config.String("LINEAR_CLIENT_ID").pipe(
+  linearClientId: optionalString("LINEAR_CLIENT_ID"),
+  linearClientSecret: optionalSecret("LINEAR_CLIENT_SECRET"),
+  // Unset means fake, so a deploy without GitHub settings still starts.
+  github: Config.Literals(["", "fake", "github"], "GITHUB_PROVIDER").pipe(
     Config.withDefault(""),
-    Config.map((value) => Option.liftPredicate(value, (v) => v !== ""))
+    Config.map((value) => (value === "" ? "fake" : value))
   ),
-  linearClientSecret: Config.Redacted("LINEAR_CLIENT_SECRET").pipe(
-    Config.option,
-    Config.map(Option.filter((value) => Redacted.value(value) !== ""))
-  ),
+  // Unset means the GitHub callback on the Linear redirect URI's origin.
+  githubRedirectUri: optionalString("GITHUB_REDIRECT_URI"),
+  githubClientId: optionalString("GITHUB_CLIENT_ID"),
+  githubClientSecret: optionalSecret("GITHUB_CLIENT_SECRET"),
 });
 
 export type ProvidersOptions = Config.Success<typeof config>;
+
+const githubRedirectUri = (options: ProvidersOptions) =>
+  Option.match(options.githubRedirectUri, {
+    onNone: () =>
+      new URL("/connections/github/callback", options.linearRedirectUri),
+    onSome: (value) => new URL(value),
+  });
 
 const linearLayer = (
   options: ProvidersOptions
@@ -62,32 +87,81 @@ const linearLayer = (
   });
 };
 
+const githubLayer = (
+  options: ProvidersOptions
+): Layer.Layer<
+  GitHub.GitHubProvider,
+  never,
+  Digest.Digest | HttpClient.HttpClient
+> => {
+  const redirectUri = githubRedirectUri(options);
+
+  if (options.github === "fake") {
+    return GitHubFake.layer(GitHubFake.fakeOptions(redirectUri));
+  }
+
+  if (
+    Option.isNone(options.githubClientId) ||
+    Option.isNone(options.githubClientSecret)
+  ) {
+    return Layer.effect(
+      GitHub.GitHubProvider,
+      Effect.die(
+        new Error(
+          "GITHUB_PROVIDER=github needs GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET"
+        )
+      )
+    );
+  }
+
+  return GitHub.layer({
+    clientId: options.githubClientId.value,
+    clientSecret: options.githubClientSecret.value,
+    redirectUri,
+  });
+};
+
 /** The ProviderRegistry with every Provider this Worker can use. */
 export const registryLayer = (options: ProvidersOptions) =>
   Layer.effect(
     ProviderRegistry,
     Effect.gen(function* () {
-      const linear = yield* Linear.LinearProvider;
+      const providers: readonly Provider[] = [
+        yield* Linear.LinearProvider,
+        yield* GitHub.GitHubProvider,
+      ];
 
       return ProviderRegistry.of({
-        get: (id) =>
-          id === linear.id
-            ? Effect.succeed(linear)
-            : Effect.fail(new UnknownProvider({ provider: id })),
+        get: (id) => {
+          const found = providers.find((provider) => provider.id === id);
+
+          return found === undefined
+            ? Effect.fail(new UnknownProvider({ provider: id }))
+            : Effect.succeed(found);
+        },
       });
     })
-  ).pipe(Layer.provide(linearLayer(options)));
+  ).pipe(Layer.provide([linearLayer(options), githubLayer(options)]));
 
-/** The fake Linear's consent screen. Only mounted when Linear is fake. */
-export const fakeRoutes = (options: ProvidersOptions) =>
-  options.linear === "fake"
-    ? HttpRouter.add("GET", LinearFake.CONSENT_PATH, (request) =>
-        Effect.succeed(
-          HttpServerResponse.html(
-            LinearFake.consentPage(
-              new URL(request.url, "http://localhost").searchParams
-            )
-          )
-        )
+const consentRoute = (
+  path: HttpRouter.PathInput,
+  page: (query: URLSearchParams) => string
+) =>
+  HttpRouter.add("GET", path, (request) =>
+    Effect.succeed(
+      HttpServerResponse.html(
+        page(new URL(request.url, "http://localhost").searchParams)
       )
-    : Layer.empty;
+    )
+  );
+
+/** The fake Providers' consent screens. Mounted only for a fake Provider. */
+export const fakeRoutes = (options: ProvidersOptions) =>
+  Layer.mergeAll(
+    options.linear === "fake"
+      ? consentRoute(LinearFake.CONSENT_PATH, LinearFake.consentPage)
+      : Layer.empty,
+    options.github === "fake"
+      ? consentRoute(GitHubFake.CONSENT_PATH, GitHubFake.consentPage)
+      : Layer.empty
+  );

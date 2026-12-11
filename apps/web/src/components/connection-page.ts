@@ -12,9 +12,8 @@ import { ListIssues, myIssuesArgs } from "#api/queries/list-issues";
 import { ListSources } from "#api/queries/list-sources";
 import { RenameConnection } from "#api/rename-connection";
 import { SyncConnectionNow } from "#api/sync-connection";
-import { connectHref } from "#components/connections-page";
 import { openCategories } from "#domain/issue-view";
-import { providerNames } from "#domain/provider";
+import { connectHref, providerNames } from "#domain/provider";
 import { categoryLabels, isOpenCategory } from "#domain/status";
 import { AppRoute } from "#routes";
 import type { MyIssuesRoute } from "#routes";
@@ -321,7 +320,10 @@ export const ConnectionPageNoDeps = Html.component({
       needsReconnect
         ? h.a
             .class("button button-primary")
-            .attrs({ href: connectHref, rel: "external" })
+            .attrs({
+              href: connectHref(connection.provider),
+              rel: "external",
+            })
             .children("Reconnect")
         : h.button
             .class("button")

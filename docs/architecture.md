@@ -31,8 +31,9 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
 - **Routing.** A request for a file in `apps/web/dist` gets the file. The Worker runs first for `/health`, `/auth/*`, `/api/*`, `/connections/*/authorize` and `/connections/*/callback`. Any other path gets the app's `index.html`, and the app routes on the client. JSON endpoints live under `/api/`.
-- **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection.
+- **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection. One GitHub grant reaches every account where the app is installed, so one callback can save several Connections. They share one Credential. A grant that reaches no account redirects with `?connectError=no_account`.
 - **Which Linear.** `LINEAR_PROVIDER=fake` runs the real Linear Provider over a fake `HttpClient` with sample workspaces; `linear` talks to Linear. See [ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md).
+- **Which GitHub.** `GITHUB_PROVIDER=fake` (the default) runs the real GitHub Provider over a fake `HttpClient` with two sample accounts; `github` talks to GitHub through the Padukan GitHub App. See [ADR 0008](./adr/0008-fake-github-until-the-github-app-exists.md).
 - **One D1 database** holds app data, including Users and Sessions.
 - **Custom domain:** `padukan.ahargunyllib.dev`. `workers.dev` is turned off.
 - **Not used in v1:** Queues, Durable Objects, Cron Triggers, KV. They are available on the Free plan; we add them only when webhooks or realtime arrive (see [ADR 0004](./adr/0004-polling-first-sync.md)).
@@ -148,7 +149,7 @@ credential                                   one OAuth grant; may back several C
 
 connection
   id, user_id, credential_id (nullable for Native), provider
-  external_account_id                           (Linear org id | Jira cloudId | GitHub installation id | Trello member id)
+  external_account_id                           (Linear org id | Jira cloudId | GitHub account node id | Trello member id)
   label ("Work"), display_name
   identity_external_id, identity_name           ← who "me" is in this Connection
   last_synced_at, sync_cursor (json)
@@ -230,7 +231,7 @@ Linear, Jira and Trello all **rotate** refresh tokens. If two requests refresh a
 ## Security
 
 - Provider tokens are encrypted with AES-256-GCM (`effect/crypto` `Aead`) using `TOKEN_ENCRYPTION_KEY`. A sealed token is `v1.<nonce>.<ciphertext>`: each value has its own nonce, the version names the key so it can be rotated, and the Credential id is the additional data, so a token copied into another row does not open.
-- OAuth `state` is signed and short-lived. PKCE is used wherever the Provider supports it (Linear and Trello yes; Jira and GitHub use a client secret).
+- OAuth `state` is signed and short-lived. PKCE is used wherever the Provider supports it (Linear, GitHub and Trello yes; Jira uses a client secret only).
 - Ask for the smallest scopes that work (see [providers.md](./providers.md)).
 - Every query is scoped by `user_id` from the session. There is no endpoint that takes a `user_id`.
 

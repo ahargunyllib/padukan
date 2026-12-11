@@ -461,10 +461,10 @@ const emptyView = <M>(
   if (options.connections === 0) {
     return empty(
       "Connect a workspace",
-      "Padukan lists Issues from every Connection. Connect a Linear workspace to start.",
+      "Padukan lists Issues from every Connection. Connect a Linear workspace or a GitHub account to start.",
       {
         href: AppRoute.Connections.href({}),
-        label: "Connect a Linear workspace",
+        label: "See Connections",
       }
     );
   }

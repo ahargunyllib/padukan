@@ -1,6 +1,6 @@
 # Providers
 
-Facts checked against official docs on 2026-12-10. Recheck before building each Provider, because these APIs change.
+Facts checked against official docs on 2026-12-10, and GitHub on 2026-12-11. Recheck before building each Provider, because these APIs change.
 
 ## Status Category mapping
 
@@ -8,7 +8,7 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
 | --- | --- | --- |
 | Linear | `WorkflowState.type` | `triage`, `backlog` → Backlog · `unstarted` → Todo · `started` → In Progress · `completed` → Done · `canceled`, `duplicate` → Canceled |
 | Jira | `status.statusCategory.key` | `new` → Todo · `indeterminate` → In Progress · `done` → Done (Jira has no Backlog/Canceled category; a user override per Source can come later) |
-| GitHub | `state` + `state_reason` | open → Todo · closed + `completed` → Done · closed + `not_planned` → Canceled. Native issue statuses (public preview since 2026-11-23) map directly once GA. |
+| GitHub | `state` + `state_reason` | open → Todo ("Open") · closed + `completed` → Done ("Closed") · closed + `not_planned` → Canceled ("Not planned") · closed + `duplicate` → Canceled ("Duplicate"). Issue statuses (public preview since 2026-11-23) map directly once GA. |
 | Trello | The list the card is in | Guess from the list name (e.g. "Doing" → In Progress, "Done" → Done), then let the user fix it in `status_map`. Archived card → Canceled. |
 | Native | Own field | Todo · Done (v1) |
 
@@ -87,26 +87,49 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
 - They are authenticated with a JWT signed with the client secret.
 - For apps that aren't public, delivery has to be explicitly turned on for other users.
 
-## GitHub Issues (M4)
+## GitHub Issues (M3)
 
-**Auth: GitHub App** (not an OAuth App)
+Checked against GitHub's docs and changelog on 2026-12-11.
 
-- It can request only the Issues permission (read & write) plus Metadata.
-- User tokens last 8 h and refresh tokens 6 months.
-- **One installation (user or org) = one Connection.** A user token only sees accounts where the app is installed.
+**Auth: a GitHub App** (not an OAuth App)
+
+- It asks for one repository permission, Issues (read and write). Metadata (read) comes with every app. No webhook.
+- Padukan acts with **user access tokens**: the app's access intersected with the User's. A user token only sees repositories where the app is installed and the User has access.
+- Authorize: `https://github.com/login/oauth/authorize` with `client_id`, `redirect_uri`, `state` and PKCE (`code_challenge`, S256 only; supported since 2025-07-14). Token: `POST https://github.com/login/oauth/access_token` with `Accept: application/json`, sending `client_id`, `client_secret`, `code`, `redirect_uri` and `code_verifier`.
+- Tokens, with "Expire user authorization tokens" on:
+  - Access tokens last **8 h**. Refresh tokens last **6 months**.
+  - Refreshing (`grant_type=refresh_token`) **rotates** the refresh token and ends the old access token. No reuse window is documented, so the compare-and-swap refresh in `TokenService` matters.
+  - GitHub requires expiring tokens for apps registered from 2027-01-05.
+- Token errors come as an `error` field: `bad_verification_code` for a bad or expired code (documented), `bad_refresh_token` for a bad refresh token (seen in practice, not documented). Padukan reads any `bad_*` as `ProviderAuthExpired`.
+- **One grant covers every installation the User can reach.** `GET /user/installations` lists them. Each installation's account (a user or an organization) becomes its own **Connection**, and they all share one `credential` row. The Connection's external account id is the account's `node_id`, which stays the same if the app is reinstalled.
+- Installing and authorizing are separate steps. Someone who authorizes before installing the app anywhere gets no accounts, and Padukan says to install it first (`no_account`). The app's Setup URL points at `/connections/github/authorize`, so installing it on another account comes back and connects it.
 
 **API**
 
-- Identity: `GET /user`.
-- My issues: `GET /issues?filter=assigned&state=open&since=…`. Drop results that have a `pull_request` key.
-- Followed repos: `GET /repos/{o}/{r}/issues?since=…`.
-- Status: `PATCH /repos/{o}/{r}/issues/{n}` with `state` and `state_reason`. Watch for native issue statuses reaching GA. Projects v2 status can be updated through REST since 2025-09.
-- Comment: `POST …/issues/{n}/comments`. Create: `POST /repos/{o}/{r}/issues`.
+- REST at `https://api.github.com` with `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10` and a `User-Agent` (required). GraphQL at `https://api.github.com/graphql`.
+- Identity: GraphQL `viewer { id login name }`. The Identity's external id is the user's node id; the name falls back to the login.
+- Sources: `GET /user/installations/{installation_id}/repositories` (Metadata read, user tokens only, 100 per page). Repositories with Issues turned off are skipped. A Source's external id is the repository's node id.
+- Pull, one page across three streams, each read oldest first:
+  - **Assigned to the Identity:** `GET /issues?filter=assigned&state=all&sort=updated&direction=asc&since=…&per_page=50`. It spans every installation, so items from other accounts are dropped, and so are pull requests (they carry a `pull_request` key). The first pull uses `state=open`. Paging by page number is unsafe while `sort=updated` reorders the list, so the next page moves `since` up to the last Issue read instead.
+  - **Followed Sources:** one GraphQL request with one alias per repository: `node(id) { ... on Repository { issues(first: 25, after, orderBy: { field: UPDATED_AT, direction: ASC }, filterBy: { since, states }) } }`.
+  - **Tracked Issues:** `nodes(ids: $tracked)` in the same GraphQL request. A deleted Issue answers `null` with a `NOT_FOUND` error, which is ignored. An Issue now owned by another account was transferred, and counts as gone. A deleted Issue can't be detected this way and stays in Padukan until its Connection is removed.
+  - The streams page on their own, so a page returns Issues only up to the earliest point where a stream with more to read stopped (the watermark). A stream that read past it starts again from it on the next page. That keeps every page oldest first across streams, as the sync cursor needs.
+  - `since` includes its own second in both APIs, so the Issue at the cursor comes back once more. Unchanged Issues aren't written again.
+- Status: `closeIssue(input: { issueId, stateReason: COMPLETED | NOT_PLANNED })` and `reopenIssue`. Closing as a duplicate needs the original Issue, so "Duplicate" is shown but not offered.
+- Detail: GraphQL `node(id) { ... on Issue { body comments(last: 100) } }`. A Comment whose author was deleted shows as "ghost".
+- Comment: `addComment(input: { subjectId, body })`. Create: `createIssue(input: { repositoryId, title, body, assigneeIds: [Identity] })`. GitHub silently drops the assignee when the User can't push to the repository, and the new Issue then doesn't show in My Issues.
+- GitHub has no priority or due date for Issues. Issue types and issue fields are GA but not used.
+- Errors: 401 → `ProviderAuthExpired`. 403 or 429 with `x-ratelimit-remaining: 0` or `retry-after` → `ProviderRateLimited` (wait `retry-after`, else until `x-ratelimit-reset`). Other 403 → `ProviderForbidden`. 404 and 410 → `ProviderNotFound`. GraphQL `type`: `RATE_LIMITED`, `FORBIDDEN`, `NOT_FOUND`.
 
 **Rate limits**
 
-- 5,000 requests/h per user.
-- Secondary limits: about 80 content-creating requests/min and 500/h.
+- 5,000 REST requests/h and 5,000 GraphQL points/h per user (15,000 and 10,000 for apps owned by an Enterprise Cloud organization).
+- Secondary limits: 100 concurrent requests, 900 REST points/min, 80 content-creating requests/min and 500/h.
+- Search (`GET /search/issues`) allows only 30 requests/min, caps results at 1,000, and doesn't document how fresh its index is. Padukan doesn't use it for sync.
+
+**Issue statuses (watch for GA)**
+
+- Public preview since 2026-11-23, rolling out gradually: Backlog, Todo, In progress, In review, Done, Not planned, Duplicate. REST issues carry `status`; GraphQL has `Issue.status` and `setIssueStatus`. Once GA, map their category to the Status Category and offer them in the Status menu.
 
 **Webhooks (later)**
 
@@ -140,7 +163,7 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
 - When the webhook is created, Trello sends a HEAD request to the callback, which must return 200.
 - Signature: `X-Trello-Webhook`, base64 HMAC-SHA1 of the body concatenated with the callback URL.
 
-## Native (M6)
+## Native (M5)
 
 - There is one Native Connection per user. It is created automatically and has no tokens.
 - v1 has one Source ("Personal") and Issues with a title, optional notes and Todo/Done.

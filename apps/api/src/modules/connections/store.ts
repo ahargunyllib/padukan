@@ -48,6 +48,16 @@ export interface StoreShape {
   }) => Effect.Effect<
     Option.Option<{ readonly id: ConnectionId; readonly credentialId: string }>
   >;
+  /**
+   * Writes the tokens of one grant. A new Credential is created; an existing
+   * one gets the new tokens and becomes active again.
+   */
+  readonly saveCredential: (input: {
+    readonly userId: UserId;
+    readonly credentialId: string;
+    readonly provider: ProviderId;
+    readonly tokens: SealedTokens;
+  }) => Effect.Effect<void>;
   readonly create: (input: {
     readonly userId: UserId;
     readonly id: ConnectionId;
@@ -57,15 +67,20 @@ export interface StoreShape {
     readonly label: ConnectionLabel;
     readonly displayName: string;
     readonly identity: { readonly externalId: string; readonly name: string };
-    readonly tokens: SealedTokens;
   }) => Effect.Effect<void>;
-  /** Reconnect: new tokens and a fresh Identity for an existing Connection. */
+  /**
+   * Reconnect: a fresh Identity for an existing Connection, now backed by
+   * `credentialId`.
+   */
   readonly reconnect: (input: {
     readonly id: ConnectionId;
     readonly credentialId: string;
     readonly displayName: string;
     readonly identity: { readonly externalId: string; readonly name: string };
-    readonly tokens: SealedTokens;
+  }) => Effect.Effect<void>;
+  /** Deletes the User's Credentials that no Connection uses any more. */
+  readonly dropUnusedCredentials: (input: {
+    readonly userId: UserId;
   }) => Effect.Effect<void>;
   readonly rename: (input: {
     readonly userId: UserId;
@@ -175,7 +190,7 @@ export const make = Effect.gen(function* () {
         )
       ),
 
-    create: (input) =>
+    saveCredential: (input) =>
       Effect.gen(function* () {
         const at = yield* now;
         yield* d1`INSERT INTO credential ${d1.insert({
@@ -189,7 +204,23 @@ export const make = Effect.gen(function* () {
           status: "active",
           createdAt: at,
           updatedAt: at,
-        })}`;
+        })} ON CONFLICT (id) DO UPDATE SET
+            access_token_enc = excluded.access_token_enc,
+            refresh_token_enc = excluded.refresh_token_enc,
+            token_expires_at = excluded.token_expires_at,
+            token_version = token_version + 1,
+            status = 'active',
+            updated_at = excluded.updated_at`;
+      }).pipe(
+        Effect.catchTag(
+          "SqlError",
+          persistenceDefect("connections.store.saveCredential")
+        )
+      ),
+
+    create: (input) =>
+      Effect.gen(function* () {
+        const at = yield* now;
         yield* d1`INSERT INTO connection ${d1.insert({
           id: input.id,
           userId: input.userId,
@@ -213,15 +244,8 @@ export const make = Effect.gen(function* () {
     reconnect: (input) =>
       Effect.gen(function* () {
         const at = yield* now;
-        yield* d1`UPDATE credential SET
-            access_token_enc = ${input.tokens.accessTokenEnc},
-            refresh_token_enc = ${Option.getOrNull(input.tokens.refreshTokenEnc)},
-            token_expires_at = ${iso(input.tokens.tokenExpiresAt)},
-            token_version = token_version + 1,
-            status = 'active',
-            updated_at = ${at}
-          WHERE id = ${input.credentialId}`;
         yield* d1`UPDATE connection SET
+            credential_id = ${input.credentialId},
             display_name = ${input.displayName},
             identity_external_id = ${input.identity.externalId},
             identity_name = ${input.identity.name},
@@ -231,6 +255,16 @@ export const make = Effect.gen(function* () {
         Effect.catchTag(
           "SqlError",
           persistenceDefect("connections.store.reconnect")
+        )
+      ),
+
+    dropUnusedCredentials: ({ userId }) =>
+      d1`DELETE FROM credential WHERE user_id = ${userId}
+          AND NOT EXISTS (SELECT 1 FROM connection c WHERE c.credential_id = credential.id)`.pipe(
+        Effect.asVoid,
+        Effect.catchTag(
+          "SqlError",
+          persistenceDefect("connections.store.dropUnusedCredentials")
         )
       ),
 
@@ -283,7 +317,7 @@ export const make = Effect.gen(function* () {
             id: source.id,
             connectionId,
             externalId: source.externalId,
-            kind: "team",
+            kind: source.kind,
             name: source.name,
             key: Option.getOrNull(source.key),
             followed: 0,

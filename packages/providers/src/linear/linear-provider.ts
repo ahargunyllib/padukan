@@ -473,6 +473,7 @@ export const make = (options: LinearOptions) =>
           ({ teams }) =>
             teams.nodes.map((team) => ({
               externalId: team.id,
+              kind: "team" as const,
               name: team.name,
               key: Option.some(team.key),
             }))

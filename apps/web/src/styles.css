@@ -1971,7 +1971,8 @@ textarea.input {
 }
 
 .connection-rename,
-.connection-actions {
+.connection-actions,
+.connect-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

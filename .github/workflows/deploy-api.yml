@@ -56,3 +56,7 @@ jobs:
           LINEAR_REDIRECT_URI: ${{ vars.LINEAR_REDIRECT_URI }}
           LINEAR_CLIENT_ID: ${{ vars.LINEAR_CLIENT_ID }}
           LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          GITHUB_PROVIDER: ${{ vars.GH_APP_PROVIDER }}
+          GITHUB_REDIRECT_URI: ${{ vars.GH_APP_REDIRECT_URI }}
+          GITHUB_CLIENT_ID: ${{ vars.GH_APP_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.GH_APP_CLIENT_SECRET }}

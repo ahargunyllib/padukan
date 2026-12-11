@@ -7,18 +7,22 @@ import { Html } from "effect/ui/html";
 
 import { ListConnections } from "#api/queries/list-connections";
 import { ListIssues, myIssuesArgs } from "#api/queries/list-issues";
-import { providerNames } from "#domain/provider";
+import {
+  accountNames,
+  connectableProviders,
+  connectHref,
+  providerNames,
+} from "#domain/provider";
 import { isOpenCategory } from "#domain/status";
 import { AppRoute } from "#routes";
 
-/** The browser leaves the app here, so the Worker can start OAuth. */
-export const connectHref = "/connections/linear/authorize";
-
 const connectErrorText: Record<ConnectErrorCode, string> = {
-  access_denied: "Linear didn't grant access, so nothing was connected.",
+  access_denied: "Access wasn't granted, so nothing was connected.",
   state_mismatch: "That connect link expired. Try connecting again.",
-  invalid_code: "Linear didn't accept the sign-in. Try connecting again.",
-  provider_unavailable: "Linear didn't respond. Try again in a minute.",
+  invalid_code: "The sign-in wasn't accepted. Try connecting again.",
+  provider_unavailable: "The Provider didn't respond. Try again in a minute.",
+  no_account:
+    "The sign-in didn't reach any account. For GitHub, install the Padukan app on your account or an organization, then connect again.",
 };
 
 const initialNotice = (props: {
@@ -29,7 +33,7 @@ const initialNotice = (props: {
     return connectErrorText[props.connectError];
   }
 
-  return props.connected === null ? null : "Workspace connected.";
+  return props.connected === null ? null : "Connected.";
 };
 
 export const ConnectionsPageMessage = UiSchema.TaggedEnum({});
@@ -81,26 +85,29 @@ export const ConnectionsPageNoDeps = Html.component({
       .class("view view-narrow")
       .attr("aria-labelledby", "view-title")
       .children(
-        h.header
-          .class("view-header")
-          .children(
-            h.div
-              .class("view-heading")
-              .children(
-                h.h1
-                  .class("view-title")
-                  .attr("id", "view-title")
-                  .children("Connections")
-              ),
-            h.a
-              .class("button button-primary")
-              .attrs({ href: connectHref, rel: "external" })
-              .children("Connect a Linear workspace")
-          ),
+        h.header.class("view-header").children(
+          h.div
+            .class("view-heading")
+            .children(
+              h.h1
+                .class("view-title")
+                .attr("id", "view-title")
+                .children("Connections")
+            ),
+          h.div.class("connect-actions").children(
+            connectableProviders.map((provider, index) =>
+              h.a
+                .key(provider)
+                .class(index === 0 ? "button button-primary" : "button")
+                .attrs({ href: connectHref(provider), rel: "external" })
+                .children(`Connect a ${accountNames[provider]}`)
+            )
+          )
+        ),
         h.p
           .class("view-lede")
           .children(
-            "Each workspace you connect is one Connection. Padukan lists the Issues assigned to you in all of them. Open one to sync, rename or disconnect it."
+            "Each Linear workspace and each GitHub account or organization you connect is one Connection. Padukan lists the Issues assigned to you in all of them. Open one to sync, rename or disconnect it."
           ),
         model.notice === null
           ? null
@@ -117,13 +124,11 @@ export const ConnectionsPageNoDeps = Html.component({
               ? h.div
                   .class("empty")
                   .children(
-                    h.h2
-                      .class("empty-title")
-                      .children("No workspaces connected yet"),
+                    h.h2.class("empty-title").children("Nothing connected yet"),
                     h.p
                       .class("muted")
                       .children(
-                        "Connect a Linear workspace to see the Issues assigned to you. Connect again while signed in to another workspace to add that one too."
+                        "Connect a Linear workspace or a GitHub account to see the Issues assigned to you. Connect Linear again while signed in to another workspace to add that one too. On GitHub, every account where the Padukan app is installed becomes its own Connection."
                       )
                   )
               : h.ul
