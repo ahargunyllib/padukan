@@ -76,3 +76,7 @@ Every green push to `main` deploys production. There is no staging. Versions and
 | [Roadmap](docs/roadmap.md) | Milestones, their exit criteria and the Backlog |
 | [Decisions](docs/adr/) | Choices that are hard to undo, and why we made them |
 | [Contributing](CONTRIBUTING.md) | How to set up, make a change and open a pull request |
+
+## License
+
+[MIT](LICENSE). To report a vulnerability, see [Security](SECURITY.md).
