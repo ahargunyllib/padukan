@@ -19,7 +19,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - **Today**: your **Day Plan**.
 - Every **Issue** row shows its **Connection** label (for example "Work · Linear") and its real **Status** name.
 - Filter by **Status Category**, **Status**, **Priority**, **Connection** or **Source**. Search by title or key. Filters live in the URL, so a filtered list can be bookmarked.
-- Show a **View** as a List or a Board. Group it by **Status Category**, **Status**, **Priority**, **Connection** or **Source**, or not at all. Order it by **Status**, **Priority**, last update, due date, key or title. The **Display** is saved per browser.
+- Show a **View** as a List or a Board. Group it by **Status Category**, **Status**, **Priority**, **Connection** or **Source**, or not at all. Order it by **Status**, **Priority**, last update, due date, key or title. Collapse a List's groups down to their titles. The **Display** is saved per browser.
 - Long lists show 50 **Issues** at a time, with "Show more".
 - Descriptions and **Comments** are rendered as Markdown.
 - **Connection page**: one **Connection**'s open **Issues** per **Status Category**, its **Sources**, its **Identity** and last sync, with Sync now, Rename and Disconnect.

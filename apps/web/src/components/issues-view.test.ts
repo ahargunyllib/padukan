@@ -26,7 +26,7 @@ import { FilterMenu } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 import type { IssuesRoute } from "#routes";
 
-import { IssuesViewNoDeps } from "./issues-view.ts";
+import { IssuesViewEvents, IssuesViewNoDeps } from "./issues-view.ts";
 
 const today = PlanDate.make("2026-12-11");
 const yesterday = PlanDate.make("2026-12-10");
@@ -112,6 +112,7 @@ const scene = (effect: Effect.Effect<void, never, Scope.Scope>) => () => {
 
 const rows = HtmlLocator.role("option");
 const row = (name: RegExp) => HtmlLocator.role("option", { name });
+const groupTitle = (name: RegExp) => HtmlLocator.role("button", { name });
 
 describe("Today", () => {
   it("lists the Day Plan in order, Done Issues included", () => {
@@ -559,6 +560,75 @@ describe("A Native Issue", () => {
               )
             )
             .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Collapsing a group", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+  const started = issue(5, "in_progress");
+  const later = issue(6, "backlog");
+  const issues = [started, one, three, later];
+
+  it("collapses the focused Issue's group with -, and focus moves on", () => {
+    const collapsed = { ...defaultDisplay, collapsed: ["in_progress"] };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", issues)
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(row(/ENG-5/u))
+            .toHaveAttribute("aria-selected", "true")
+            .fireDocument("keydown", { key: "-" })
+            .expectExact(HtmlCommand.ScrollIntoView)
+            .emitted(IssuesViewEvents.ChangedDisplay({ display: collapsed }))
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .props((current) => ({ ...current, display: collapsed }))
+            .expect(rows)
+            .toHaveCount(3)
+            .expect(row(/ENG-1/u))
+            .toHaveAttribute("aria-selected", "true")
+            .expect(groupTitle(/In Progress/u))
+            .toHaveAttribute("aria-expanded", "false");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("passes over a collapsed group with j, and opens it on a click", () => {
+    const display = { ...defaultDisplay, collapsed: ["todo"] };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, {
+            ...props(mine),
+            display,
+          });
+
+          s.loaded("issues", issues)
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(groupTitle(/Todo/u))
+            .toHaveText(/2/u)
+            .fireDocument("keydown", { key: "j" })
+            .expectExact(HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(row(/ENG-6/u))
+            .toHaveAttribute("aria-selected", "true")
+            .click(groupTitle(/Todo/u))
+            .emitted(
+              IssuesViewEvents.ChangedDisplay({
+                display: { ...display, collapsed: [] },
+              })
+            );
         })
       )
     ).not.toThrow();

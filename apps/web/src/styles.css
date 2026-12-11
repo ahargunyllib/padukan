@@ -777,6 +777,58 @@ textarea.input {
   font-weight: var(--weight-regular);
 }
 
+/* A List group's title is a button that collapses the group. */
+.issue-group-title:has(> .group-toggle) {
+  padding: 0;
+}
+
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--gutter);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.group-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group-toggle:hover {
+    color: var(--text);
+  }
+}
+
+/* Points down while the group is open, right while it is collapsed. */
+.group-chevron {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 1px 2px;
+  border-right: 1.5px solid currentcolor;
+  border-bottom: 1.5px solid currentcolor;
+  transform: rotate(45deg);
+  transition: transform 150ms var(--ease-out);
+}
+
+.group-toggle[aria-expanded="false"] .group-chevron {
+  margin: 0 2px 0 0;
+  transform: rotate(-45deg);
+}
+
+/* Collapsed groups in a row sit close, like a table of contents. */
+.issue-group[data-collapsed] + .issue-group[data-collapsed] {
+  margin-top: 0;
+}
+
 .issue-list {
   margin: 0;
   padding: 0;

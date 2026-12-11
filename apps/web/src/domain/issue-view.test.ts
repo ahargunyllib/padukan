@@ -5,11 +5,12 @@ import {
   IssueId,
   SourceId,
 } from "@padukan/domain";
-import { DateTime, Option } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   defaultDisplay,
+  Display,
   filterIssues,
   filterOptions,
   extendSelection,
@@ -18,9 +19,11 @@ import {
   moveHorizontally,
   moveVertically,
   noFilters,
+  reachableGroups,
   PAGE_SIZE,
   shownCount,
   sortIssues,
+  toggleCollapsed,
   toggleFilter,
   toggleSelected,
 } from "./issue-view.ts";
@@ -423,5 +426,68 @@ describe(extendSelection, () => {
     expect(
       extendSelection(rows, { selected: [r5, r1], anchor: r1 }, r1, r2)
     ).toStrictEqual([r5, r1, r2]);
+  });
+});
+
+describe(reachableGroups, () => {
+  const groups = groupIssues(
+    [issue(1, work, "in_progress", 1), issue(2, work, "todo", 2)],
+    defaultDisplay,
+    context
+  );
+
+  it("empties a collapsed List group, so keys pass over its Issues", () => {
+    const reachable = reachableGroups(groups, {
+      ...defaultDisplay,
+      collapsed: ["in_progress"],
+    });
+
+    expect(
+      reachable.map((group) => [group.label, keys(group.issues)])
+    ).toStrictEqual([
+      ["In Progress", ""],
+      ["Todo", "ENG-2"],
+    ]);
+
+    expect(moveVertically(reachable, null, "list", 1)?.key).toBe("ENG-2");
+  });
+
+  it("keeps every column open on a Board", () => {
+    expect(
+      reachableGroups(groups, {
+        ...defaultDisplay,
+        layout: "board",
+        collapsed: ["in_progress"],
+      })
+    ).toStrictEqual(groups);
+  });
+});
+
+describe(toggleCollapsed, () => {
+  it("collapses an open group and opens a collapsed one", () => {
+    expect(toggleCollapsed(["todo"], "backlog")).toStrictEqual([
+      "todo",
+      "backlog",
+    ]);
+    expect(toggleCollapsed(["todo", "backlog"], "todo")).toStrictEqual([
+      "backlog",
+    ]);
+  });
+});
+
+describe("A saved Display", () => {
+  it("reads a Display saved before groups collapsed as having none collapsed", () => {
+    expect(
+      Schema.decodeUnknownSync(Display)({
+        layout: "list",
+        grouping: "priority",
+        ordering: "updated",
+      })
+    ).toStrictEqual({
+      layout: "list",
+      grouping: "priority",
+      ordering: "updated",
+      collapsed: [],
+    });
   });
 });

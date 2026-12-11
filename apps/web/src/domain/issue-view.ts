@@ -1,6 +1,6 @@
 import type { Connection, Issue } from "@padukan/domain";
 import { StatusCategory } from "@padukan/domain";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { providerNames } from "./provider.ts";
 import { categoryLabels, isOpenCategory } from "./status.ts";
@@ -41,6 +41,13 @@ export const Display = Schema.Struct({
   layout: Layout,
   grouping: Grouping,
   ordering: Ordering,
+  /**
+   * The keys of the groups a List draws as a title only. A Display saved
+   * before groups collapsed has none.
+   */
+  collapsed: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([]))
+  ),
 });
 
 export type Display = typeof Display.Type;
@@ -49,6 +56,7 @@ export const defaultDisplay: Display = {
   layout: "list",
   grouping: "category",
   ordering: "status",
+  collapsed: [],
 };
 
 export const layoutLabels: Record<Layout, string> = {
@@ -531,6 +539,36 @@ export const groupIssues = (
       issues: inBucket,
     }));
 };
+
+// Collapsing. A List group can fold down to its title, and keys then pass
+// over its Issues. A Board keeps every column open.
+
+/** Whether this Display draws collapsed groups as a title only. */
+export const collapses = (display: Pick<Display, "layout" | "grouping">) =>
+  display.layout === "list" && display.grouping !== "none";
+
+/**
+ * The groups the keys reach: a collapsed group keeps its place but has no
+ * Issues, so focus and the selection pass over it.
+ */
+export const reachableGroups = (
+  groups: readonly IssueGroup[],
+  display: Pick<Display, "layout" | "grouping" | "collapsed">
+): readonly IssueGroup[] =>
+  collapses(display)
+    ? groups.map((group) =>
+        display.collapsed.includes(group.key) ? { ...group, issues: [] } : group
+      )
+    : groups;
+
+/** Collapses an open group, or opens a collapsed one. */
+export const toggleCollapsed = (
+  collapsed: readonly string[],
+  key: string
+): readonly string[] =>
+  collapsed.includes(key)
+    ? collapsed.filter((other) => other !== key)
+    : [...collapsed, key];
 
 // Paging. A group draws a page of Issues at a time; moving focus past the
 // last drawn one draws it too, so the keyboard never runs into a wall.

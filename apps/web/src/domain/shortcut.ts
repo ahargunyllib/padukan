@@ -84,6 +84,10 @@ export const shortcuts = {
   filter: { keys: ["f"], label: "Filter Issues" },
   search: { keys: ["/"], label: "Search Issues by title or key" },
   toggleLayout: { keys: ["v"], label: "Switch between List and Board" },
+  collapseGroup: {
+    keys: ["-"],
+    label: "Collapse the focused Issue's group (List)",
+  },
   close: { keys: ["Esc"], label: "Close the panel or menu" },
   send: { keys: ["mod", "Enter"], label: "Send a Comment or create the Issue" },
 } as const satisfies Record<string, Shortcut>;
