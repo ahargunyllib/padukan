@@ -11,7 +11,7 @@ import { defaultDisplay } from "#domain/issue-view";
 import { FilterMenu, FilterMenuEvents } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 
-import { Shell } from "./shell.ts";
+import { RevealCurrentView, Shell } from "./shell.ts";
 
 const props = {
   route: AppRoute.MyIssues({ params: {}, search: {} }),
@@ -35,12 +35,17 @@ const scene = (effect: Effect.Effect<void, never, Scope.Scope>) => () => {
 
 const help = HtmlLocator.role("dialog", { name: "Keyboard shortcuts" });
 
+// The Views strip keeps its current link in sight for as long as it shows.
+const shell = Effect.map(HtmlScene.make(Shell, props), (s) =>
+  s.expectMount(RevealCurrentView())
+);
+
 describe(Shell, () => {
   it("opens help from the palette and closes it with Escape", () => {
     expect(
       scene(
         Effect.gen(function* () {
-          const s = yield* HtmlScene.make(Shell, props);
+          const s = yield* shell;
           s.fireDocument("keydown", { key: "k", meta: true })
             .expectDefaultPrevented()
             .childEmit(
@@ -66,7 +71,7 @@ describe(Shell, () => {
     expect(
       scene(
         Effect.gen(function* () {
-          const s = yield* HtmlScene.make(Shell, props);
+          const s = yield* shell;
           s.fireDocument("keydown", { key: "k", ctrl: true, editable: true })
             .expectDefaultPrevented()
             .childEmit(FilterMenu, "palette", FilterMenuEvents.Closed())
@@ -80,7 +85,7 @@ describe(Shell, () => {
     expect(
       scene(
         Effect.gen(function* () {
-          const s = yield* HtmlScene.make(Shell, props);
+          const s = yield* shell;
           s.fireDocument("keydown", {
             key: "?",
             editable: true,

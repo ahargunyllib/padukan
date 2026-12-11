@@ -566,6 +566,11 @@ textarea.input {
   margin-top: auto;
 }
 
+/* The Views and Followed Sources: a wrapper only on narrow screens. */
+.sidebar-nav {
+  display: contents;
+}
+
 /* Followed Sources, under the Views. Shown once a Source is followed. */
 .sidebar-sources:empty {
   display: none;
@@ -835,6 +840,14 @@ textarea.input {
   list-style: none;
 }
 
+/*
+ * Rows fit the column they get, not the screen: a tablet and an open
+ * panel both narrow it.
+ */
+.issue-column {
+  container: issue-column / inline-size;
+}
+
 .issue-row {
   display: grid;
   grid-template-columns: 14px 14px 14px 64px minmax(0, 1fr) auto;
@@ -1084,6 +1097,24 @@ textarea.input {
 /* With the panel open the list is narrow: the panel names the Connection. */
 .issue-layout[data-panel="open"] .issue-row .issue-connection {
   display: none;
+}
+
+@container issue-column (max-width: 760px) {
+  .issue-row .issue-connection {
+    display: none;
+  }
+}
+
+/* The title is what people scan; the panel names the rest. */
+@container issue-column (max-width: 620px) {
+  .issue-row {
+    grid-template-columns: 14px 14px 14px minmax(0, 1fr);
+  }
+
+  .issue-row .issue-key,
+  .issue-row .issue-meta {
+    display: none;
+  }
 }
 
 /*
@@ -1980,6 +2011,24 @@ textarea.input {
   overflow-y: auto;
   border-left: 1px solid var(--line);
   background: var(--bg);
+}
+
+/*
+ * Beside the sidebar on a tablet, a panel column would leave the list too
+ * narrow to read, so the panel lies over it, as on a Board.
+ */
+@media (min-width: 721px) and (max-width: 880px) {
+  .issue-layout[data-panel="open"] {
+    display: block;
+  }
+
+  .issue-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: min(520px, 100%);
+    box-shadow: var(--shadow-overlay);
+  }
 }
 
 .issue-panel-header {
@@ -3075,8 +3124,20 @@ textarea.input {
   .sidebar-button kbd,
   .menu-item kbd,
   .menu-number,
-  .form-hint {
+  .form-hint,
+  .sources-keys {
     display: none;
+  }
+
+  /*
+   * A long press opens an Issue's menu. iOS would select the text and show
+   * its callout instead.
+   */
+  .issue-row,
+  .board-card {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 }
 
@@ -3096,10 +3157,18 @@ textarea.input {
     grid-template-rows: auto 1fr;
   }
 
+  /*
+   * Two rows that scroll away with the page, so the View gets the screen:
+   * the brand and actions, then the Views beside Sign out.
+   */
   .sidebar {
+    position: static;
     z-index: var(--z-panel);
-    flex-direction: row;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand actions"
+      "nav footer";
     align-items: center;
     gap: 4px 8px;
     height: auto;
@@ -3109,8 +3178,17 @@ textarea.input {
   }
 
   .brand {
+    grid-area: brand;
     align-self: center;
-    margin-right: auto;
+  }
+
+  .sidebar-actions {
+    grid-area: actions;
+  }
+
+  .sidebar-footer {
+    grid-area: footer;
+    margin-top: 0;
   }
 
   .sidebar-actions,
@@ -3119,20 +3197,59 @@ textarea.input {
     flex-direction: row;
   }
 
+  /* Every View and Followed Source in one strip, scrolled sideways. */
+  .sidebar-nav {
+    position: relative;
+    grid-area: nav;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow-x: auto;
+    padding-right: 24px;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* A fade at the end says the strip scrolls. */
+    mask-image: linear-gradient(to left, transparent, #000 24px);
+  }
+
+  .sidebar-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sidebar-nav .views {
+    flex: none;
+  }
+
+  .sidebar-nav .view-link {
+    flex: none;
+  }
+
+  .sidebar-sources .view-link {
+    max-width: 180px;
+  }
+
+  .sidebar-sources .views {
+    margin-left: 6px;
+    padding-left: 8px;
+    border-left: 1px solid var(--line);
+  }
+
+  /* The divider stands for the heading; screen readers still get it. */
+  .sidebar-sources .views-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .sidebar-button kbd,
   .sidebar-button-shortcuts,
   .sidebar-footer .user,
   .sync-status {
     display: none;
-  }
-
-  .views {
-    order: 5;
-    width: 100%;
-  }
-
-  .sidebar-footer {
-    margin-top: 0;
   }
 
   /* The title is what people scan; the panel names the rest. */
