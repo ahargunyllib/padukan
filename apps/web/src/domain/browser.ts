@@ -28,6 +28,44 @@ export const CopyText = Command.make(
     }).pipe(Effect.match({ onFailure: () => false, onSuccess: () => true }))
 );
 
+/** What `⌘C` put on the clipboard. */
+export const KeyCopy = Schema.Literals([
+  "selection",
+  "text",
+  "nothing",
+  "failed",
+]);
+
+export type KeyCopy = typeof KeyCopy.Type;
+
+/**
+ * What `⌘C` does once a View has taken the key: text selected on the page
+ * is copied as the browser would, so selecting still copies. Without a
+ * selection, `text` is copied, or `nothing` happens when it is `null`.
+ */
+export const CopyOnKey = Command.make(
+  "web/CopyOnKey",
+  { args: { text: Schema.NullOr(Schema.String) } },
+  ({ text }) =>
+    Effect.tryPromise(async (): Promise<KeyCopy> => {
+      const selected = globalThis.getSelection()?.toString() ?? "";
+
+      if (selected !== "") {
+        await globalThis.navigator.clipboard.writeText(selected);
+
+        return "selection";
+      }
+
+      if (text === null) {
+        return "nothing";
+      }
+
+      await globalThis.navigator.clipboard.writeText(text);
+
+      return "text";
+    }).pipe(Effect.orElseSucceed((): KeyCopy => "failed"))
+);
+
 /** The element focused before an overlay opened. `null` means the page itself. */
 let focusBeforeOverlay: HTMLElement | null = null;
 

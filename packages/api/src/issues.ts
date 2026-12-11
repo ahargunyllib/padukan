@@ -111,6 +111,13 @@ export class IssuesApiGroup extends HttpApiGroup.make("issues")
     }).middleware(RequireAuth)
   )
   .add(
+    HttpApiEndpoint.post("refresh", "/api/issues/:id/refresh", {
+      params: { id: IssueId },
+      success: Issue,
+      error: IssueErrors,
+    }).middleware(RequireAuth)
+  )
+  .add(
     HttpApiEndpoint.post("setStatus", "/api/issues/:id/status", {
       params: { id: IssueId },
       payload: Schema.Struct({ status: Status }),

@@ -101,6 +101,8 @@ const PaletteCommand = Schema.Literals([
   "assign",
   "comment",
   "open",
+  "copyLink",
+  "refresh",
   "plan",
   "moveUp",
   "moveDown",
@@ -165,6 +167,16 @@ const paletteCommands: readonly {
     shortcut: shortcuts.detail,
   },
   { value: "open", label: shortcuts.open.label, shortcut: shortcuts.open },
+  {
+    value: "copyLink",
+    label: shortcuts.copyLink.label,
+    shortcut: shortcuts.copyLink,
+  },
+  {
+    value: "refresh",
+    label: shortcuts.refresh.label,
+    shortcut: shortcuts.refresh,
+  },
   { value: "plan", label: shortcuts.plan.label, shortcut: shortcuts.plan },
   {
     value: "moveUp",

@@ -103,6 +103,12 @@ const run = async <A, E>(
     identity: unused,
     listSources: unused,
     pull: unused,
+    get: (_, issue) =>
+      Effect.sync(() => {
+        calls.push(`get ${issue}`);
+
+        return fromProvider;
+      }),
     statusOptions: unused,
     detail: unused,
     addComment: unused,
@@ -214,6 +220,17 @@ describe("Actions on Issues", () => {
 
     expect(result.calls).toStrictEqual(["setAssignee issue-142 nobody"]);
     expect(result.written).toStrictEqual(["ENG-142"]);
+  });
+
+  it("refreshes an Issue from the Provider, then stores what it returned", async () => {
+    const result = await run(
+      { setStatus: unused, ownsSource: true },
+      (actions) => actions.refresh({ userId, id: issueId })
+    );
+
+    expect(result.calls).toStrictEqual(["get issue-142"]);
+    expect(result.written).toStrictEqual(["ENG-142"]);
+    expect(result.exit).toStrictEqual(Exit.succeed(stored));
   });
 
   it("refuses an Issue the User doesn't have", async () => {

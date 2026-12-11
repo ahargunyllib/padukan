@@ -285,6 +285,16 @@ const operations = {
       });
     }),
 
+  // Linear answers an unknown id with an error, not a null Issue.
+  Issue: (call: Call) =>
+    Effect.map(variables(IdVariables, call), ({ id }) => {
+      const issue = call.workspace.issues[findIssue(call, id)];
+
+      return issue === undefined
+        ? inputError(call, "Entity not found: Issue")
+        : data(call, { issue: issueNode(call.workspace, issue) });
+    }),
+
   States: (call: Call) =>
     Effect.map(variables(IdVariables, call), ({ id }) => {
       const issue = call.workspace.issues[findIssue(call, id)];

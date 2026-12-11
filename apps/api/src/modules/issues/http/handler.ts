@@ -56,6 +56,11 @@ export const layer = HttpApiBuilder.group(
 
         return yield* actions.detail({ userId: user.id, id: params.id });
       }),
+      refresh: Effect.fn("api.issues.refresh")(function* ({ params }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* actions.refresh({ userId: user.id, id: params.id });
+      }),
       setStatus: Effect.fn("api.issues.setStatus")(function* ({
         params,
         payload,

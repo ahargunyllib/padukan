@@ -63,6 +63,8 @@ export const shortcuts = {
   },
   comment: { keys: ["m"], label: "Write a Comment" },
   open: { keys: ["o"], label: "Open in Provider (new tab)" },
+  copyLink: { keys: ["mod", "C"], label: "Copy the Issue link" },
+  refresh: { keys: ["r"], label: "Refresh the Issue from its Provider" },
   plan: {
     keys: ["t"],
     label:

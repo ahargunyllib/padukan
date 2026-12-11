@@ -88,8 +88,8 @@ HTTP handlers (HttpApiBuilder)
           → TokenService.withFreshToken (refresh with CAS)
           → HttpClient
       → IssueRepo.upsertChanged
-  → ActionsApi.setStatus | setAssignee | comment | create
-    → ProviderRegistry.get(provider).<action>
+  → ActionsApi.refresh | setStatus | setAssignee | comment | create
+    → ProviderRegistry.get(provider).<action>   (refresh calls get)
     → IssueRepo.upsert (write-through result)
   → DayPlansApi.get | set
     → DayPlans Store (day_plan_entry joined to issue)
@@ -98,7 +98,7 @@ HTTP handlers (HttpApiBuilder)
 
 MCP (POST /mcp, McpServer.layerHttpRequestScoped)
   → Authenticate middleware: AccessTokens.verify, Allowlist.check → McpUser
-  → tools: list_issues, get_issue, set_status, add_comment, create_issue, …
+  → tools: list_issues, get_issue, refresh_issue, set_status, add_comment, create_issue, …
     → the same IssueRepo, Actions, Sync and DayPlans Store as the HTTP handlers
 ```
 
@@ -133,6 +133,7 @@ interface Provider {
   // Read
   listSources(conn): Effect<ReadonlyArray<Source>>;
   pull(conn, scope, cursor): Effect<{ issues: ReadonlyArray<Issue>; cursor }>; // incremental by updated time
+  get(conn, issue): Effect<Issue>; // one Issue as it is now, for a refresh
   statusOptions(conn, issue): Effect<ReadonlyArray<StatusOption>>; // Jira: live transitions
   detail(conn, issue): Effect<{ description; comments }>; // fetched live when the detail panel opens
 
@@ -210,7 +211,7 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 4. **Scope:** Issues assigned to the Identity, plus every Issue in a Followed Source. Each pull also asks for open Issues D1 holds in scope (up to 90, under D1's 100 bound parameters; those outside Followed Sources first), so an Issue that was reassigned or moved comes back once and is marked `removed`. Archived or deleted Issues are marked `removed` too. Changed rows are written in one D1 `batch`.
 5. **Following a Source** clears the Connection's `sync_cursor` and `last_synced_at`, and the web app syncs that Connection at once. The next pulls read the Connection's open Issues from the start, 3 pages per poll, so a large Source fills in over a few polls. **Unfollowing** marks the Source's Issues that aren't assigned to the Identity `removed`. Following it again revives the ones still open.
 6. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
-7. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue.
+7. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue. A refresh (`r`) works the same way: `Provider.get` reads one Issue, and the upsert stores it, so it costs one subrequest instead of a pull.
 8. **The client is optimistic.** A Status or assignee change patches the My Issues query the moment it is issued (`SetStatus` and `SetAssignee` declare the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status or assignee. Taking someone else's Issue can't be undone, because Padukan doesn't know who they are. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
 
 | Endpoint | Does |
@@ -223,6 +224,7 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 | `PATCH /api/sources/:id` | Follow or unfollow a Source |
 | `GET /api/issues/:id/statuses` | The Statuses the Issue can move to (live) |
 | `GET /api/issues/:id/detail` | Description and Comments (live) |
+| `POST /api/issues/:id/refresh` | Read one Issue from its Provider, then store it |
 | `POST /api/issues/:id/status` | Change Status, then store the result |
 | `POST /api/issues/:id/assignee` | Assign to the Identity or to nobody, then store the result |
 | `POST /api/issues/:id/comments` | Add a Comment |

@@ -201,6 +201,17 @@ export const make = Effect.gen(function* () {
         })
       ),
 
+    get: (connection, issueExternalId) =>
+      d1`SELECT ${d1.literal(ISSUE_COLUMNS)} FROM native_issue
+          WHERE id = ${issueExternalId} AND user_id = ${connection.externalAccountId}`.pipe(
+        Effect.flatMap(decodeIssues),
+        Effect.catchTags({
+          SqlError: persistenceDefect("native.get"),
+          SchemaError: persistenceDefect("native.get"),
+        }),
+        Effect.flatMap(single)
+      ),
+
     statusOptions: () => Effect.succeed([TODO, DONE]),
 
     detail: (connection, issueExternalId) =>

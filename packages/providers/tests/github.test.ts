@@ -629,8 +629,27 @@ describe("the fake GitHub", () => {
     );
   });
 
-  it("answers an unknown Issue with ProviderNotFound", async () => {
+  it("reads one Issue as it is now", async () => {
     const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connectionOf } = yield* connect(provider);
+        const connection = connectionOf(SAM);
+        const first = yield* provider.pull(connection, firstPull);
+        const target = first.issues.find((issue) => issue.key === "dotfiles#4");
+        const id = target?.externalId ?? "";
+
+        yield* provider.setStatus(connection, id, "completed");
+        const issue = yield* provider.get(connection, id);
+
+        return `${issue.key} ${issue.status.name}`;
+      })
+    );
+
+    expect(exit).toStrictEqual(Exit.succeed("dotfiles#4 Closed"));
+  });
+
+  it("answers an unknown Issue with ProviderNotFound", async () => {
+    const detail = await run((provider) =>
       Effect.gen(function* () {
         const { connectionOf } = yield* connect(provider);
 
@@ -638,6 +657,15 @@ describe("the fake GitHub", () => {
       })
     );
 
-    expect(failureTag(exit)).toBe("ProviderNotFound");
+    const get = await run((provider) =>
+      Effect.gen(function* () {
+        const { connectionOf } = yield* connect(provider);
+
+        return yield* provider.get(connectionOf(SAM), "missing");
+      })
+    );
+
+    expect(failureTag(detail)).toBe("ProviderNotFound");
+    expect(failureTag(get)).toBe("ProviderNotFound");
   });
 });

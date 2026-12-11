@@ -131,6 +131,19 @@ const GetIssue = Tool.make("get_issue", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.OpenWorld, true);
 
+const RefreshIssue = Tool.make("refresh_issue", {
+  description:
+    "Reads one Issue from its Provider now and updates Padukan's copy, without syncing its whole Connection. Use it before acting on an Issue that may have changed. ProviderNotFound means it was deleted or the User can no longer see it.",
+  parameters: Schema.Struct({ issueId }),
+  success: Schema.Struct({ issue: Issue }),
+  failure: IssueActionError,
+  dependencies: [McpUser],
+})
+  .annotate(Tool.Title, "Refresh an Issue")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true);
+
 const ListStatuses = Tool.make("list_statuses", {
   description:
     "Lists the Statuses an Issue can move to, with the Provider's own names, in workflow order.",
@@ -246,6 +259,7 @@ export const PadukanToolkit = Toolkit.make(
   ListSources,
   ListIssues,
   GetIssue,
+  RefreshIssue,
   ListStatuses,
   SetStatus,
   SetAssignee,
@@ -308,6 +322,11 @@ export const handlers = PadukanToolkit.toLayer(
           issue: yield* issues.byExternalId(ref),
           detail: yield* actions.detail({ userId, id }),
         };
+      }),
+      refresh_issue: Effect.fn("mcp.refreshIssue")(function* ({ issueId: id }) {
+        const userId = yield* currentUserId;
+
+        return { issue: yield* actions.refresh({ userId, id }) };
       }),
       list_statuses: Effect.fn("mcp.listStatuses")(function* ({ issueId: id }) {
         const userId = yield* currentUserId;

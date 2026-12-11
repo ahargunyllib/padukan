@@ -338,6 +338,26 @@ describe("Native Issues", () => {
     ]);
   });
 
+  it("refresh from the Native tracker's own rows", async () => {
+    const { ensureBoth, create, sqlite, value } = setup();
+    await ensureBoth();
+    const issue = await create("Buy milk");
+
+    sqlite
+      .prepare(
+        "UPDATE native_issue SET title = ?, updated_at = ? WHERE user_id = ?"
+      )
+      .run("Buy oat milk", "2030-01-01T00:00:00.000Z", me);
+
+    const refreshed = await value(
+      Effect.flatMap(Effect.service(Actions.Actions), (actions) =>
+        actions.refresh({ userId: me, id: issue.id })
+      )
+    );
+
+    expect(refreshed.title).toBe("Buy oat milk");
+  });
+
   it("belong to their User only", async () => {
     const { ensureBoth, create, run } = setup();
     await ensureBoth();
