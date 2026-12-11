@@ -1,0 +1,17 @@
+# api
+
+## 0.1.0
+
+### Minor Changes
+
+- [#19](https://github.com/ahargunyllib/padukan/pull/19) [`aeb9899`](https://github.com/ahargunyllib/padukan/commit/aeb9899bd9860e7a2a93c6a18ebd437761caa6ea) Thanks [@ahargunyllib](https://github.com/ahargunyllib)! - A cleaner, calmer Padukan. A sidebar replaces the top bar, with New Issue, Commands, the Views and your account. Rings show each Issue's Status Category, and the Status and Connection columns line up. Shortcuts appear as keycaps everywhere, and a click or tap on a row opens its detail panel. After a Status change, `z` undoes it, or retries it if it failed. "Moved" messages now leave on their own. Overlays can be closed with a tap, keep focus inside while open, and give focus back when they close. Muted text now passes contrast in light and dark, and phones get larger targets and no zoom on focus.
+
+- [#8](https://github.com/ahargunyllib/padukan/pull/8) [`d69104e`](https://github.com/ahargunyllib/padukan/commit/d69104e9bffa6b499a49b80680e581116cb388e0) Thanks [@ahargunyllib](https://github.com/ahargunyllib)! - Connect several Linear workspaces as Connections. Each one keeps its Identity, encrypted tokens and Sources, and refreshes its token with compare-and-swap. The new Connections page (`g c`) connects, renames and disconnects them. Until the Linear OAuth app exists, production runs a fake Linear with two sample workspaces (`LINEAR_PROVIDER=fake`). New required config: `TOKEN_ENCRYPTION_KEY`, `LINEAR_PROVIDER`, `LINEAR_REDIRECT_URI`.
+
+- [#3](https://github.com/ahargunyllib/padukan/pull/3) [`896ecb7`](https://github.com/ahargunyllib/padukan/commit/896ecb7e7862238201fae5acb3046855059a8213) Thanks [@ahargunyllib](https://github.com/ahargunyllib)! - Sign in with Google. Padukan is invite-only for now: only emails on the allowlist get in. A sign-in lasts 30 days and stays signed in while you keep using it.
+
+- [#13](https://github.com/ahargunyllib/padukan/pull/13) [`a8af083`](https://github.com/ahargunyllib/padukan/commit/a8af08344f58f2bf46f4b61eb2f5120ee138718a) Thanks [@ahargunyllib](https://github.com/ahargunyllib)! - Act on Issues from the keyboard. `s` changes the focused Issue's Status: the row moves at once, reverts if Linear refuses, and a message offers Undo or Retry. `Enter` opens the detail panel with the description and Comments, `m` writes a Comment (`⌘Enter` sends it), and `c` creates an Issue, starting on the Source you used last. Every Action is also in the command palette.
+
+- [#10](https://github.com/ahargunyllib/padukan/pull/10) [`21c7251`](https://github.com/ahargunyllib/padukan/commit/21c72518910e255471fbe4eeca79b2c4912c15a7) Thanks [@ahargunyllib](https://github.com/ahargunyllib)! - My Issues now lists the open Issues assigned to you in every connected Linear workspace, grouped by Status Category and labelled with each Connection. Padukan syncs when the app opens, when its window gains focus, and every minute while it is visible. `j`/`k` move the focus and `o` opens the focused Issue in Linear.
+
+- [#6](https://github.com/ahargunyllib/padukan/pull/6) [`78c0231`](https://github.com/ahargunyllib/padukan/commit/78c02319a41629cb3476f01f7d951bc36fa1769f) Thanks [@ahargunyllib](https://github.com/ahargunyllib)! - Padukan now has a web app at padukan.ahargunyllib.dev. Signed out, it shows a sign-in page that explains why a sign-in failed. Signed in, it shows My Issues, which stays empty until a tracker is connected. Press ⌘K (Ctrl K) for the command palette and ? for the list of shortcuts.
