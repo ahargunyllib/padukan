@@ -39,6 +39,7 @@ export const IssueRow = Schema.Struct({
   snoozed: Schema.Finite,
   snoozedUntil: Schema.NullOr(Schema.String),
   staleSince: Schema.NullOr(Schema.String),
+  agentChanged: Schema.Finite,
 });
 
 type IssueRow = typeof IssueRow.Type;
@@ -81,6 +82,7 @@ export const toIssue = (row: IssueRow) =>
     unread: row.unread === 1,
     snooze: row.snoozed === 1 ? { until: row.snoozedUntil } : null,
     staleSince: row.staleSince,
+    changedByAgent: row.agentChanged === 1,
   });
 
 const SyncCursor = Schema.fromJsonString(Schema.Struct({ since: Timestamp }));
@@ -170,7 +172,8 @@ export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS sour
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
   i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
   i.due_on, i.external_updated_at, ${UNREAD} AS unread, ${SNOOZED} AS snoozed,
-  i.snoozed_until, ${STALE_SINCE} AS stale_since`;
+  i.snoozed_until, ${STALE_SINCE} AS stale_since,
+  (i.unread = 1 AND i.agent_changed = 1) AS agent_changed`;
 
 /** Open means not Done and not Canceled. */
 export const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
@@ -275,6 +278,14 @@ export interface StoreShape {
     readonly unread: boolean;
   }) => Effect.Effect<void>;
   /**
+   * Marks the User's Issue unread because an agent changed it through MCP
+   * (ADR 0017). Reading it clears the mark.
+   */
+  readonly markAgentChanged: (input: {
+    readonly userId: UserId;
+    readonly id: IssueId;
+  }) => Effect.Effect<void>;
+  /**
    * Snoozes the User's Issues among `ids`, or with none brings them back.
    * Ids of other Users' Issues change nothing.
    */
@@ -340,6 +351,7 @@ interface StoredIssue {
   readonly snoozedUntil: string | null;
   readonly mentioned: number;
   readonly statusChangedAt: string | null;
+  readonly agentChanged: number;
 }
 
 type NewestComment = ReturnType<typeof newestComment>;
@@ -457,7 +469,8 @@ const statusChangedAt = (
 
 /**
  * The read state and Snooze to write: a change by someone else marks the
- * Issue unread and ends its Snooze (ADRs 0012 and 0013); else they stay.
+ * Issue unread, ends its Snooze and drops an agent's mark (ADRs 0012, 0013
+ * and 0017); else they stay.
  */
 const ownState = (
   before: StoredIssue | undefined,
@@ -465,9 +478,16 @@ const ownState = (
   now: string
 ) =>
   changed
-    ? { unread: 1, changedAt: now, snoozed: 0, snoozedUntil: null }
+    ? {
+        unread: 1,
+        changedAt: now,
+        snoozed: 0,
+        snoozedUntil: null,
+        agentChanged: 0,
+      }
     : {
         unread: before?.unread ?? 0,
+        agentChanged: before?.agentChanged ?? 0,
         changedAt: before?.changedAt ?? null,
         snoozed: before?.snoozed ?? 0,
         snoozedUntil: before?.snoozedUntil ?? null,
@@ -756,7 +776,7 @@ export const make = Effect.gen(function* () {
           yield* d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
               status_external_id, assignee_external_id, unread, changed_at,
               last_comment_at, last_comment_mine, snoozed, snoozed_until,
-              mentioned, status_changed_at
+              mentioned, status_changed_at, agent_changed
             FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
@@ -843,7 +863,7 @@ export const make = Effect.gen(function* () {
       ),
 
     markRead: ({ userId, ids, unread }) =>
-      d1`UPDATE issue AS i SET unread = ${unread ? 1 : 0},
+      d1`UPDATE issue AS i SET unread = ${unread ? 1 : 0}, agent_changed = 0,
             snoozed = CASE WHEN ${d1.literal(SNOOZE_ENDED)} THEN 0 ELSE snoozed END,
             snoozed_until = CASE WHEN ${d1.literal(SNOOZE_ENDED)} THEN NULL
               ELSE snoozed_until END
@@ -851,6 +871,17 @@ export const make = Effect.gen(function* () {
             AND connection_id IN (SELECT id FROM connection WHERE user_id = ${userId})`.pipe(
         Effect.asVoid,
         Effect.catchTag("SqlError", persistenceDefect("issues.store.markRead"))
+      ),
+
+    markAgentChanged: ({ userId, id }) =>
+      d1`UPDATE issue SET unread = 1, agent_changed = 1
+          WHERE id = ${id}
+            AND connection_id IN (SELECT id FROM connection WHERE user_id = ${userId})`.pipe(
+        Effect.asVoid,
+        Effect.catchTag(
+          "SqlError",
+          persistenceDefect("issues.store.markAgentChanged")
+        )
       ),
 
     snooze: ({ userId, ids, snooze }) =>

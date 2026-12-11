@@ -1233,6 +1233,14 @@ textarea.input {
   vertical-align: 0.15em;
 }
 
+/* An agent changed it through MCP: the dot turns into a diamond, so the
+   mark doesn't rest on color alone (ADR 0017). */
+:is(.issue-row, .board-card)[data-agent]
+  :is(.issue-title, .board-card-title)::before {
+  border-radius: 1px;
+  transform: rotate(45deg) scale(1.1);
+}
+
 .issue-status {
   width: 96px;
   font-size: var(--text-sm);

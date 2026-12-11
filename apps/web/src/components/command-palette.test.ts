@@ -47,6 +47,7 @@ const bank: Issue = {
   unread: false,
   snooze: Option.none(),
   staleSince: Option.none(),
+  changedByAgent: false,
 };
 
 const grouping: PalettePage = {

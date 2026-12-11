@@ -223,8 +223,17 @@ const assigneeChip = <M>(
  * itself is drawn by CSS from `data-unread`; this names it for a screen
  * reader.
  */
-const unreadLabel = <M>(h: Html.H<M>, issue: Issue) =>
-  issue.unread ? h.span.class("visually-hidden").children("Unread: ") : null;
+const unreadLabel = <M>(h: Html.H<M>, issue: Issue) => {
+  if (!issue.unread) {
+    return null;
+  }
+
+  return h.span
+    .class("visually-hidden")
+    .children(
+      issue.changedByAgent ? "Unread, changed by an agent: " : "Unread: "
+    );
+};
 
 /** Marks an Issue that is in today's Day Plan. */
 const plannedChip = <M>(
@@ -383,6 +392,7 @@ const issueList = <M>(
                 "data-focused": `${issue.id === props.focused}`,
                 "data-category": issue.status.category,
                 "data-unread": issue.unread ? "" : undefined,
+                "data-agent": issue.changedByAgent ? "" : undefined,
               })
           )
           .on("click", (event) => props.onClick(issue.id, rowClick(event)))
@@ -516,6 +526,9 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                               "data-focused": `${issue.id === props.focused}`,
                               "data-category": issue.status.category,
                               "data-unread": issue.unread ? "" : undefined,
+                              "data-agent": issue.changedByAgent
+                                ? ""
+                                : undefined,
                             })
                         )
                         .on("click", (event) =>

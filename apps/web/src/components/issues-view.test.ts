@@ -61,6 +61,7 @@ const issue = (
   unread: false,
   snooze: Option.none(),
   staleSince: Option.none(),
+  changedByAgent: false,
 });
 
 const [one, two, three, four] = [
@@ -377,6 +378,33 @@ describe("A stale Issue", () => {
             .loaded("sources", [])
             .expect(row(/ENG-1/u))
             .toHaveText(/Stale: Same Status since/u);
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("An Issue an agent changed", () => {
+  it("names the agent's mark on its unread row", () => {
+    const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [
+            { ...one, unread: true, changedByAgent: true },
+            { ...three, unread: true },
+          ])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(row(/ENG-1/u))
+            .toHaveAttribute("data-agent", "")
+            .expect(row(/ENG-1/u))
+            .toHaveText(/Unread, changed by an agent: Issue 1/u)
+            .expect(row(/ENG-3/u))
+            .toHaveText(/Unread: Issue 3/u);
         })
       )
     ).not.toThrow();

@@ -35,6 +35,7 @@ const issue = (n: number, category: Issue["status"]["category"]): Issue => ({
   unread: false,
   snooze: Option.none(),
   staleSince: Option.none(),
+  changedByAgent: false,
 });
 
 const done = issue(1, "done");

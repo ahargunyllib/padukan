@@ -79,6 +79,7 @@ const issue = (
   unread: false,
   snooze: Option.none(),
   staleSince: Option.none(),
+  changedByAgent: false,
   ...more,
 });
 

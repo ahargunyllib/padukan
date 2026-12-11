@@ -71,6 +71,7 @@ const stored: Issue = {
   unread: false,
   snooze: Option.none(),
   staleSince: Option.none(),
+  changedByAgent: false,
 };
 
 const failureTag = <A, E>(exit: Exit.Exit<A, E>): string => {
@@ -143,6 +144,7 @@ const run = async <A, E>(
     markSynced: unused,
     tracked: unused,
     markRead: unused,
+    markAgentChanged: unused,
     snooze: unused,
     commented: () => Effect.void,
     upsertChanged: ({ issues }) =>

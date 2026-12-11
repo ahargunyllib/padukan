@@ -247,6 +247,12 @@ const IssueKeys = Schema.Struct({
   issues: Schema.Array(Schema.Struct({ key: Schema.String })),
 });
 
+const ReadStates = Schema.Struct({
+  issues: Schema.Array(
+    Schema.Struct({ unread: Schema.Boolean, changedByAgent: Schema.Boolean })
+  ),
+});
+
 const PlannedIds = Schema.Struct({ issueIds: Schema.Array(Schema.String) });
 
 describe("MCP server", () => {
@@ -366,6 +372,46 @@ describe("MCP server", () => {
 
     expect(result.isError).toBeFalsy();
     expect(world.changed).toStrictEqual([inProgress]);
+    await world.dispose();
+  });
+
+  it("marks what an agent changed, for the User to read", async () => {
+    const world = await setup();
+    const secret = await Effect.runPromise(world.secretFor(me));
+
+    const listed = await Effect.runPromise(
+      world.withClient(secret, (client) =>
+        Effect.gen(function* () {
+          yield* call(client, "set_status", {
+            issueId: issueOf(1),
+            status: "in progress",
+          });
+
+          return yield* call(client, "list_issues", { view: "mine" });
+        })
+      )
+    );
+
+    expect(
+      Schema.decodeUnknownSync(ReadStates)(listed.structuredContent).issues
+    ).toStrictEqual([{ unread: true, changedByAgent: true }]);
+
+    const read = await Effect.runPromise(
+      world.withClient(secret, (client) =>
+        Effect.gen(function* () {
+          yield* call(client, "set_read", {
+            issueIds: [issueOf(1)],
+            unread: false,
+          });
+
+          return yield* call(client, "list_issues", { view: "mine" });
+        })
+      )
+    );
+
+    expect(
+      Schema.decodeUnknownSync(ReadStates)(read.structuredContent).issues
+    ).toStrictEqual([{ unread: false, changedByAgent: false }]);
     await world.dispose();
   });
 

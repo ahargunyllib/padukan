@@ -99,6 +99,7 @@ const run = async (world: World) => {
     listSources: unused,
     sourceRef: unused,
     markRead: unused,
+    markAgentChanged: unused,
     snooze: unused,
     commented: unused,
     syncState: () =>
