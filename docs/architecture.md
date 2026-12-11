@@ -95,6 +95,8 @@ HTTP handlers (HttpApiBuilder)
     → DayPlans Store (day_plan_entry joined to issue)
   → AccessTokensApi.list | create | revoke
     → AccessTokens (access_token)
+  → SavedViewsApi.list | create | delete
+    → SavedViews Store (saved_view)
 
 MCP (POST /mcp, McpServer.layerHttpRequestScoped)
   → Authenticate middleware: AccessTokens.verify, Allowlist.check → McpUser
@@ -196,6 +198,11 @@ native_comment                               Comments on Native Issues only
 day_plan_entry
   user_id, plan_date (YYYY-MM-DD, user's timezone), issue_id, position
   PRIMARY KEY (user_id, plan_date, issue_id)
+
+saved_view                                   a Saved View (ADR 0015)
+  id, user_id, name, base ("mine"|"unassigned"|"source"), source_id (nullable, ON DELETE CASCADE)
+  filters (json), search, created_at
+  INDEX (user_id)
 ```
 
 - Comments from external Providers are **not** stored. They are fetched live when the detail panel opens, which keeps D1 writes low. The pull reads only each Issue's newest Comment: its time and whether the Identity wrote it ([ADR 0012](./adr/0012-unread-issues.md)).

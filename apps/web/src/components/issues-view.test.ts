@@ -36,6 +36,7 @@ import { AppRoute } from "#routes";
 import type { IssuesRoute } from "#routes";
 
 import { IssuesViewEvents, IssuesViewNoDeps } from "./issues-view.ts";
+import { SaveViewDialog, SaveViewEvents } from "./save-view-dialog.ts";
 import { WrapUpDialog, WrapUpEvents } from "./wrap-up-dialog.ts";
 
 const today = PlanDate.make("2026-12-11");
@@ -350,6 +351,58 @@ describe("Wrapping up the day", () => {
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(Locator.text("Moved 1 Issue to Saturday."))
             .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Saving a View", () => {
+  it("opens the dialog from a filtered View, and says where it went", () => {
+    const urgent = AppRoute.MyIssues({
+      params: {},
+      search: { priority: ["urgent"] },
+    });
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(urgent));
+          s.loaded("issues", [one])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .click(HtmlLocator.role("button", { name: "Save View" }))
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
+            .childEmit(
+              SaveViewDialog,
+              "save-view",
+              SaveViewEvents.Saved({ name: "Urgent" })
+            )
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .resolve(RestoreFocus, Component.noop)
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(Locator.text("Saved the View Urgent. It’s in the sidebar."))
+            .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("asks for a Filter before saving an unfiltered View", () => {
+    const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(HtmlLocator.role("button", { name: "Save View" }))
+            .toHaveCount(0);
         })
       )
     ).not.toThrow();

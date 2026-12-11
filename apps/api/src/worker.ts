@@ -18,6 +18,7 @@ import * as Providers from "./modules/connections/providers";
 import * as DayPlans from "./modules/day-plans/day-plans";
 import * as Issues from "./modules/issues/issues";
 import * as Mcp from "./modules/mcp/server";
+import * as SavedViews from "./modules/saved-views/saved-views";
 import { workerPaths } from "./worker-paths";
 
 export const Database = Cloudflare.D1.Database("Database", {
@@ -75,7 +76,12 @@ export default Cloudflare.Worker(
           Providers.fakeRoutes(connectionsOptions.providers)
         ).pipe(
           Layer.provide(Auth.layerWithOptions(authOptions)),
-          Layer.provide([Issues.layer, DayPlans.layer, AccessTokens.layer]),
+          Layer.provide([
+            Issues.layer,
+            DayPlans.layer,
+            AccessTokens.layer,
+            SavedViews.layer,
+          ]),
           Layer.provide(Connections.layerWithOptions(connectionsOptions)),
           Layer.provide([
             HttpPlatform.layer,

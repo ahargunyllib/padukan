@@ -50,6 +50,7 @@ import {
 } from "#components/issue-layouts";
 import { IssuePanel } from "#components/issue-panel";
 import { IssuePreview } from "#components/issue-preview";
+import { SaveViewDialog } from "#components/save-view-dialog";
 import { StatusMenu } from "#components/status-menu";
 import { WrapUpDialog } from "#components/wrap-up-dialog";
 import {
@@ -107,6 +108,7 @@ import {
   valueLabel,
 } from "#domain/issue-view";
 import { providerNames } from "#domain/provider";
+import { viewToSave } from "#domain/saved-view";
 import type { Shortcut } from "#domain/shortcut";
 import { ModKey, shortcuts } from "#domain/shortcut";
 import {
@@ -148,7 +150,8 @@ import { AppRoute, IssuesRoute } from "#routes";
  * Issue.
  * `plan` adds to today's Day Plan or takes out; `moveUp`, `moveDown` and
  * `carryOver` act in Today only, and so do `planDue`, which adds every due
- * Issue, and `wrapUp`, which opens the end-of-day review. `select` adds the focused Issue to the
+ * Issue, and `wrapUp`, which opens the end-of-day review. `saveView` asks
+ * for a name to save the View's Filter and search under (ADR 0015). `select` adds the focused Issue to the
  * selection or takes it out; `selectGroup` does so for its whole group.
  * `copyLink` copies the Issue's page in its Provider, and `refresh` reads
  * the Issue from its Provider now. `read` marks the targets read, or unread
@@ -176,6 +179,7 @@ export const IssueAction = Schema.Literals([
   "carryOver",
   "planDue",
   "wrapUp",
+  "saveView",
   "filter",
   "search",
   "clearFilters",
@@ -304,6 +308,7 @@ const Menu = Schema.Literals([
   "snooze",
   "remind",
   "wrapUp",
+  "saveView",
 ]);
 
 /** The display Select that is open, if any. */
@@ -366,6 +371,8 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   Snoozed: { text: Schema.String },
   /** The wrap-up moved the unfinished Issues; `text` says where. */
   WrappedUp: { text: Schema.String },
+  /** The View is saved under `name`. */
+  SavedView: { name: Schema.String },
   FailedSnooze: { full: Schema.Boolean },
   OpenedIssueMenu: { rowId: Schema.NullOr(Schema.String) },
   EnteredHint: { hint: Hint },
@@ -1030,6 +1037,10 @@ const dropIssueParam = (route: IssuesRoute) =>
         ),
       ]
     : [];
+
+/** The search a View's link carries in `?q=`, as a Saved View's does. */
+const searchParam = (route: IssuesRoute): string | undefined =>
+  route._tag === "Today" ? undefined : route.search.q;
 
 /** The `issue` param a Source View was opened with, if any. */
 const issueParam = (route: IssuesRoute): IssueToOpen | null =>
@@ -2573,6 +2584,94 @@ const leftoverOffer = <M>(
     );
 };
 
+/**
+ * After the filter chips: "Clear filters" and, where the View can be saved,
+ * "Save View" (ADR 0015).
+ */
+const filterActions = (
+  h: Html.H<typeof IssuesViewMessage.Type>,
+  saveable: boolean,
+  filtered: boolean
+) => [
+  filtered
+    ? h.button
+        .class("link-button")
+        .attr("type", "button")
+        .on("click", Message.ClickedClearFilters())
+        .children("Clear filters")
+    : null,
+  saveable
+    ? h.button
+        .class("link-button")
+        .attrs({ type: "button", "aria-haspopup": "dialog" })
+        .on("click", Message.Requested({ action: "saveView" }))
+        .children("Save View")
+    : null,
+];
+
+/** The Save View dialog, while it is open. */
+const saveViewOverlay = (
+  h: Html.H<typeof IssuesViewMessage.Type>,
+  options: {
+    readonly menu: typeof Menu.Type;
+    readonly route: IssuesRoute;
+    readonly query: string;
+    readonly title: string;
+  }
+) => {
+  const view =
+    options.menu === "saveView"
+      ? viewToSave(options.route, options.query)
+      : null;
+
+  if (view === null) {
+    return null;
+  }
+
+  return Backdrop(
+    h,
+    undefined,
+    SaveViewDialog(h, {
+      key: "save-view",
+      props: { view, suggested: options.title },
+      onEmit: {
+        Closed: () => Message.ClosedMenu(),
+        Saved: ({ name }) => Message.SavedView({ name }),
+      },
+    })
+  );
+};
+
+/** The Actions that open a dialog over the View. */
+const DialogAction = Schema.Literals(["saveView", "wrapUp"]);
+
+const isDialogAction = Schema.is(DialogAction);
+
+/**
+ * The dialog a dialog Action opens, or a notice saying why it doesn't:
+ * the wrap-up works in Today only, and saving needs a View a Saved View can
+ * narrow, with a Filter or a search to keep.
+ */
+const dialogStep = (
+  action: typeof DialogAction.Type,
+  route: IssuesRoute,
+  query: string
+): { readonly menu: typeof Menu.Type } | { readonly notice: string | null } => {
+  if (action === "wrapUp") {
+    return route._tag === "Today" ? { menu: "wrapUp" } : { notice: null };
+  }
+
+  if (viewToSave(route, query) === null) {
+    return {
+      notice: "Only My Issues, Unassigned and a Source’s View can be saved.",
+    };
+  }
+
+  return hasFilters(filtersOf(route, query))
+    ? { menu: "saveView" }
+    : { notice: "Filter or search the View first, then save it." };
+};
+
 /** Today's "Wrap up" button, beside the date: `⇧W`. */
 const wrapUpButton = (h: Html.H<typeof IssuesViewMessage.Type>, mod: ModKey) =>
   h.button
@@ -2883,7 +2982,7 @@ export const IssuesViewNoDeps = Html.component({
       snoozeText: "",
       selected: [],
       anchor: null,
-      query: "",
+      query: searchParam($.props.route) ?? "",
       pages: {},
       following: false,
       notice: null,
@@ -2903,6 +3002,11 @@ export const IssuesViewNoDeps = Html.component({
         issueId: props.reveal.issueId,
         sourceId: props.reveal.sourceId,
       });
+    }
+
+    // A link with `?q=`, such as a Saved View's, sets the search.
+    if (searchParam(props.route) !== searchParam(previous.route)) {
+      return Message.TypedSearch({ text: searchParam(props.route) ?? "" });
     }
 
     const target = issueParam(props.route);
@@ -3094,6 +3198,16 @@ export const IssuesViewNoDeps = Html.component({
         );
       }
 
+      if (isDialogAction(action)) {
+        const step = dialogStep(action, $.props.route, $.model.query);
+
+        return "notice" in step
+          ? $.evolve(step)
+          : $.evolve({ menu: step.menu, select: "none" }).emit(
+              ...menuChange($.model.menu, step.menu)
+            );
+      }
+
       if (isPlanAction(action)) {
         const data = viewData(
           $.queries,
@@ -3131,14 +3245,6 @@ export const IssuesViewNoDeps = Html.component({
             : $.evolve({ menu: "filter", select: "none" }).emit(
                 ...menuChange($.model.menu, "filter")
               );
-        }
-
-        case "wrapUp": {
-          return $.props.route._tag === "Today"
-            ? $.evolve({ menu: "wrapUp", select: "none" }).emit(
-                ...menuChange($.model.menu, "wrapUp")
-              )
-            : $.model;
         }
 
         case "search": {
@@ -3675,6 +3781,17 @@ export const IssuesViewNoDeps = Html.component({
         flash: { seq: $.model.flashSeq + 1, text },
         flashSeq: $.model.flashSeq + 1,
       }),
+    SavedView: ($, { name }) =>
+      $.evolve({
+        menu: "none",
+        flash: {
+          seq: $.model.flashSeq + 1,
+          text: `Saved the View ${name}. It’s in the sidebar.`,
+        },
+        flashSeq: $.model.flashSeq + 1,
+      })
+        .emit(...menuChange($.model.menu, "none"))
+        .run(...afterMenu),
     WrappedUp: ($, { text }) =>
       $.evolve({
         menu: "none",
@@ -4162,13 +4279,7 @@ export const IssuesViewNoDeps = Html.component({
             ).on("click", Message.RemovedFilter({ field }))
           )
       ),
-      filtered
-        ? h.button
-            .class("link-button")
-            .attr("type", "button")
-            .on("click", Message.ClickedClearFilters())
-            .children("Clear filters")
-        : null
+      ...filterActions(h, filtered && viewToSave(route, "") !== null, filtered)
     );
 
     const layoutProps = {
@@ -4363,6 +4474,12 @@ export const IssuesViewNoDeps = Html.component({
           targets: model.snoozeTargets,
           typed: model.snoozeText,
           today: h.props.today,
+        }),
+        saveViewOverlay(h, {
+          menu: model.menu,
+          route,
+          query: model.query,
+          title: viewTitle(route, source),
         }),
         wrapUpOverlay(h, {
           menu: model.menu,

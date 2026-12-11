@@ -6,6 +6,7 @@ import { ConnectionsApiGroup } from "./connections";
 import { DayPlansApiGroup } from "./day-plans";
 import { IssuesApiGroup } from "./issues";
 import { RequestValidation } from "./request-validation";
+import { SavedViewsApiGroup } from "./saved-views";
 import { SystemApiGroup } from "./system";
 
 export * from "./access-tokens";
@@ -20,6 +21,8 @@ export * from "./issues";
 
 export * from "./request-validation";
 
+export * from "./saved-views";
+
 export * from "./system";
 
 export class Api extends HttpApi.make("Api")
@@ -29,4 +32,5 @@ export class Api extends HttpApi.make("Api")
   .add(IssuesApiGroup)
   .add(DayPlansApiGroup)
   .add(AccessTokensApiGroup)
+  .add(SavedViewsApiGroup)
   .middleware(RequestValidation) {}

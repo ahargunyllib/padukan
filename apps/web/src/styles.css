@@ -648,6 +648,49 @@ textarea.input {
 }
 
 /* Followed Sources, under the Views. Shown once a Source is followed. */
+.saved-view {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.saved-view .view-link {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: 28px;
+}
+
+/* Shown on hover or focus, so the names keep the room. */
+.saved-view-delete {
+  position: absolute;
+  inset-inline-end: 4px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.saved-view-delete::before {
+  content: "×";
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
+.saved-view:hover .saved-view-delete,
+.saved-view-delete:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .saved-view-delete {
+    opacity: 1;
+  }
+}
+
 .sidebar-sources:empty {
   display: none;
 }

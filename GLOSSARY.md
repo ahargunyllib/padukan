@@ -46,6 +46,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **View**: A saved way of listing **Issues** across all **Connections**. The built-in **Views** are My Issues, Unassigned, Source, Today, Needs reply and Snoozed. _Avoid_: Filter, page, tab
 
+**Saved View**: A **View** the **User** named and kept: a base **View** (My Issues, Unassigned or a **Source**), its **Filter** and its search. It is saved per **User**, shows in the sidebar and the command palette, and doesn't keep the **Display**. _Avoid_: Custom view, smart list, bookmark, favorite
+
 **Display**: How a **View** is drawn: its layout (List or Board), what it is grouped by, what it is ordered by and which List groups are collapsed. It is saved per browser, not per **User**. _Avoid_: View settings, layout mode
 
 **Filter**: A narrowing of a **View** to some values of **Status Category**, **Status**, **Priority**, **Connection** or **Source**. It lives in the URL. _Avoid_: Query, view
