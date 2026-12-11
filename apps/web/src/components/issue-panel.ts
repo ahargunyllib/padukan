@@ -244,20 +244,25 @@ export const IssuePanelNoDeps = Html.component({
             .children("Close", h.kbd.children("Esc"))
         ),
         h.h2.class("issue-panel-title").children(
-          withHint(
-            h.a.attrs({
-              href: issue.url,
-              target: "_blank",
-              rel: "noopener noreferrer external",
-            }),
-            hint(
-              "hint-panel-title",
-              `Open in ${h.props.providerName} (new tab)`,
-              shortcuts.open.keys,
-              "bottom"
-            ),
-            hintEvents
-          ).children(issue.title)
+          Option.match(issue.url, {
+            // A Native Issue lives only in Padukan.
+            onNone: () => issue.title,
+            onSome: (url) =>
+              withHint(
+                h.a.attrs({
+                  href: url,
+                  target: "_blank",
+                  rel: "noopener noreferrer external",
+                }),
+                hint(
+                  "hint-panel-title",
+                  `Open in ${h.props.providerName} (new tab)`,
+                  shortcuts.open.keys,
+                  "bottom"
+                ),
+                hintEvents
+              ).children(issue.title),
+          })
         ),
         h.div
           .class("issue-panel-actions")
@@ -284,13 +289,15 @@ export const IssuePanelNoDeps = Html.component({
               h.props.mod,
               Message.ClickedAction({ action: "assign" })
             ),
-            actionButton(
-              h,
-              `Open in ${h.props.providerName}`,
-              shortcuts.open.keys,
-              h.props.mod,
-              Message.ClickedAction({ action: "open" })
-            )
+            Option.isSome(issue.url)
+              ? actionButton(
+                  h,
+                  `Open in ${h.props.providerName}`,
+                  shortcuts.open.keys,
+                  h.props.mod,
+                  Message.ClickedAction({ action: "open" })
+                )
+              : null
           ),
         h.dl.class("issue-properties").children(
           property(

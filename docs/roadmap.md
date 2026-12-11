@@ -20,30 +20,30 @@ Each milestone ends with something usable every day. Don't start the next one un
 - ~~Actions: change Status, Comment (read and add), create Issue.~~ Done.
 - ~~Keyboard shell: palette, `j`/`k`, `s`, `m`, `c`, `o`, `Enter`, `Esc`, focus restoration, optimistic updates with revert.~~ Done. `⌘C` and `r` are not built yet ([#12](https://github.com/ahargunyllib/padukan/issues/12)).
 - ~~Measure CPU time per sync request against the 10 ms limit.~~ Done: a warm sync costs 2–4 ms; the first request in a new isolate costs 28–116 ms on any path ([CPU time per request](./engineering/cpu.md), [#15](https://github.com/ahargunyllib/padukan/issues/15)).
-- **Exit:** for one week, I use it instead of opening Linear to find and update my work, across 2+ workspaces.
+- ~~**Exit:** for one week, I use it instead of opening Linear to find and update my work, across 2+ workspaces.~~ Done.
 
 ## M2: Seeing more than "mine"
 
 - ~~Sources page: list every Source per Connection, follow or unfollow.~~ Done: `g s`, with `Space` to follow. Sync pulls every Issue in a Followed Source.
 - ~~Unassigned and Source Views. Filters by Connection, Source and Status Category. `/` search.~~ Done: `g u` and one View per Source, with the same layouts, grouping, ordering and filters as My Issues.
-- **Exit:** I can triage issues that aren't assigned to me yet in my Followed Linear teams.
+- ~~**Exit:** I can triage issues that aren't assigned to me yet in my Followed Linear teams.~~ Done.
 
 ## M3: GitHub Issues
 
 - ~~GitHub App with the Issues permission. One Connection per installation.~~ Done. One grant connects every account where the app is installed. Built against a fake GitHub until the app exists ([ADR 0008](./adr/0008-fake-github-until-the-github-app-exists.md)).
 - ~~Open/closed with `state_reason`.~~ Done: Open, Closed, Not planned and Duplicate. Native issue statuses are still in public preview, so they wait ([Providers](./providers.md#github-issues-m3)).
-- **Exit:** issues assigned to me on GitHub repos appear in My Issues and I can close or comment on them.
+- ~~**Exit:** issues assigned to me on GitHub repos appear in My Issues and I can close or comment on them.~~ Done.
 
 ## M4: Today (Day Plan)
 
 - ~~Today View: add with `t`, reorder with `⌥↑`/`⌥↓`, carry over unfinished Issues with `⇧T`.~~ Done: `g t`. `t` works in every View, and a planned Issue is marked "Today" there.
 - ~~Live Status shown on planned Issues.~~ Done: Today reads each Issue's synced Status, and a Status change shows at once.
-- **Exit:** I start each day by building a Day Plan in Padukan.
+- ~~**Exit:** I start each day by building a Day Plan in Padukan.~~ Done.
 
 ## M5: Native tracker
 
-- One automatic Native Connection with a single list: title, notes, Todo/Done, comments.
-- Native Issues appear in My Issues and can be added to a Day Plan.
+- ~~One automatic Native Connection with a single list: title, notes, Todo/Done, comments.~~ Done: every User has a "Personal" list in a Native Connection, made at sign-in and by migration for existing Users. Create with `c`, keyed `P-1`, `P-2`, …
+- ~~Native Issues appear in My Issues and can be added to a Day Plan.~~ Done: Native goes through the same Provider interface, sync and Actions as Linear and GitHub ([ADR 0003](./adr/0003-native-tracker-is-a-provider.md)).
 - **Exit:** personal to-dos live here instead of a separate app.
 
 ## Outside the milestones

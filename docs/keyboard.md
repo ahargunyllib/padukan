@@ -45,7 +45,7 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`
 | `a` | Assign to me or unassign (the Selection, if any) |
 | `m` | Write a Comment (`⌘Enter` sends it) |
 | `t` | Add to or remove from today's Day Plan (the Selection, if any) |
-| `o` | Open in Provider (new tab) |
+| `o` | Open in Provider (new tab). A Native Issue has no page outside Padukan |
 | `z` | Undo or retry the last Status or assignee change |
 | `⌘C` | Copy the Issue link |
 | `r` | Refresh this Issue from its Provider |

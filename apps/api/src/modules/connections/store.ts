@@ -27,6 +27,16 @@ export const CredentialRow = Schema.Struct({
 
 export type CredentialRow = typeof CredentialRow.Type;
 
+/** A Connection without a Credential, as TokenService needs it. */
+export const OwnConnectionRow = Schema.Struct({
+  connectionId: ConnectionId,
+  provider: ProviderId,
+  externalAccountId: Schema.String,
+  identityExternalId: Schema.String,
+});
+
+export type OwnConnectionRow = typeof OwnConnectionRow.Type;
+
 export interface SealedTokens {
   readonly accessTokenEnc: string;
   readonly refreshTokenEnc: Option.Option<string>;
@@ -101,6 +111,13 @@ export interface StoreShape {
     readonly connectionId: ConnectionId;
   }) => Effect.Effect<CredentialRow, ConnectionNotFound>;
   /**
+   * A Connection with no Credential, such as the Native one: Padukan is its
+   * Provider, so there is no token to hold.
+   */
+  readonly withoutCredential: (input: {
+    readonly connectionId: ConnectionId;
+  }) => Effect.Effect<OwnConnectionRow, ConnectionNotFound>;
+  /**
    * Writes refreshed tokens only if nobody else did since `tokenVersion`.
    * Returns false when another request won the race.
    */
@@ -139,6 +156,8 @@ export const make = Effect.gen(function* () {
   const decodeCredential = Schema.decodeUnknownEffect(
     Schema.Array(CredentialRow)
   );
+
+  const decodeOwn = Schema.decodeUnknownEffect(Schema.Array(OwnConnectionRow));
 
   const now = Effect.map(DateTime.now, DateTime.formatIso);
 
@@ -286,8 +305,11 @@ export const make = Effect.gen(function* () {
 
     remove: ({ userId, id }) =>
       Effect.gen(function* () {
+        // A Connection without a Credential (Native) is Padukan's own. It
+        // can't be disconnected, so it isn't found here.
         const rows = yield* d1<{ credentialId: string | null }>`
           DELETE FROM connection WHERE user_id = ${userId} AND id = ${id}
+            AND credential_id IS NOT NULL
           RETURNING credential_id`;
 
         const [row] = rows;
@@ -342,6 +364,23 @@ export const make = Effect.gen(function* () {
         Effect.catchTags({
           SqlError: persistenceDefect("connections.store.credential"),
           SchemaError: persistenceDefect("connections.store.credential"),
+        }),
+        Effect.flatMap((rows) =>
+          rows[0] === undefined
+            ? Effect.fail(ConnectionNotFound.make())
+            : Effect.succeed(rows[0])
+        )
+      ),
+
+    withoutCredential: ({ connectionId }) =>
+      d1`SELECT id AS connection_id, provider, external_account_id,
+            identity_external_id
+          FROM connection
+          WHERE id = ${connectionId} AND credential_id IS NULL`.pipe(
+        Effect.flatMap(decodeOwn),
+        Effect.catchTags({
+          SqlError: persistenceDefect("connections.store.withoutCredential"),
+          SchemaError: persistenceDefect("connections.store.withoutCredential"),
         }),
         Effect.flatMap((rows) =>
           rows[0] === undefined

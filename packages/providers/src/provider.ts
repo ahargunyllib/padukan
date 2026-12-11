@@ -59,7 +59,8 @@ export interface ProviderIssue {
   readonly sourceExternalId: string;
   readonly key: string;
   readonly title: string;
-  readonly url: string;
+  /** Its page in the Provider. Native Issues live only in Padukan. */
+  readonly url: Option.Option<string>;
   readonly status: ProviderStatus;
   readonly assigneeExternalId: Option.Option<string>;
   readonly priority: Option.Option<number>;

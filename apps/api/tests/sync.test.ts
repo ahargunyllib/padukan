@@ -26,7 +26,7 @@ const issueAt = (n: number, minute: number): ProviderIssue => ({
   sourceExternalId: "team",
   key: `ENG-${n}`,
   title: `Issue ${n}`,
-  url: `https://linear.app/x/issue/ENG-${n}`,
+  url: Option.some(`https://linear.app/x/issue/ENG-${n}`),
   status: {
     externalId: "todo",
     name: "Todo",
@@ -135,6 +135,7 @@ const run = async (world: World) => {
     remove: unused,
     replaceSources: unused,
     credential: unused,
+    withoutCredential: unused,
     swapTokens: unused,
     markNeedsReconnect: unused,
   };

@@ -59,7 +59,7 @@ const issue = (
   sourceName: "Engineering",
   key: `ENG-${n}`,
   title: `Issue ${n}`,
-  url: "https://linear.app",
+  url: Option.some("https://linear.app"),
   status: {
     externalId: `s${position}`,
     name: `S${position}`,

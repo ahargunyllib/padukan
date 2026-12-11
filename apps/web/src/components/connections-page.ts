@@ -9,12 +9,13 @@ import { ListConnections } from "#api/queries/list-connections";
 import { ListIssues, myIssuesArgs } from "#api/queries/list-issues";
 import {
   accountNames,
-  connectableProviders,
   connectionHints,
   connectHref,
   installHref,
   installLabels,
+  isConnectable,
   providerNames,
+  providerOrder,
 } from "#domain/provider";
 import { isOpenCategory } from "#domain/status";
 import { AppRoute } from "#routes";
@@ -146,20 +147,22 @@ export const ConnectionsPageNoDeps = Html.component({
               .class("page-section-title")
               .attr("id", `connections-${provider}`)
               .children(providerNames[provider]),
-            h.div.class("page-section-actions").children(
-              Option.match(installLabels[provider], {
-                onNone: () => null,
-                onSome: (label) =>
+            isConnectable(provider)
+              ? h.div.class("page-section-actions").children(
+                  Option.match(installLabels[provider], {
+                    onNone: () => null,
+                    onSome: (label) =>
+                      h.a
+                        .class("button button-quiet")
+                        .attrs({ href: installHref(provider), rel: "external" })
+                        .children(label),
+                  }),
                   h.a
-                    .class("button button-quiet")
-                    .attrs({ href: installHref(provider), rel: "external" })
-                    .children(label),
-              }),
-              h.a
-                .class("button")
-                .attrs({ href: connectHref(provider), rel: "external" })
-                .children(`Connect a ${accountNames[provider]}`)
-            )
+                    .class("button")
+                    .attrs({ href: connectHref(provider), rel: "external" })
+                    .children(`Connect a ${accountNames[provider]}`)
+                )
+              : null
           ),
           h.p
             .class("muted page-section-hint")
@@ -215,7 +218,7 @@ export const ConnectionsPageNoDeps = Html.component({
               .attr("role", "alert")
               .children("Couldn't load your Connections. Reload to try again.")
           : null,
-        connectableProviders.map(group)
+        providerOrder.map(group)
       );
   },
 });

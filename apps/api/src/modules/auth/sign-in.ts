@@ -7,6 +7,7 @@ import { GoogleSubject, User, UserId } from "@padukan/domain";
 import { Context, DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import * as NativeConnection from "../native/native-connection";
 import * as Allowlist from "./allowlist";
 import type { GoogleIdentity } from "./google-sign-in";
 import * as Sessions from "./sessions";
@@ -33,6 +34,7 @@ export const make = Effect.gen(function* () {
   const store = yield* Store.Store;
   const sessions = yield* Sessions.Sessions;
   const secureRandom = yield* SecureRandom.SecureRandom;
+  const native = yield* NativeConnection.NativeConnection;
 
   const findOrCreateUser = Effect.fn("sign-in.findOrCreateUser")(function* (
     identity: GoogleIdentity
@@ -69,6 +71,8 @@ export const make = Effect.gen(function* () {
       yield* allowlist.check({ email: input.identity.email });
 
       const user = yield* findOrCreateUser(input.identity);
+      // Every User has the Native tracker, including Users from before it.
+      yield* native.ensure({ userId: user.id, name: user.name });
 
       return yield* sessions.create({ userId: user.id });
     }),

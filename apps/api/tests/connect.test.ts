@@ -39,6 +39,7 @@ const memoryStore = () => {
     rename: unused,
     remove: unused,
     credential: unused,
+    withoutCredential: unused,
     swapTokens: unused,
     markNeedsReconnect: unused,
     findByAccount: ({ externalAccountId }) =>

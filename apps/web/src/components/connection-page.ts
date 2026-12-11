@@ -13,7 +13,7 @@ import { ListSources } from "#api/queries/list-sources";
 import { RenameConnection } from "#api/rename-connection";
 import { SyncConnectionNow } from "#api/sync-connection";
 import { openCategories } from "#domain/issue-view";
-import { connectHref, providerNames } from "#domain/provider";
+import { connectHref, isConnectable, providerNames } from "#domain/provider";
 import { categoryLabels, isOpenCategory } from "#domain/status";
 import { AppRoute } from "#routes";
 import type { MyIssuesRoute } from "#routes";
@@ -52,6 +52,15 @@ const renameKeys = HtmlKeyboard.shortcuts([
 ]);
 
 const decodeLabel = Schema.decodeUnknownOption(ConnectionLabel);
+
+/** Which account the Connection is, under its title. */
+const ledeOf = (connection: Connection) => {
+  const provider = providerNames[connection.provider];
+
+  return isConnectable(connection.provider)
+    ? `${provider} workspace ${connection.displayName}, signed in as ${connection.identityName}.`
+    : `Your own list in ${provider}, for ${connection.identityName}. Add to it with c.`;
+};
 
 const syncedText = (connection: Connection) =>
   Option.match(connection.lastSyncedAt, {
@@ -316,15 +325,24 @@ export const ConnectionPageNoDeps = Html.component({
                 .children("Cancel")
             );
 
+    // The Native Connection has no sign-in to renew and can't be disconnected.
+    const connectable = Option.liftPredicate(
+      connection.provider,
+      isConnectable
+    );
+
+    const reconnect = Option.map(
+      Option.filter(connectable, () => needsReconnect),
+      (id) =>
+        h.a
+          .class("button button-primary")
+          .attrs({ href: connectHref(id), rel: "external" })
+          .children("Reconnect")
+    );
+
     const actions = h.div.class("connection-actions").children(
-      needsReconnect
-        ? h.a
-            .class("button button-primary")
-            .attrs({
-              href: connectHref(connection.provider),
-              rel: "external",
-            })
-            .children("Reconnect")
+      Option.isSome(reconnect)
+        ? reconnect.value
         : h.button
             .class("button")
             .attrs({
@@ -340,11 +358,13 @@ export const ConnectionPageNoDeps = Html.component({
             .on("click", Message.ClickedRename())
             .children("Rename")
         : null,
-      h.button
-        .class("button button-quiet")
-        .attr("type", "button")
-        .on("click", Message.ClickedDisconnect())
-        .children("Disconnect")
+      Option.isSome(connectable)
+        ? h.button
+            .class("button button-quiet")
+            .attr("type", "button")
+            .on("click", Message.ClickedDisconnect())
+            .children("Disconnect")
+        : null
     );
 
     return page([
@@ -354,11 +374,7 @@ export const ConnectionPageNoDeps = Html.component({
           back,
           h.div.class("connection-heading").children(title, actions)
         ),
-      h.p
-        .class("view-lede")
-        .children(
-          `${provider} workspace ${connection.displayName}, signed in as ${connection.identityName}.`
-        ),
+      h.p.class("view-lede").children(ledeOf(connection)),
       model.confirming
         ? h.div
             .class("confirm")

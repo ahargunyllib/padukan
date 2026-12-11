@@ -52,7 +52,8 @@ export const Issue = Schema.Struct({
   sourceName: Schema.String,
   key: Schema.String,
   title: Schema.String,
-  url: Schema.String,
+  /** Its page in the Provider. A Native Issue has none. */
+  url: Schema.OptionFromNullOr(Schema.String),
   status: Status,
   assignee: Assignee,
   priority: Schema.OptionFromNullOr(Schema.Finite),

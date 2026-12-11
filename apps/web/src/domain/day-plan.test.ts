@@ -30,7 +30,7 @@ const issue = (issueId: IssueId): Issue => ({
   sourceName: "Engineering",
   key: `ENG-${issueId.slice(-1)}`,
   title: "An Issue",
-  url: "https://linear.app",
+  url: Option.some("https://linear.app"),
   status: { externalId: "todo", name: "Todo", category: "todo", position: 1 },
   assignee: "identity",
   priority: Option.none(),

@@ -31,7 +31,7 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
 - **Routing.** A request for a file in `apps/web/dist` gets the file. The Worker runs first for `/health`, `/auth/*`, `/api/*`, `/mcp`, `/connections/*/authorize`, `/connections/*/install` and `/connections/*/callback`. Any other path gets the app's `index.html`, and the app routes on the client. JSON endpoints live under `/api/`.
-- **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection. One GitHub grant reaches every account where the app is installed, so one callback can save several Connections. They share one Credential. A grant that reaches no account opens the Provider's install page when it has one (`Provider.installUrl`, GitHub), and otherwise redirects with `?connectError=no_account`.
+- **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection. One GitHub grant reaches every account where the app is installed, so one callback can save several Connections. They share one Credential. A grant that reaches no account opens the Provider's install page when it has one (`Provider.installUrl`, GitHub), and otherwise redirects with `?connectError=no_account`. `:provider` is Linear or GitHub only. The Native Connection is never connected: sign-in makes it for every User, and it can't be disconnected.
 - **MCP.** `POST /mcp` is Padukan's MCP server, for agents such as Claude Code. A client signs in with an Access Token as `Authorization: Bearer <token>`; without a valid one it gets 401. It speaks the sessionless MCP revision `2026-07-28` through Effect's `McpServer.layerHttpRequestScoped`, so each request runs on its own in whichever isolate answers it. Its tools call the same Stores and Actions as the HTTP handlers, so a new Action on an Issue also needs a tool in `apps/api/src/modules/mcp/tools.ts`. See [ADR 0009](./adr/0009-mcp-server-with-access-tokens.md).
 - **Which Linear.** `LINEAR_PROVIDER=fake` runs the real Linear Provider over a fake `HttpClient` with sample workspaces; `linear` talks to Linear. See [ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md).
 - **Which GitHub.** `GITHUB_PROVIDER=fake` (the default) runs the real GitHub Provider over a fake `HttpClient` with two sample accounts; `github` talks to GitHub through the Padukan GitHub App. See [ADR 0008](./adr/0008-fake-github-until-the-github-app-exists.md).
@@ -67,10 +67,10 @@ apps/
 packages/
   domain/              Schemas and tagged errors: User, Issue, Connection, Source, Status
   api/                 The HttpApi definition, shared by the Worker and the web app
-  providers/           Provider interface + linear/, jira/, github/, trello/, native/ (from M1)
+  providers/           Provider interface + linear/, jira/, github/, trello/ (from M1)
 ```
 
-`packages/api` owns the `HttpApi` definition, so the web app gets a typed client from `HttpApiClient`, and Effect UI queries and Commands from `UiHttpApi`, with no code generation. Repositories live next to the module that uses them in `apps/api/src/modules/`, as `auth/store.ts` does, instead of a separate `packages/db`.
+`packages/api` owns the `HttpApi` definition, so the web app gets a typed client from `HttpApiClient`, and Effect UI queries and Commands from `UiHttpApi`, with no code generation. Repositories live next to the module that uses them in `apps/api/src/modules/`, as `auth/store.ts` does, instead of a separate `packages/db`. The Native Provider is a repository over D1, so it lives there too, in `apps/api/src/modules/native/`.
 
 ## Call graph
 
@@ -180,8 +180,13 @@ issue
 status_map                                  Trello lists → Status Category, user-editable
   source_id, status_external_id, status_category
 
-native_comment                               comments on Native Issues only
-  id, issue_id, body, created_at
+native_issue                                 the Native Provider's own Issues (its truth; `issue` holds the copy)
+  id, user_id, number (key P-<number>), title, notes (nullable), done (bool), assigned (bool)
+  created_at, updated_at
+  UNIQUE (user_id, number)
+
+native_comment                               Comments on Native Issues only
+  id, native_issue_id, body, created_at
 
 day_plan_entry
   user_id, plan_date (YYYY-MM-DD, user's timezone), issue_id, position
@@ -190,7 +195,8 @@ day_plan_entry
 
 - Comments from external Providers are **not** stored. They are fetched live when the detail panel opens, which keeps D1 writes low.
 - Tokens live in `credential`, not `connection`. One Jira grant covers several sites, and one GitHub user token covers several installations. Each site or installation is its own Connection, but they share one rotating refresh token. If that token were copied into each Connection row, the first refresh would invalidate all the other copies. A Linear Credential backs exactly one Connection.
-- Native Issues live in `issue`, under a Connection with `provider = "native"` and no Credential.
+- The Native Provider keeps its Issues in `native_issue` and `native_comment`. Sync copies them into `issue`, under a Connection with `provider = "native"` and no Credential, as it does for any Provider. `TokenService.withFreshToken` runs a Connection without a Credential with an empty token.
+- `issue.url` is `NOT NULL`, so an Issue with no page in its Provider (Native) stores `''`, which the Issues store reads as no URL.
 - The UI reads `assigned_to_me` (set at sync time from `identity_external_id`), so My Issues needs no join.
 - A Day Plan's `plan_date` is the date in the browser's timezone; the Worker never guesses a timezone. Saving a plan replaces its rows in one D1 `batch`, at most 50 Issues, one statement per row. Disconnecting a Connection deletes its Issues, and `ON DELETE CASCADE` takes them out of every Day Plan.
 

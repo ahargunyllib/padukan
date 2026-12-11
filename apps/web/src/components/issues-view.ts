@@ -576,10 +576,20 @@ const issueStep = (
     }
 
     case "open": {
-      return {
-        model: focused,
-        commands: [OpenInNewTab.make({ url: issue.url })],
-      };
+      // A Native Issue lives only in Padukan, so it has no page to open.
+      return Option.match(issue.url, {
+        onNone: () => ({
+          model: {
+            ...focused,
+            notice: `${issue.key} lives only in Padukan, so there's no other page to open.`,
+          },
+          commands: [],
+        }),
+        onSome: (url) => ({
+          model: focused,
+          commands: [OpenInNewTab.make({ url })],
+        }),
+      });
     }
 
     default: {
@@ -965,6 +975,7 @@ const issueMenuGroups = (options: {
         value: "open",
         label: `Open in ${options.providerName}`,
         shortcut: shortcuts.open,
+        disabled: Option.isNone(issue.url),
       },
     ],
     [

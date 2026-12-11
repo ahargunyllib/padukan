@@ -46,8 +46,10 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ### Native tracker
 
-- One list of personal items: title, optional notes and done/not done.
+- One list of personal items, "Personal": title, optional notes, Todo or Done, and **Comments**. Create one with `c`, like any other **Issue**.
 - They appear in My Issues and can go into a **Day Plan**, like any other **Issue**.
+- Every **User** has it. There is nothing to connect, and it can't be disconnected.
+- A **Native** **Issue** has no page outside Padukan, so "Open in Provider" is off for it.
 
 ## Principles
 

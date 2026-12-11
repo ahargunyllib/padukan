@@ -49,6 +49,12 @@ const assigneeOf = (row: IssueRow): Assignee => {
 
 const decodeIssue = Schema.decodeUnknownEffect(Issue);
 
+/**
+ * `issue.url` is NOT NULL and migrations are append-only, so an Issue with
+ * no page in its Provider (Native) keeps an empty string there.
+ */
+const NO_URL = "";
+
 export const toIssue = (row: IssueRow) =>
   decodeIssue({
     id: row.id,
@@ -57,7 +63,7 @@ export const toIssue = (row: IssueRow) =>
     sourceName: row.sourceName,
     key: row.key,
     title: row.title,
-    url: row.url,
+    url: row.url === NO_URL ? null : row.url,
     status: {
       externalId: row.statusExternalId,
       name: row.statusName,
@@ -472,7 +478,7 @@ export const make = Effect.gen(function* () {
             sourceId: source.id,
             key: issue.key,
             title: issue.title,
-            url: issue.url,
+            url: Option.getOrElse(issue.url, () => NO_URL),
             statusExternalId: issue.status.externalId,
             statusName: issue.status.name,
             statusCategory: issue.status.category,
