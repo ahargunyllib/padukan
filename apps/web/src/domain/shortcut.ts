@@ -40,6 +40,7 @@ export const shortcuts = {
     label: "Go to Sources (follow or unfollow)",
   },
   goToConnections: { keys: ["g", "c"], label: "Go to Connections" },
+  goToMcp: { keys: ["g", "m"], label: "Go to MCP (Access Tokens)" },
   move: { keys: ["j", "/", "k"], label: "Move focus down or up" },
   moveColumn: {
     keys: ["h", "/", "l"],

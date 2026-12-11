@@ -1,3 +1,5 @@
+export * from "./access-token";
+
 export * from "./common";
 
 export * from "./connection";

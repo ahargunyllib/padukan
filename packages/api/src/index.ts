@@ -1,11 +1,14 @@
 import { HttpApi } from "effect/http-api";
 
+import { AccessTokensApiGroup } from "./access-tokens";
 import { AuthApiGroup } from "./auth";
 import { ConnectionsApiGroup } from "./connections";
 import { DayPlansApiGroup } from "./day-plans";
 import { IssuesApiGroup } from "./issues";
 import { RequestValidation } from "./request-validation";
 import { SystemApiGroup } from "./system";
+
+export * from "./access-tokens";
 
 export * from "./auth";
 
@@ -25,4 +28,5 @@ export class Api extends HttpApi.make("Api")
   .add(ConnectionsApiGroup)
   .add(IssuesApiGroup)
   .add(DayPlansApiGroup)
+  .add(AccessTokensApiGroup)
   .middleware(RequestValidation) {}

@@ -37,6 +37,11 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - When you open Today, the unfinished **Issues** of the last **Day Plan** (yesterday's, or Friday's on a Monday) are offered to carry over.
 - A **Day Plan** shows each **Issue**'s live **Status**, so "done" comes from the **Provider** and never has to be ticked twice.
 
+### Agents
+
+- An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, change Status, comment, create an Issue, and read or change a Day Plan.
+- It signs in with an **Access Token** made on the MCP page (`g m`). Each token can be revoked on its own.
+
 ### Native tracker
 
 - One list of personal items: title, optional notes and done/not done.

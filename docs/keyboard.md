@@ -14,7 +14,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`, `j`/`k`, `h`/`l`, `Enter`, `Esc`, `s`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
+Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`, `g m`, `j`/`k`, `h`/`l`, `Enter`, `Esc`, `s`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
 
 ### Global
 
@@ -29,6 +29,7 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`
 | `g t` | Go to Today                                                       |
 | `g s` | Go to Sources (follow or unfollow)                                |
 | `g c` | Go to Connections                                                 |
+| `g m` | Go to MCP (Access Tokens)                                         |
 | `f`   | Filter by Status Category, Status, Priority, Connection or Source |
 | `v`   | Switch between List and Board                                     |
 
