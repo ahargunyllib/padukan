@@ -1210,6 +1210,14 @@ textarea.input {
   white-space: nowrap;
 }
 
+/* When a snoozed Issue comes back, in Snoozed and Today. */
+.issue-snoozed {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
 /* Who owns an Issue, in a View that mixes owners. */
 .issue-assignee {
   flex: none;

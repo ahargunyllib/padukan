@@ -2,8 +2,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { StatusCategory } from "@padukan/domain";
-import { IssueId, PlanDate, UserId } from "@padukan/domain";
-import { Effect, Option } from "effect";
+import { DAY_PLAN_LIMIT, IssueId, PlanDate, UserId } from "@padukan/domain";
+import { DateTime, Effect, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import * as DayPlans from "../src/modules/day-plans/store.ts";
@@ -194,6 +194,81 @@ describe("Day Plan store", () => {
       refused: "IssueNotFound",
       plan: ["ENG-2"],
     });
+  });
+
+  it("adds Remind me's Issues after the planned ones and snoozes them until the date", async () => {
+    const { issues, run, sqlite } = setup();
+    const tomorrow = PlanDate.make("2099-01-01");
+    const until = DateTime.makeUnsafe("2099-01-01T00:00:00.000Z");
+
+    const plan = await run((store) =>
+      Effect.gen(function* () {
+        yield* store.set({
+          userId: me,
+          date: tomorrow,
+          issueIds: [issues.open],
+        });
+
+        return yield* store.remind({
+          userId: me,
+          date: tomorrow,
+          issueIds: [issues.other, issues.open],
+          until,
+        });
+      })
+    );
+
+    expect(
+      plan.issues.map((issue) => [
+        issue.key,
+        Option.isSome(issue.snooze) ? "snoozed" : "shown",
+      ])
+    ).toStrictEqual([
+      ["ENG-2", "snoozed"],
+      ["ENG-3", "snoozed"],
+    ]);
+
+    expect(
+      sqlite
+        .prepare(
+          "SELECT key, snoozed_until FROM issue WHERE snoozed = 1 ORDER BY key"
+        )
+        .all()
+        .map((row) => ({ ...row }))
+    ).toStrictEqual([
+      { key: "ENG-2", snoozed_until: "2099-01-01T00:00:00.000Z" },
+      { key: "ENG-3", snoozed_until: "2099-01-01T00:00:00.000Z" },
+    ]);
+  });
+
+  it("refuses Remind me past a full Day Plan, and snoozes nothing", async () => {
+    const { issues, run, sqlite } = setup();
+
+    const full = Array.from({ length: DAY_PLAN_LIMIT }, (_, n) =>
+      seedIssue(sqlite, 100 + n, 1, "todo")
+    );
+
+    const refused = await run((store) =>
+      Effect.gen(function* () {
+        yield* store.set({ userId: me, date: today, issueIds: full });
+
+        return yield* Effect.flip(
+          store.remind({
+            userId: me,
+            date: today,
+            issueIds: [issues.other],
+            until: DateTime.makeUnsafe("2099-01-01T00:00:00.000Z"),
+          })
+        );
+      })
+    );
+
+    expect(refused._tag).toBe("DayPlanFull");
+    expect({
+      ...sqlite
+        .prepare("SELECT COUNT(*) AS n FROM issue WHERE snoozed = 1")
+        .get(),
+    }).toStrictEqual({ n: 0 });
   });
 
   it("drops an Issue from every plan when its Connection is disconnected", async () => {

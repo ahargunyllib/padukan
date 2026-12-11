@@ -69,6 +69,8 @@ export interface IssueLayoutProps<M> {
   readonly showAssignee: boolean;
   /** Whether an Issue is in today's Day Plan, which its row marks. */
   readonly planned: (issue: Issue) => boolean;
+  /** When a snoozed Issue comes back, such as "Until Mon, Dec 14". */
+  readonly snoozeLabel: (issue: Issue) => string | null;
   /** Pages shown per group key. A group not listed shows one page. */
   readonly pages: Readonly<Record<string, number>>;
   /** Names a Connection, such as "Work · Linear". */
@@ -203,6 +205,17 @@ const plannedChip = <M>(
   issue: Issue
 ) =>
   props.planned(issue) ? h.span.class("issue-planned").children("Today") : null;
+
+/** Says when a snoozed Issue comes back. */
+const snoozedChip = <M>(
+  h: Html.H<M>,
+  props: IssueLayoutProps<M>,
+  issue: Issue
+) => {
+  const label = props.snoozeLabel(issue);
+
+  return label === null ? null : h.span.class("issue-snoozed").children(label);
+};
 
 const groupId = (group: IssueGroup) => `group-${group.key}`;
 
@@ -355,6 +368,7 @@ const issueList = <M>(
               .class("issue-meta")
               .children(
                 plannedChip(h, props, issue),
+                snoozedChip(h, props, issue),
                 assigneeChip(h, props, issue),
                 dueChip(h, issue),
                 showStatus
@@ -484,6 +498,7 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                                 .class("board-card-status")
                                 .children(statusRing(h), issue.status.name),
                               plannedChip(h, props, issue),
+                              snoozedChip(h, props, issue),
                               assigneeChip(h, props, issue),
                               dueChip(h, issue),
                               h.span

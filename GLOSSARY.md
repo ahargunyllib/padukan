@@ -44,7 +44,7 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 ## Views and planning
 
-**View**: A saved way of listing **Issues** across all **Connections**. The built-in **Views** are My Issues, Unassigned, Source, and Today. _Avoid_: Filter, page, tab
+**View**: A saved way of listing **Issues** across all **Connections**. The built-in **Views** are My Issues, Unassigned, Source, Today and Snoozed. _Avoid_: Filter, page, tab
 
 **Display**: How a **View** is drawn: its layout (List or Board), what it is grouped by, what it is ordered by and which List groups are collapsed. It is saved per browser, not per **User**. _Avoid_: View settings, layout mode
 
@@ -62,6 +62,10 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Unread**: An **Issue** whose **Status**, assignee or **Comments** someone else changed since the **User** last read it. Opening its details or `u` reads it. Read state is Padukan's own data, like a **Day Plan**, and never reaches the **Provider**. _Avoid_: New, updated, notification, seen
 
-**Selection**: The **Issues** of a **View** the user picked to act on together, with `x`, `⇧X` (a whole group), `⇧J`/`⇧K`, a checkbox or a click with ⇧ or ⌘. Changing **Status** or the assignee, adding to or taking out of **Today**, and marking read or unread act on the whole **Selection**; everything else acts on the focused **Issue**. It belongs to one **View** and clears with `Esc`. _Avoid_: Bulk, batch, multi-select, checked
+**Snooze**: Hiding an **Issue** from its **Views** until a date, or until it changes. Someone else changing its **Status**, its assignee or its **Comments** ends a **Snooze** early, and the **Issue** comes back **Unread**. The Snoozed **View** lists snoozed **Issues** with when each comes back. A **Snooze** is Padukan's own data and never reaches the **Provider**. _Avoid_: Hide, defer, mute, archive
+
+**Remind me**: Adding an **Issue** to the **Day Plan** of a later date and snoozing it until that date. _Avoid_: Reminder, follow-up, schedule
+
+**Selection**: The **Issues** of a **View** the user picked to act on together, with `x`, `⇧X` (a whole group), `⇧J`/`⇧K`, a checkbox or a click with ⇧ or ⌘. Changing **Status** or the assignee, adding to or taking out of **Today**, marking read or unread, **Snooze** and **Remind me** act on the whole **Selection**; everything else acts on the focused **Issue**. It belongs to one **View** and clears with `Esc`. _Avoid_: Bulk, batch, multi-select, checked
 
 **Action**: Something the user does to an **Issue** that changes it in its **Provider**: change **Status**, change the assignee (to the **Identity** or to nobody), add a **Comment**, create an **Issue**. _Avoid_: Mutation, operation, command

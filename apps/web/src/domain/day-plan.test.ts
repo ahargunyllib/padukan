@@ -37,6 +37,7 @@ const issue = (issueId: IssueId): Issue => ({
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
   unread: false,
+  snooze: Option.none(),
 });
 
 const today = PlanDate.make("2026-12-11");

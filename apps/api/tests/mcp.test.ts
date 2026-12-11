@@ -321,11 +321,14 @@ describe("MCP server", () => {
       "list_sources",
       "list_statuses",
       "refresh_issue",
+      "remind_me",
       "remove_from_day_plan",
       "set_assignee",
       "set_read",
       "set_status",
+      "snooze_issues",
       "sync_connection",
+      "unsnooze_issues",
     ]);
     await world.dispose();
   });

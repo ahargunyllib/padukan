@@ -27,6 +27,7 @@ const issue: Issue = {
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
   unread: false,
+  snooze: Option.none(),
 };
 
 const props = {

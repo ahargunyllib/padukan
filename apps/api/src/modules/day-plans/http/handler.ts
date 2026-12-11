@@ -25,6 +25,16 @@ export const layer = HttpApiBuilder.group(
           issueIds: payload.issueIds,
         });
       }),
+      remind: Effect.fn("api.dayPlans.remind")(function* ({ params, payload }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* store.remind({
+          userId: user.id,
+          date: params.date,
+          issueIds: payload.issueIds,
+          until: payload.until,
+        });
+      }),
     });
   })
 );

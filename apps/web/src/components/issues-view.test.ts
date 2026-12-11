@@ -2,6 +2,7 @@ import { Unauthorized } from "@padukan/api";
 import type { DayPlan, Issue, Status } from "@padukan/domain";
 import {
   ConnectionId,
+  DayPlanFull,
   IssueId,
   IssueNotFound,
   PlanDate,
@@ -23,10 +24,12 @@ import { RefreshIssue } from "#api/refresh-issue";
 import { SetAssignee } from "#api/set-assignee";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
+import { RemindMe, SnoozeIssues } from "#api/snooze";
 import { issueRowId } from "#components/issue-layouts";
 import { StatusMenu } from "#components/status-menu";
 import { CopyOnKey, RestoreFocus } from "#domain/browser";
 import { defaultDisplay } from "#domain/issue-view";
+import { startOfDate } from "#domain/snooze";
 import { FilterMenu } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 import type { IssuesRoute } from "#routes";
@@ -53,6 +56,7 @@ const issue = (
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
   unread: false,
+  snooze: Option.none(),
 });
 
 const [one, two, three, four] = [
@@ -102,6 +106,38 @@ const assign = (id: IssueId, assignee: "identity" | "nobody") =>
 /** The read-state change `u` should issue, matched by its arguments. */
 const markRead = (issueIds: readonly IssueId[], unread: boolean) =>
   MarkRead.make({ payload: { issueIds, unread } }).pipe(
+    Command.match({
+      onSuccess: () => Component.noop,
+      onFailure: () => Component.noop,
+    })
+  );
+
+/** The Snooze a pick or `b` should issue, matched by its arguments. */
+const snooze = (
+  issueIds: readonly IssueId[],
+  until: Option.Option<PlanDate> | null
+) =>
+  SnoozeIssues.make({
+    payload: {
+      issueIds,
+      snooze:
+        until === null
+          ? Option.none()
+          : Option.some({ until: Option.map(until, startOfDate) }),
+    },
+  }).pipe(
+    Command.match({
+      onSuccess: () => Component.noop,
+      onFailure: () => Component.noop,
+    })
+  );
+
+/** The Remind me a pick should issue, matched by its arguments. */
+const remind = (date: PlanDate, issueIds: readonly IssueId[]) =>
+  RemindMe.make({
+    params: { date },
+    payload: { issueIds, until: startOfDate(date) },
+  }).pipe(
     Command.match({
       onSuccess: () => Component.noop,
       onFailure: () => Component.noop,
@@ -859,6 +895,187 @@ describe("Unread Issues", () => {
             .fail(MarkRead, new Unauthorized())
             .expect(HtmlLocator.role("alert"))
             .toHaveText(/Couldn't mark the Issues read or unread/u);
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Snooze", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+  const snoozedRoute = AppRoute.Snoozed({ params: {}, search: {} });
+  const tomorrow = PlanDate.make("2026-12-12");
+  const typed = PlanDate.make("2026-12-20");
+
+  it("snoozes the focused Issue until it changes, and focus moves on", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "b" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
+            .childEmit(FilterMenu, `snooze-${one.id}`, {
+              _tag: "Picked",
+              value: "change",
+            })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .expectExact(
+              snooze([one.id], Option.none()),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
+            .resolve(SnoozeIssues, undefined)
+            .expect(HtmlLocator.role("status"))
+            .toHaveText(/Snoozed ENG-1 until it changes/u);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("snoozes until a typed date", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "b" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
+            .childEmit(FilterMenu, `snooze-${one.id}`, {
+              _tag: "Filtered",
+              filter: "dec 20",
+            })
+            .childEmit(FilterMenu, `snooze-${one.id}`, {
+              _tag: "Picked",
+              value: typed,
+            })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .expectExact(
+              snooze([one.id], Option.some(typed)),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
+            .resolve(SnoozeIssues, undefined)
+            .expect(HtmlLocator.role("status"))
+            .toHaveText(/Snoozed ENG-1 until Sun, Dec 20/u);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("brings an Issue back with b in Snoozed, and shows when it comes back", () => {
+    const snoozedOne = {
+      ...one,
+      snooze: Option.some({ until: Option.none() }),
+    };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(
+            IssuesViewNoDeps,
+            props(snoozedRoute)
+          );
+
+          s.loaded("issues", [snoozedOne])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(row(/ENG-1/u))
+            .toHaveText(/Until it changes/u)
+            .fireDocument("keydown", { key: "b" })
+            .expectExact(snooze([one.id], null), HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(SnoozeIssues, undefined)
+            .expect(HtmlLocator.role("status"))
+            .toHaveText(/Brought back ENG-1/u);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("plans an Issue for a later date with Remind me, and says when the plan is full", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "B", shift: true })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
+            .childEmit(FilterMenu, `remind-${one.id}`, {
+              _tag: "Picked",
+              value: tomorrow,
+            })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .expectExact(
+              remind(tomorrow, [one.id]),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
+            .fail(RemindMe, new DayPlanFull({ limit: 50 }))
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText(/A Day Plan holds at most 50 Issues/u);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("offers Snooze and Remind me in the right-click menu", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .childEmit(Menu, "issue-menu", {
+              _tag: "RequestedOpen",
+              reason: "trigger-press",
+              triggerId: issueRowId(one.id),
+            })
+            .expect(Locator.text("Snooze…"))
+            .toExist()
+            .expect(Locator.text("Remind me…"))
+            .toExist()
+            .childEmit(Menu, "issue-menu", { _tag: "Picked", value: "snooze" })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: true }))
+            .childEmit(FilterMenu, `snooze-${one.id}`, {
+              _tag: "Picked",
+              value: tomorrow,
+            })
+            .emitted(IssuesViewEvents.ChangedMenu({ open: false }))
+            .expectExact(
+              snooze([one.id], Option.some(tomorrow)),
+              HtmlCommand.Focus,
+              HtmlCommand.ScrollIntoView,
+              RestoreFocus
+            )
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(RestoreFocus, Component.noop)
+            .resolve(SnoozeIssues, undefined);
         })
       )
     ).not.toThrow();

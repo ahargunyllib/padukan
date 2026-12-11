@@ -20,7 +20,9 @@ export type FilterMenuIcon = typeof FilterMenuIcon.Type;
  * such as a Status's ring; `prefix` is quiet text before the label, such as
  * an Issue's key; `hint` is quiet text at the end of the row, such as a
  * count; `kbd` is a shortcut drawn as a keycap, as in the command palette.
- * Typing matches the prefix, label and group.
+ * Typing matches the prefix, label and group. A `pinned` item shows whatever
+ * is typed, because its parent made it from the typed text, such as a date
+ * typed into the Snooze menu.
  */
 export const FilterMenuItem = Schema.Struct({
   value: Schema.String,
@@ -30,6 +32,7 @@ export const FilterMenuItem = Schema.Struct({
   hint: Schema.optional(Schema.String),
   kbd: Schema.optional(Schema.String),
   group: Schema.optional(Schema.String),
+  pinned: Schema.optional(Schema.Boolean),
 });
 
 export type FilterMenuItem = typeof FilterMenuItem.Type;
@@ -83,6 +86,10 @@ export const filterItems = (
   }
 
   return items.filter((item) => {
+    if (item.pinned === true) {
+      return true;
+    }
+
     const text =
       `${item.prefix ?? ""} ${item.label} ${item.group ?? ""}`.toLowerCase();
 

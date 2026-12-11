@@ -14,9 +14,10 @@ import {
   ProviderNotFound,
   ProviderRateLimited,
   ProviderUnavailable,
-  ReadIssueIds,
+  IssueIdBatch,
   Source,
   SourceId,
+  Snooze,
   SourceNotFound,
   Status,
 } from "@padukan/domain";
@@ -56,10 +57,16 @@ export const CreateIssuePayload = Schema.Struct({
 export type CreateIssuePayload = typeof CreateIssuePayload.Type;
 
 /**
- * Which built-in View to list: My Issues, Unassigned, or one Source (with
- * `source`). Each lists open Issues only.
+ * Which built-in View to list: My Issues, Unassigned, one Source (with
+ * `source`), or Snoozed. Each lists open Issues only, and only Snoozed
+ * lists snoozed ones.
  */
-export const IssueView = Schema.Literals(["mine", "unassigned", "source"]);
+export const IssueView = Schema.Literals([
+  "mine",
+  "unassigned",
+  "source",
+  "snoozed",
+]);
 
 export type IssueView = typeof IssueView.Type;
 
@@ -75,11 +82,22 @@ export type ListIssuesQuery = typeof ListIssuesQuery.Type;
  * or opening its details. Padukan's own data, never sent to a Provider.
  */
 export const MarkReadPayload = Schema.Struct({
-  issueIds: ReadIssueIds,
+  issueIds: IssueIdBatch,
   unread: Schema.Boolean,
 });
 
 export type MarkReadPayload = typeof MarkReadPayload.Type;
+
+/**
+ * Snoozes Issues (ADR 0013), or with no `snooze` brings them back. Padukan's
+ * own data, never sent to a Provider.
+ */
+export const SnoozePayload = Schema.Struct({
+  issueIds: IssueIdBatch,
+  snooze: Schema.OptionFromNullOr(Snooze),
+});
+
+export type SnoozePayload = typeof SnoozePayload.Type;
 
 /** What the command palette types to find Issues: words of a title or a key. */
 export const SearchIssuesQuery = Schema.Struct({
@@ -107,6 +125,12 @@ export class IssuesApiGroup extends HttpApiGroup.make("issues")
   .add(
     HttpApiEndpoint.post("markRead", "/api/issues/read", {
       payload: MarkReadPayload,
+      success: HttpApiSchema.NoContent,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.put("snooze", "/api/issues/snooze", {
+      payload: SnoozePayload,
       success: HttpApiSchema.NoContent,
     }).middleware(RequireAuth)
   )

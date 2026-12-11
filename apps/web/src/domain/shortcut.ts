@@ -56,6 +56,7 @@ export const shortcuts = {
     group: "Go to",
   },
   goToToday: { keys: ["g", "t"], label: "Go to Today", group: "Go to" },
+  goToSnoozed: { keys: ["g", "z"], label: "Go to Snoozed", group: "Go to" },
   goToSources: {
     keys: ["g", "s"],
     label: "Go to Sources (follow or unfollow)",
@@ -136,6 +137,16 @@ export const shortcuts = {
   markRead: {
     keys: ["u"],
     label: "Mark the focused or selected Issues read, or unread",
+    group: "Focused Issue",
+  },
+  snooze: {
+    keys: ["b"],
+    label: "Snooze the focused or selected Issues, or unsnooze them",
+    group: "Focused Issue",
+  },
+  remind: {
+    keys: ["⇧B"],
+    label: "Remind me: plan the focused or selected Issues for a later date",
     group: "Focused Issue",
   },
   plan: {

@@ -77,6 +77,7 @@ const issue = (
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(0),
   unread: false,
+  snooze: Option.none(),
   ...more,
 });
 
