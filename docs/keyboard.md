@@ -14,7 +14,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `c`, `g i`, `g c`, `j`/`k`, `Enter`, `Esc`, `s`, `m`, `o`. The rest come with the milestones that add their Views.
+Built so far: `⌘K`, `?`, `c`, `g i`, `g c`, `j`/`k`, `Enter`, `Esc`, `s`, `m`, `o`, `z`. The rest come with the milestones that add their Views.
 
 ### Global
 
@@ -42,6 +42,7 @@ Built so far: `⌘K`, `?`, `c`, `g i`, `g c`, `j`/`k`, `Enter`, `Esc`, `s`, `m`,
 | `m`                  | Write a Comment (`⌘Enter` sends it)              |
 | `t`                  | Add to or remove from today's Day Plan           |
 | `o`                  | Open in Provider (new tab)                       |
+| `z`                  | Undo or retry the last Status change             |
 | `⌘C`                 | Copy the Issue link                              |
 | `r`                  | Refresh this Issue from its Provider             |
 

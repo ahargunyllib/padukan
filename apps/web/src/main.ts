@@ -5,6 +5,7 @@ import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
 import { App } from "./app.ts";
+import { trackFocusOutsideOverlays } from "./domain/browser.ts";
 import { AppRoute } from "./routes.ts";
 
 const mod = /Mac|iPhone|iPad/u.test(globalThis.navigator.userAgent)
@@ -23,5 +24,7 @@ const Main = Layer.suspend(() =>
     FetchHttpClient.layer,
   ])
 );
+
+trackFocusOutsideOverlays(globalThis.document);
 
 Layer.launch(Main).pipe(Effect.runFork);

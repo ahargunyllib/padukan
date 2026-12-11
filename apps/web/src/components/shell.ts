@@ -1,17 +1,20 @@
 import { Issue, User } from "@padukan/domain";
 import { Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
-import { Html, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
 import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
 import { IssueAction, IssueRequest, MyIssues } from "#components/my-issues";
 import { SyncDriver } from "#components/sync-driver";
+import { RestoreFocus } from "#domain/browser";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
 import type { Shortcut } from "#domain/shortcut";
+import { Backdrop } from "#kit/backdrop";
 import { FilterMenu } from "#kit/filter-menu";
 import type { FilterMenuItem } from "#kit/filter-menu";
+import { Keycaps } from "#kit/keycaps";
 import { AppRoute } from "#routes";
 
 const Overlay = Schema.Literals(["none", "palette", "help", "create"]);
@@ -30,7 +33,17 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ClosedPalette: {},
   ClickedSignOut: {},
   FailedSignOut: {},
+  MovedFocus: {},
 });
+
+const HelpDialog = Html.ref("HelpDialog", "section");
+
+/** Help has no field, so focus moves onto the dialog itself. */
+const focusHelp = HtmlCommand.focus(HelpDialog, () =>
+  ShellMessage.MovedFocus()
+);
+
+const restoreFocus = RestoreFocus.make({});
 
 const PaletteCommand = Schema.Literals([
   "createIssue",
@@ -92,10 +105,41 @@ const paletteItems = (mod: typeof ModKey.Type): readonly FilterMenuItem[] =>
   paletteCommands.map(({ value, label, shortcut }) =>
     shortcut === undefined
       ? { value, label }
-      : { value, label, hint: formatKeys(shortcut.keys, mod) }
+      : { value, label, kbd: formatKeys(shortcut.keys, mod) }
   );
 
 const isIssueAction = Schema.is(IssueAction);
+
+/** A sidebar button that shows its shortcut, which is how people learn it. */
+const sidebarButton = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly className: string;
+    readonly label: string;
+    readonly shortcut: Shortcut;
+    readonly mod: ModKey;
+    readonly message: M;
+  }
+) =>
+  h.button
+    .class(options.className)
+    .attr("type", "button")
+    .on("click", options.message)
+    .children(
+      h.span.children(options.label),
+      Keycaps(h, options.shortcut.keys, options.mod)
+    );
+
+const viewLink = <M>(
+  h: Html.H<M>,
+  href: string,
+  label: string,
+  current: boolean
+) =>
+  h.a
+    .class("view-link")
+    .attrs({ href, "aria-current": current ? "page" : undefined })
+    .children(h.span.children(label));
 
 const signOut = SignOut.make({}).pipe(
   Command.match({
@@ -139,9 +183,12 @@ export const Shell = Html.component({
         overlay: "none",
         lastSourceId: sourceId,
         flash: `Created ${issue.key}: ${issue.title}`,
-      }).run(AppNavigation.MyIssues.push({}).pipe(Command.asNoop)),
-    PressedOpenHelp: ($) => $.evolve({ overlay: "help" }),
-    PressedClose: ($) => $.evolve({ overlay: "none" }),
+      }).run(
+        AppNavigation.MyIssues.push({}).pipe(Command.asNoop),
+        restoreFocus
+      ),
+    PressedOpenHelp: ($) => $.evolve({ overlay: "help" }).run(focusHelp),
+    PressedClose: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PressedGoToMyIssues: ($) =>
       $.evolve({ overlay: "none" }).run(
         AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
@@ -150,7 +197,7 @@ export const Shell = Html.component({
       $.evolve({ overlay: "none" }).run(
         AppNavigation.Connections.push({}).pipe(Command.asNoop)
       ),
-    ClosedPalette: ($) => $.evolve({ overlay: "none" }),
+    ClosedPalette: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PickedPaletteCommand: ($, { value }) => {
       const closed = $.evolve({ overlay: "none" });
 
@@ -187,7 +234,7 @@ export const Shell = Html.component({
         }
 
         case "help": {
-          return $.evolve({ overlay: "help" });
+          return $.evolve({ overlay: "help" }).run(focusHelp);
         }
 
         case "signOut": {
@@ -200,6 +247,7 @@ export const Shell = Html.component({
       }
     },
     ClickedSignOut: ($) => $.run(signOut),
+    MovedFocus: ($) => $.model,
     FailedSignOut: ($) =>
       $.evolve({
         notice: "Signing out failed. Check your connection and try again.",
@@ -237,86 +285,133 @@ export const Shell = Html.component({
           ]),
     ]),
   ],
-  view: (h, model) =>
-    h.div.class("shell").children(
-      h.header.class("topbar").children(
-        h.a
-          .class("brand")
-          .attr("href", AppRoute.MyIssues.href({}))
-          .children("Padukan"),
-        h.nav
-          .class("views")
-          .attr("aria-label", "Views")
-          .children(
-            h.a
-              .class("view-link")
-              .attrs({
-                href: AppRoute.MyIssues.href({}),
-                "aria-current":
-                  h.props.route._tag === "MyIssues" ? "page" : undefined,
-              })
-              .children("My Issues"),
-            h.a
-              .class("view-link")
-              .attrs({
-                href: AppRoute.Connections.href({}),
-                "aria-current":
-                  h.props.route._tag === "Connections" ? "page" : undefined,
-              })
-              .children("Connections")
-          ),
-        h.button
-          .class("palette-button")
-          .attr("type", "button")
-          .on("click", ShellMessage.PressedOpenPalette())
-          .children(
-            "Commands",
-            h.kbd.children(formatKeys(shortcuts.palette.keys, h.props.mod))
-          ),
-        SyncDriver(h, {}),
-        h.span.class("user").children(h.props.user.name),
-        h.button
-          .class("link-button")
-          .attr("type", "button")
-          .on("click", ShellMessage.ClickedSignOut())
-          .children(h.isRunning(SignOut) ? "Signing out…" : "Sign out")
-      ),
-      model.notice === null
-        ? null
-        : h.p.class("alert").attr("role", "alert").children(model.notice),
-      model.flash === null
-        ? null
-        : h.p.class("notice").attr("role", "status").children(model.flash),
-      AppRoute.match(h.props.route, {
-        MyIssues: () =>
-          MyIssues(h, {
-            props: {
-              active: model.overlay === "none",
+  view: (h, model) => {
+    const blocked = model.overlay !== "none";
+
+    return h.div.class("shell").children(
+      // While an overlay is open the page behind it is inert, so Tab
+      // stays in the overlay and a screen reader reads only the overlay.
+      h.header
+        .class("sidebar")
+        .attr("inert", blocked ? "" : undefined)
+        .children(
+          h.a
+            .class("brand")
+            .attr("href", AppRoute.MyIssues.href({}))
+            .children("Padukan"),
+          h.div.class("sidebar-actions").children(
+            sidebarButton(h, {
+              className: "sidebar-button sidebar-button-new",
+              label: "New Issue",
+              shortcut: shortcuts.create,
               mod: h.props.mod,
-              request: model.request,
-            },
-          }),
-        Connections: ({ search }) =>
-          ConnectionsPage(h, {
-            props: {
-              connected: search.connected ?? null,
-              connectError: search.connectError ?? null,
-            },
-          }),
-        NotFound: () =>
-          h.main
-            .class("view")
+              message: ShellMessage.PressedCreate(),
+            }),
+            sidebarButton(h, {
+              className: "sidebar-button",
+              label: "Commands",
+              shortcut: shortcuts.palette,
+              mod: h.props.mod,
+              message: ShellMessage.PressedOpenPalette(),
+            })
+          ),
+          h.nav
+            .class("views")
+            .attr("aria-label", "Views")
             .children(
-              h.h1.class("view-title").children("Page not found"),
-              h.p.children(
-                h.a
-                  .attr("href", AppRoute.MyIssues.href({}))
-                  .children("Go to My Issues")
+              viewLink(
+                h,
+                AppRoute.MyIssues.href({}),
+                "My Issues",
+                h.props.route._tag === "MyIssues"
+              ),
+              viewLink(
+                h,
+                AppRoute.Connections.href({}),
+                "Connections",
+                h.props.route._tag === "Connections"
               )
             ),
-      }),
+          h.div.class("sidebar-footer").children(
+            SyncDriver(h, {}),
+            sidebarButton(h, {
+              className: "sidebar-button sidebar-button-shortcuts",
+              label: "Shortcuts",
+              shortcut: shortcuts.help,
+              mod: h.props.mod,
+              message: ShellMessage.PressedOpenHelp(),
+            }),
+            h.div.class("account").children(
+              h.span.class("user").children(h.props.user.name),
+              h.button
+                .class("link-button")
+                .attr("type", "button")
+                .on("click", ShellMessage.ClickedSignOut())
+                .children(h.isRunning(SignOut) ? "Signing out…" : "Sign out")
+            )
+          )
+        ),
+      h.div
+        .class("content")
+        .attr("inert", blocked ? "" : undefined)
+        .children(
+          model.notice === null && model.flash === null
+            ? null
+            : h.div
+                .class("shell-messages")
+                .children(
+                  model.notice === null
+                    ? null
+                    : h.p
+                        .class("alert")
+                        .attr("role", "alert")
+                        .children(model.notice),
+                  model.flash === null
+                    ? null
+                    : h.p
+                        .class("notice")
+                        .attr("role", "status")
+                        .children(model.flash)
+                ),
+          AppRoute.match(h.props.route, {
+            MyIssues: () =>
+              MyIssues(h, {
+                props: {
+                  active: model.overlay === "none",
+                  mod: h.props.mod,
+                  request: model.request,
+                },
+              }),
+            Connections: ({ search }) =>
+              ConnectionsPage(h, {
+                props: {
+                  connected: search.connected ?? null,
+                  connectError: search.connectError ?? null,
+                },
+              }),
+            NotFound: () =>
+              h.main
+                .class("view")
+                .children(
+                  h.div
+                    .class("empty")
+                    .children(
+                      h.h1.class("empty-title").children("Page not found"),
+                      h.p
+                        .class("muted")
+                        .children("This address doesn't match any View."),
+                      h.a
+                        .class("button")
+                        .attr("href", AppRoute.MyIssues.href({}))
+                        .children("Go to My Issues")
+                    )
+                ),
+          })
+        ),
       model.overlay === "palette"
-        ? h.div.class("overlay").children(
+        ? Backdrop(
+            h,
+            ShellMessage.ClosedPalette(),
             FilterMenu(h, {
               key: "palette",
               props: {
@@ -335,7 +430,9 @@ export const Shell = Html.component({
           )
         : null,
       model.overlay === "create"
-        ? h.div.class("overlay").children(
+        ? Backdrop(
+            h,
+            undefined,
             CreateIssueDialog(h, {
               key: "create",
               props: { lastSourceId: model.lastSourceId, mod: h.props.mod },
@@ -348,31 +445,46 @@ export const Shell = Html.component({
           )
         : null,
       model.overlay === "help"
-        ? h.div.class("overlay").children(
+        ? Backdrop(
+            h,
+            ShellMessage.PressedClose(),
             h.section
+              .ref(HelpDialog)
               .class("help")
-              .attrs({ role: "dialog", "aria-label": "Keyboard shortcuts" })
+              .attrs({
+                role: "dialog",
+                "aria-modal": "true",
+                "aria-label": "Keyboard shortcuts",
+                tabindex: "-1",
+              })
               .children(
-                h.h2.children("Keyboard shortcuts"),
-                h.dl
+                h.header
+                  .class("help-header")
+                  .children(
+                    h.h2.children("Keyboard shortcuts"),
+                    h.button
+                      .class("button button-quiet")
+                      .attr("type", "button")
+                      .on("click", ShellMessage.PressedClose())
+                      .children("Close", h.kbd.children("Esc"))
+                  ),
+                h.ul
                   .class("help-list")
                   .children(
                     Object.values(shortcuts).map((shortcut) =>
-                      h.div
+                      h.li
                         .key(shortcut.label)
                         .children(
-                          h.dt.children(
-                            h.kbd.children(
-                              formatKeys(shortcut.keys, h.props.mod)
-                            )
-                          ),
-                          h.dd.children(shortcut.label)
+                          h.span.children(shortcut.label),
+                          h.span
+                            .class("help-keys")
+                            .children(Keycaps(h, shortcut.keys, h.props.mod))
                         )
                     )
-                  ),
-                h.p.class("muted").children("Press Esc to close.")
+                  )
               )
           )
         : null
-    ),
+    );
+  },
 });

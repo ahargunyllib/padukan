@@ -64,11 +64,15 @@ export const AppNoDeps = Html.component({
           : h.main
               .class("sign-in")
               .children(
-                h.p
-                  .class("alert")
-                  .attr("role", "alert")
+                h.div
+                  .class("sign-in-card")
                   .children(
-                    "Padukan couldn't reach its server. Check your connection and reload the page."
+                    h.p
+                      .class("alert")
+                      .attr("role", "alert")
+                      .children(
+                        "Padukan couldn't reach its server. Check your connection and reload the page."
+                      )
                   )
               );
       },

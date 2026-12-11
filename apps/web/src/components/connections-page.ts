@@ -157,20 +157,29 @@ export const ConnectionsPageNoDeps = Html.component({
   },
   view: (h, model) =>
     h.main
-      .class("view")
+      .class("view view-narrow")
       .attr("aria-labelledby", "view-title")
       .children(
-        h.div
+        h.header
           .class("view-header")
           .children(
-            h.h1
-              .class("view-title")
-              .attr("id", "view-title")
-              .children("Connections"),
+            h.div
+              .class("view-heading")
+              .children(
+                h.h1
+                  .class("view-title")
+                  .attr("id", "view-title")
+                  .children("Connections")
+              ),
             h.a
               .class("button button-primary")
               .attrs({ href: connectHref, rel: "external" })
               .children("Connect a Linear workspace")
+          ),
+        h.p
+          .class("view-lede")
+          .children(
+            "Each workspace you connect is one Connection. Padukan lists the Issues assigned to you in all of them."
           ),
         model.notice === null
           ? null
@@ -187,11 +196,13 @@ export const ConnectionsPageNoDeps = Html.component({
               ? h.div
                   .class("empty")
                   .children(
-                    h.p.children("No workspaces connected yet."),
+                    h.h2
+                      .class("empty-title")
+                      .children("No workspaces connected yet"),
                     h.p
                       .class("muted")
                       .children(
-                        "Connect a Linear workspace to see the Issues assigned to you. Connect it again while signed in to another workspace to add that one too."
+                        "Connect a Linear workspace to see the Issues assigned to you. Connect again while signed in to another workspace to add that one too."
                       )
                   )
               : h.ul
@@ -243,22 +254,23 @@ export const ConnectionsPageNoDeps = Html.component({
                                 .class("connection-main")
                                 .children(
                                   h.span
-                                    .class("connection-label")
-                                    .children(connection.label),
-                                  h.span
-                                    .class("muted")
+                                    .class("connection-name")
                                     .children(
-                                      `Linear · ${connection.displayName} · as ${connection.identityName}`
+                                      h.span
+                                        .class("connection-label")
+                                        .children(connection.label),
+                                      connection.status === "needs_reconnect"
+                                        ? h.span
+                                            .class("badge badge-warning")
+                                            .children("Needs reconnect")
+                                        : null
                                     ),
                                   h.span
-                                    .class("muted")
-                                    .children(lastSynced(connection))
+                                    .class("connection-meta")
+                                    .children(
+                                      `Linear · ${connection.displayName} · as ${connection.identityName} · ${lastSynced(connection)}`
+                                    )
                                 ),
-                          connection.status === "needs_reconnect"
-                            ? h.span
-                                .class("badge badge-warning")
-                                .children("Needs reconnect")
-                            : null,
                           model.confirming === connection.id
                             ? h.div
                                 .class("connection-actions")
@@ -268,9 +280,11 @@ export const ConnectionsPageNoDeps = Html.component({
                                   `Disconnect ${connection.label}?`
                                 )
                                 .children(
-                                  h.span.children(
-                                    `Disconnect ${connection.label}? Its Issues leave Padukan.`
-                                  ),
+                                  h.span
+                                    .class("connection-confirm")
+                                    .children(
+                                      `Disconnect ${connection.label}? Its Issues leave Padukan.`
+                                    ),
                                   h.button
                                     .class("button button-danger")
                                     .attr("type", "button")
@@ -290,7 +304,7 @@ export const ConnectionsPageNoDeps = Html.component({
                             : h.div.class("connection-actions").children(
                                 connection.status === "needs_reconnect"
                                   ? h.a
-                                      .class("button button-primary")
+                                      .class("button")
                                       .attrs({
                                         href: connectHref,
                                         rel: "external",
@@ -298,7 +312,7 @@ export const ConnectionsPageNoDeps = Html.component({
                                       .children("Reconnect")
                                   : null,
                                 h.button
-                                  .class("button")
+                                  .class("button button-quiet")
                                   .attr("type", "button")
                                   .on(
                                     "click",
@@ -309,7 +323,7 @@ export const ConnectionsPageNoDeps = Html.component({
                                   )
                                   .children("Rename"),
                                 h.button
-                                  .class("button")
+                                  .class("button button-quiet")
                                   .attr("type", "button")
                                   .on(
                                     "click",

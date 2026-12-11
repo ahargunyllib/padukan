@@ -35,6 +35,7 @@ export const shortcuts = {
   changeStatus: { keys: ["s"], label: "Change Status" },
   comment: { keys: ["m"], label: "Write a Comment" },
   open: { keys: ["o"], label: "Open in Provider (new tab)" },
+  undo: { keys: ["z"], label: "Undo or retry the last Status change" },
   close: { keys: ["Esc"], label: "Close the panel or menu" },
   send: { keys: ["mod", "Enter"], label: "Send a Comment or create the Issue" },
 } as const satisfies Record<string, Shortcut>;

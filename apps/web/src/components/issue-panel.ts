@@ -7,6 +7,7 @@ import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 import { AddComment } from "#api/add-comment";
 import { IssueDetailQuery } from "#api/queries/issue-detail";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
+import { Keycaps } from "#kit/keycaps";
 
 export const IssuePanelMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
@@ -130,7 +131,7 @@ export const IssuePanelNoDeps = Html.component({
                 h.span.children(issue.status.name)
               ),
             h.button
-              .class("link-button")
+              .class("button button-quiet")
               .attrs({ type: "button", "aria-label": "Close details" })
               .on("click", Message.ClickedClose())
               .children("Close", h.kbd.children("Esc"))
@@ -158,6 +159,7 @@ export const IssuePanelNoDeps = Html.component({
             }),
             h.h3
               .class("issue-panel-section")
+              .attr("id", "comments-title")
               .children(
                 "Comments",
                 h.span.class("count").children(String(detail.comments.length))
@@ -173,7 +175,9 @@ export const IssuePanelNoDeps = Html.component({
                         h.p
                           .class("comment-meta")
                           .children(
-                            h.span.children(comment.authorName),
+                            h.span
+                              .class("comment-author")
+                              .children(comment.authorName),
                             h.time
                               .attr(
                                 "datetime",
@@ -212,9 +216,10 @@ export const IssuePanelNoDeps = Html.component({
               : h.p.class("alert").attr("role", "alert").children(model.error),
             h.div.class("comment-actions").children(
               h.span
-                .class("muted")
+                .class("form-hint")
                 .children(
-                  `${formatKeys(shortcuts.send.keys, h.props.mod)} to send · Esc to leave`
+                  Keycaps(h, shortcuts.send.keys, h.props.mod),
+                  " to send"
                 ),
               h.button
                 .class("button")

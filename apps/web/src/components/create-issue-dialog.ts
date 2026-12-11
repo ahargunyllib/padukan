@@ -9,7 +9,8 @@ import { CreateIssue } from "#api/create-issue";
 import { ListConnections } from "#api/queries/list-connections";
 import { ListSources } from "#api/queries/list-sources";
 import { providerNames } from "#domain/provider";
-import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
+import { ModKey, shortcuts } from "#domain/shortcut";
+import { Keycaps } from "#kit/keycaps";
 import { AppRoute } from "#routes";
 
 export const CreateIssueMessage = UiSchema.TaggedEnum({
@@ -163,7 +164,11 @@ export const CreateIssueDialogNoDeps = Html.component({
 
     return h.form
       .class("dialog create-issue")
-      .attrs({ role: "dialog", "aria-label": "Create Issue" })
+      .attrs({
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": "Create Issue",
+      })
       .on("submit", Message.PressedSubmit(), { preventDefault: true })
       .on("keydown", formKeys, { preventDefault: true })
       .children(
@@ -206,6 +211,7 @@ export const CreateIssueDialogNoDeps = Html.component({
           h.span.class("field-label").children("Description (optional)"),
           h.textarea
             .class("input")
+            .attr("placeholder", "Add details, steps or links…")
             .attr("rows", "5")
             .value(model.description)
             .on("input", ({ value }) => Message.UpdatedDescription({ value }))
@@ -215,12 +221,13 @@ export const CreateIssueDialogNoDeps = Html.component({
           : h.p.class("alert").attr("role", "alert").children(model.error),
         h.div.class("dialog-actions").children(
           h.span
-            .class("muted")
+            .class("form-hint")
             .children(
-              `${formatKeys(shortcuts.send.keys, h.props.mod)} to create · Esc to cancel`
+              Keycaps(h, shortcuts.send.keys, h.props.mod),
+              " to create"
             ),
           h.button
-            .class("button")
+            .class("button button-quiet")
             .attr("type", "button")
             .on("click", Message.PressedClose())
             .children("Cancel"),
