@@ -69,7 +69,7 @@ My Issues becomes something I can clear each morning, not only a list. Everythin
 - **Smaller improvements:**
   - ~~Natural-language dates, such as "tomorrow 9am", wherever a date is typed, starting with snooze.~~ Done: Snooze and Remind me read days, spans and dates in plain words, and read past a time of day.
   - ~~Recently viewed Issues first in the palette.~~ Done: the last 8 Issues whose details were opened, kept per browser.
-  - A stale badge on an Issue that has kept the same Status for N days. It needs the time the Status last changed.
+  - ~~A stale badge on an Issue that has kept the same Status for N days. It needs the time the Status last changed.~~ Done: "Stale" on a Todo or In Progress Issue whose Status hasn't changed for 14 days ([ADR 0016](./adr/0016-stale-issues.md)).
   - ~~An end-of-day review of the Day Plan, next to carry-over.~~ Done: the Wrap-up on `⇧W` in Today, which moves what is left to tomorrow.
   - A mark on Issues an agent changed through MCP.
 - **Exit:** each morning, the Day Plan I build starts from what is due and what I can start, without opening a Provider to check.

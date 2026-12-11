@@ -78,6 +78,7 @@ const issue = (
   updatedAt: DateTime.makeUnsafe(0),
   unread: false,
   snooze: Option.none(),
+  staleSince: Option.none(),
   ...more,
 });
 

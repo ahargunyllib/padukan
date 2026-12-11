@@ -70,6 +70,7 @@ const stored: Issue = {
   updatedAt,
   unread: false,
   snooze: Option.none(),
+  staleSince: Option.none(),
 };
 
 const failureTag = <A, E>(exit: Exit.Exit<A, E>): string => {

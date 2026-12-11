@@ -38,6 +38,7 @@ export const IssueRow = Schema.Struct({
   unread: Schema.Finite,
   snoozed: Schema.Finite,
   snoozedUntil: Schema.NullOr(Schema.String),
+  staleSince: Schema.NullOr(Schema.String),
 });
 
 type IssueRow = typeof IssueRow.Type;
@@ -79,6 +80,7 @@ export const toIssue = (row: IssueRow) =>
     updatedAt: row.externalUpdatedAt,
     unread: row.unread === 1,
     snooze: row.snoozed === 1 ? { until: row.snoozedUntil } : null,
+    staleSince: row.staleSince,
   });
 
 const SyncCursor = Schema.fromJsonString(Schema.Struct({ since: Timestamp }));
@@ -152,12 +154,23 @@ const UNREAD = `(i.unread = 1 OR ${SNOOZE_ENDED})`;
 export const NEEDS_REPLY = `(i.last_comment_mine = 0 AND (i.mentioned = 1
   OR (i.assigned_to_me = 1 AND i.last_comment_at IS NOT NULL)))`;
 
+/** How long a Status lasts before its Issue is stale (ADR 0016). */
+export const STALE_DAYS = 14;
+
+/**
+ * When a stale Issue's Status last changed: a Todo or In Progress Issue
+ * whose Status sync hasn't seen change for `STALE_DAYS` (ADR 0016).
+ */
+const STALE_SINCE = `CASE WHEN i.status_category IN ('todo', 'in_progress')
+  AND i.status_changed_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${STALE_DAYS} days')
+  THEN i.status_changed_at END`;
+
 /** The columns `IssueRow` reads, from `issue i` joined to `source s`. */
 export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
   i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
   i.due_on, i.external_updated_at, ${UNREAD} AS unread, ${SNOOZED} AS snoozed,
-  i.snoozed_until`;
+  i.snoozed_until, ${STALE_SINCE} AS stale_since`;
 
 /** Open means not Done and not Canceled. */
 export const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
@@ -326,6 +339,7 @@ interface StoredIssue {
   readonly snoozed: number;
   readonly snoozedUntil: string | null;
   readonly mentioned: number;
+  readonly statusChangedAt: string | null;
 }
 
 type NewestComment = ReturnType<typeof newestComment>;
@@ -421,6 +435,25 @@ const changedByOthers = (
     before.statusExternalId !== issue.status.externalId ||
     before.assigneeExternalId !== next.assignee ||
     (next.comment.isNew && next.comment.mine === 0));
+
+/**
+ * When the Status last changed (ADR 0016): now when sync sees it change.
+ * An Issue seen for the first time counts from its last update in the
+ * Provider, which is never earlier than its last Status change.
+ */
+const statusChangedAt = (
+  before: StoredIssue | undefined,
+  issue: ProviderIssue,
+  now: string
+) => {
+  if (before === undefined) {
+    return DateTime.formatIso(issue.updatedAt);
+  }
+
+  return before.statusExternalId === issue.status.externalId
+    ? (before.statusChangedAt ?? now)
+    : now;
+};
 
 /**
  * The read state and Snooze to write: a change by someone else marks the
@@ -723,7 +756,7 @@ export const make = Effect.gen(function* () {
           yield* d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
               status_external_id, assignee_external_id, unread, changed_at,
               last_comment_at, last_comment_mine, snoozed, snoozed_until,
-              mentioned
+              mentioned, status_changed_at
             FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
@@ -783,6 +816,7 @@ export const make = Effect.gen(function* () {
             mentioned: scope.mentioned,
             lastCommentAt: comment.at,
             lastCommentMine: comment.mine,
+            statusChangedAt: statusChangedAt(before, issue, now),
             ...ownState(before, changed, now),
           };
 
