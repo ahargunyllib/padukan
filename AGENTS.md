@@ -27,6 +27,7 @@ The planned packages and the call graph are in [docs/architecture.md](docs/archi
 - Every Provider, including Native, goes through the one Provider interface in [docs/architecture.md](docs/architecture.md). A Provider-specific case in a View or an Action is a design bug.
 - Model an absent value as `Option` in Effect code. At a JSON or SQL boundary it stays `null`: use `Schema.OptionFromNullOr`.
 - Every Action on an Issue has a key, a command palette entry and an entry in the Issue's right-click menu (`issueMenuGroups` in `issues-view.ts`). For example, `t` adds to Today, and so does "Add to Today" in the menu and the detail panel.
+- A link to a path the Worker answers (`/auth/*`, `/connections/*/authorize`, and the rest of `workerPaths` in `apps/api/src/worker-paths.ts`) carries `rel="external"`. Without it the router catches the click and shows the app's "Page not found" until a reload. `markLeavingLinks` in `domain/browser.ts` then shows the link as loading while the Worker redirects. For example, "Sign in with Google" links to `/auth/google` with `rel="external"`.
 - In the UI, put an action inside the group it acts on, not in a shared header. For example, the Connections page has one section per Provider, and each section holds that Provider's connect button.
 - Check every runtime path against the Cloudflare Free plan limits in [docs/architecture.md](docs/architecture.md), especially 10 ms of CPU per request.
 

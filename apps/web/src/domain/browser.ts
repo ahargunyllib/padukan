@@ -59,6 +59,79 @@ export const trackFocusOutsideOverlays = (document: Document) => {
   });
 };
 
+/** Whether an anchor's `rel` has the `external` token. */
+const isExternalLink = (anchor: HTMLAnchorElement) =>
+  anchor.relList.contains("external");
+
+/**
+ * The link a click leaves the app through in this tab: a same-origin
+ * `rel="external"` link the Worker answers, such as sign-in or connecting a
+ * Provider. Other sites, new tabs and modified clicks don't count.
+ */
+const leavingLink = (event: MouseEvent): HTMLAnchorElement | undefined => {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    !(event.target instanceof Element)
+  ) {
+    return undefined;
+  }
+
+  const anchor = event.target.closest("a[href]");
+
+  if (
+    !(anchor instanceof HTMLAnchorElement) ||
+    !isExternalLink(anchor) ||
+    anchor.hasAttribute("download") ||
+    (anchor.target !== "" && anchor.target !== "_self") ||
+    anchor.origin !== globalThis.location.origin
+  ) {
+    return undefined;
+  }
+
+  return anchor;
+};
+
+/**
+ * Marks a link busy once it is clicked to leave the app, so the button shows
+ * it is loading while the Worker redirects to Google or a Provider. A second
+ * click on a busy link does nothing. Coming back with the browser's back
+ * button can restore the page from its cache, so `pageshow` clears the marks.
+ * Called once by main.ts.
+ */
+export const markLeavingLinks = (document: Document) => {
+  const busy = new Set<HTMLAnchorElement>();
+
+  document.addEventListener("click", (event) => {
+    const anchor = leavingLink(event);
+
+    if (anchor === undefined) {
+      return;
+    }
+
+    if (busy.has(anchor)) {
+      event.preventDefault();
+
+      return;
+    }
+
+    busy.add(anchor);
+    anchor.setAttribute("aria-busy", "true");
+  });
+
+  globalThis.addEventListener("pageshow", () => {
+    for (const anchor of busy) {
+      anchor.removeAttribute("aria-busy");
+    }
+
+    busy.clear();
+  });
+};
+
 /** Gives focus back to where it was before an overlay opened. */
 export const RestoreFocus = Command.make("web/RestoreFocus", { args: {} }, () =>
   Effect.sync(() => {

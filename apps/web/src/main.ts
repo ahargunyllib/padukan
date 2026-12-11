@@ -5,7 +5,11 @@ import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
 import { App } from "./app.ts";
-import { loadDisplay, trackFocusOutsideOverlays } from "./domain/browser.ts";
+import {
+  loadDisplay,
+  markLeavingLinks,
+  trackFocusOutsideOverlays,
+} from "./domain/browser.ts";
 import { localPlanDate } from "./domain/day-plan.ts";
 import { AppRoute } from "./routes.ts";
 
@@ -41,5 +45,7 @@ const Main = Layer.suspend(() =>
 );
 
 trackFocusOutsideOverlays(globalThis.document);
+
+markLeavingLinks(globalThis.document);
 
 Layer.launch(Main).pipe(Effect.runFork);
