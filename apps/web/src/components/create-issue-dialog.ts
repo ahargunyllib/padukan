@@ -36,6 +36,9 @@ const Message = CreateIssueMessage;
 
 const TitleInput = Html.ref("CreateIssueTitle", "input");
 
+const TITLE_INPUT_ID = "create-issue-title";
+const TITLE_ERROR_ID = "create-issue-title-error";
+
 /** Keys every field hears: `⌘Enter` creates, `Esc` cancels. */
 const formKeys = HtmlKeyboard.shortcuts([
   {
@@ -112,6 +115,9 @@ export const CreateIssueDialogNoDeps = Html.component({
     title: Schema.String,
     description: Schema.String,
     creating: Schema.Boolean,
+    /** Why the title can't be used. Shown under the title field. */
+    titleError: Schema.NullOr(Schema.String),
+    /** Why the form can't create, such as no Source or a failed request. */
     error: Schema.NullOr(Schema.String),
   }),
   message: CreateIssueMessage,
@@ -128,13 +134,15 @@ export const CreateIssueDialogNoDeps = Html.component({
       title: "",
       description: "",
       creating: false,
+      titleError: null,
       error: null,
     }).run(HtmlCommand.focus(TitleInput, () => Message.MovedFocus())),
   update: {
     ChangedSource: ($, { value }) =>
       $.evolve({ sourceId: value, sourceOpen: false }),
     ToggledSource: ($, { open }) => $.evolve({ sourceOpen: open }),
-    UpdatedTitle: ($, { value }) => $.evolve({ title: value }),
+    UpdatedTitle: ($, { value }) =>
+      $.evolve({ title: value, titleError: null }),
     UpdatedDescription: ($, { value }) => $.evolve({ description: value }),
     PressedSubmit: ($) => {
       const source = chosenSource(
@@ -151,16 +159,16 @@ export const CreateIssueDialogNoDeps = Html.component({
       }
 
       if (source === undefined) {
-        return $.evolve({ error: "Connect a workspace first." });
+        return $.evolve({ error: "Add a Connection first." });
       }
 
       if (title === "") {
-        return $.evolve({ error: "Write a title." }).run(
+        return $.evolve({ titleError: "Write a title.", error: null }).run(
           HtmlCommand.focus(TitleInput, () => Message.MovedFocus())
         );
       }
 
-      return $.evolve({ creating: true, error: null }).run(
+      return $.evolve({ creating: true, titleError: null, error: null }).run(
         CreateIssue.make({
           payload: {
             sourceId: source.id,
@@ -182,7 +190,7 @@ export const CreateIssueDialogNoDeps = Html.component({
     FailedCreate: ($) =>
       $.evolve({
         creating: false,
-        error: "Couldn't create the Issue. Your text is kept; try again.",
+        error: "Couldn’t create the Issue. Your text is kept; try again.",
       }),
     MovedFocus: ($) => $.model,
   },
@@ -205,10 +213,10 @@ export const CreateIssueDialogNoDeps = Html.component({
         h.h2.children("Create Issue"),
         AsyncResult.isSuccess(h.queries.sources) && sources.length === 0
           ? h.p.children(
-              "No workspace is connected. ",
+              "No Connection yet. ",
               h.a
                 .attr("href", AppRoute.Connections.href({}))
-                .children("Connect one first.")
+                .children("Add one first.")
             )
           : null,
         h.div.class("field").children(
@@ -223,14 +231,33 @@ export const CreateIssueDialogNoDeps = Html.component({
             onPick: (value) => Message.ChangedSource({ value }),
           })
         ),
-        h.label.class("field").children(
-          h.span.class("field-label").children("Title"),
+        h.div.class("field").children(
+          h.label
+            .class("field-label")
+            .attr("for", TITLE_INPUT_ID)
+            .children("Title"),
+          // Enter in the title submits the form, so the key says "go".
           h.input
             .ref(TitleInput)
             .class("input")
-            .attrs({ type: "text", autocomplete: "off", maxlength: "255" })
+            .attrs({
+              id: TITLE_INPUT_ID,
+              type: "text",
+              autocomplete: "off",
+              maxlength: "255",
+              enterkeyhint: "go",
+              "aria-invalid": model.titleError === null ? undefined : "true",
+              "aria-describedby":
+                model.titleError === null ? undefined : TITLE_ERROR_ID,
+            })
             .value(model.title)
-            .on("input", ({ value }) => Message.UpdatedTitle({ value }))
+            .on("input", ({ value }) => Message.UpdatedTitle({ value })),
+          model.titleError === null
+            ? null
+            : h.p
+                .class("field-error")
+                .attrs({ id: TITLE_ERROR_ID, role: "alert" })
+                .children(model.titleError)
         ),
         h.label.class("field").children(
           h.span.class("field-label").children("Description (optional)"),

@@ -11,13 +11,15 @@ import type { Scope } from "effect";
 import { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { OpenInNewTab, RestoreFocus } from "#domain/browser";
+import { OpenInNewTab, RestoreFocus, SkipLink } from "#domain/browser";
 import { defaultDisplay } from "#domain/issue-view";
 import { AppRoute } from "#routes";
 
 import { CommandPalette, CommandPaletteEvents } from "./command-palette.ts";
+import { IssuesView, IssuesViewEvents } from "./issues-view.ts";
 import { paletteItems, RevealCurrentView, Shell } from "./shell.ts";
 
 const props = {
@@ -42,9 +44,10 @@ const scene = (effect: Effect.Effect<void, never, Scope.Scope>) => () => {
 
 const help = HtmlLocator.role("dialog", { name: "Keyboard shortcuts" });
 
-// The Views strip keeps its current link in sight for as long as it shows.
+// The skip link handles its own click, and the Views strip keeps its
+// current link in sight, for as long as the Shell shows.
 const shell = Effect.map(HtmlScene.make(Shell, props), (s) =>
-  s.expectMount(RevealCurrentView())
+  s.expectMount(SkipLink()).expectMount(RevealCurrentView())
 );
 
 describe(Shell, () => {
@@ -124,6 +127,32 @@ describe(Shell, () => {
             )
             .resolve(OpenInNewTab, Component.noop)
             .resolve(RestoreFocus, Component.noop);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("makes the sidebar inert while a View's menu is open", () => {
+    const sidebar = Locator.className("sidebar");
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* shell;
+          s.childEmit(
+            IssuesView,
+            "MyIssues",
+            IssuesViewEvents.ChangedMenu({ open: true })
+          )
+            .expect(sidebar)
+            .toHaveAttribute("inert", "")
+            .childEmit(
+              IssuesView,
+              "MyIssues",
+              IssuesViewEvents.ChangedMenu({ open: false })
+            )
+            .expect(sidebar)
+            .toHaveAttribute("inert", false);
         })
       )
     ).not.toThrow();

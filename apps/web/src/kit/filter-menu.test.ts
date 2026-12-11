@@ -1,8 +1,8 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { Scope } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FilterMenu, FilterMenuEvents, filterItems } from "./filter-menu.ts";
 import type { FilterMenuItem } from "./filter-menu.ts";
@@ -36,6 +36,24 @@ const open = Effect.map(HtmlScene.make(FilterMenu, props), (s) =>
   s.resolve(HtmlCommand.Focus, { found: true })
 );
 
+/** The elements, by ref name, that the pending Commands focus. */
+const focusing = (
+  pending: readonly { readonly command: { readonly args: unknown } }[]
+) =>
+  pending.map(({ command: { args } }) =>
+    Predicate.hasProperty(args, "ref") &&
+    Predicate.hasProperty(args.ref, "name")
+      ? args.ref.name
+      : undefined
+  );
+
+/** Pretends the main pointer is a finger, as on a phone. */
+const touchScreen = () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(pointer: coarse)",
+  }));
+};
+
 describe(filterItems, () => {
   it("keeps items that contain every typed word", () => {
     expect(
@@ -46,6 +64,10 @@ describe(filterItems, () => {
 });
 
 describe(FilterMenu, () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("opens on the current value and moves with j and k", () => {
     expect(
       scene(
@@ -105,6 +127,74 @@ describe(FilterMenu, () => {
             .toBeAbsent()
             .keydown(input, "Enter")
             .emitted(FilterMenuEvents.Picked({ value: "review" }));
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("keeps Tab and Shift+Tab inside the menu", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* open;
+          s.keydown(input, "Tab")
+            .expectDefaultPrevented()
+            .keydown(input, "Tab", { shift: true })
+            .expectDefaultPrevented()
+            .expect(option("In Progress"))
+            .toHaveAttribute("aria-selected", "true");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("focuses its input with a mouse or keyboard", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(FilterMenu, props);
+          s.check(({ pending }) => {
+            expect(focusing(pending)).toStrictEqual(["FilterMenuInput"]);
+          }).resolve(HtmlCommand.Focus, { found: true });
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("focuses the menu, not its input, on a touch screen", () => {
+    touchScreen();
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(FilterMenu, props);
+          s.check(({ pending }) => {
+            expect(focusing(pending)).toStrictEqual(["FilterMenuDialog"]);
+          })
+            .resolve(HtmlCommand.Focus, { found: true })
+            // The same keys work from the menu.
+            .keydown(HtmlLocator.role("dialog"), "j")
+            .expect(option("In Review"))
+            .toHaveAttribute("aria-selected", "true");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("focuses its input on a touch screen when typing comes first", () => {
+    touchScreen();
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(FilterMenu, {
+            ...props,
+            focusInputOnTouch: true,
+          });
+
+          s.check(({ pending }) => {
+            expect(focusing(pending)).toStrictEqual(["FilterMenuInput"]);
+          }).resolve(HtmlCommand.Focus, { found: true });
         })
       )
     ).not.toThrow();

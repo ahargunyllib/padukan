@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
@@ -28,7 +28,8 @@ export const FilterMenuMessage = UiSchema.TaggedEnum({
   PressedClose: {},
   HoveredItem: { index: Schema.Int },
   ClickedItem: { value: Schema.String },
-  FocusedInput: {},
+  PressedTab: {},
+  MovedFocus: {},
 });
 
 export const FilterMenuEvents = UiSchema.TaggedEnum({
@@ -39,6 +40,18 @@ export const FilterMenuEvents = UiSchema.TaggedEnum({
 });
 
 const FilterInput = Html.ref("FilterMenuInput", "input");
+
+const MenuDialog = Html.ref("FilterMenuDialog", "div");
+
+const onFocus = () => FilterMenuMessage.MovedFocus();
+
+/**
+ * Whether the main pointer is a finger. There the software keyboard would
+ * cover a short list the user only wants to tap.
+ */
+const isTouch = () =>
+  Predicate.isFunction(globalThis.matchMedia) &&
+  globalThis.matchMedia("(pointer: coarse)").matches;
 
 /**
  * The items whose prefix, label or group contains every word of the filter,
@@ -68,11 +81,11 @@ const clamp = (index: number, length: number) =>
   length === 0 ? 0 : Math.min(Math.max(index, 0), length - 1);
 
 /**
- * Keys the input hears. `j`, `k` and the digits move and pick while the
- * filter is empty; once something is typed they are text, so a filter can
- * still contain them.
+ * Keys the input hears, and the menu itself while it holds focus. `j`, `k`
+ * and the digits move and pick while the filter is empty; once something is
+ * typed they are text, so a filter can still contain them.
  */
-const inputKeys = (filterIsEmpty: boolean) =>
+const menuKeys = (filterIsEmpty: boolean) =>
   HtmlKeyboard.shortcuts(
     [
       { key: "ArrowDown", message: FilterMenuMessage.PressedNext() },
@@ -81,6 +94,8 @@ const inputKeys = (filterIsEmpty: boolean) =>
       { key: "p", ctrl: true, message: FilterMenuMessage.PressedPrevious() },
       { key: "Enter", message: FilterMenuMessage.PressedPick() },
       { key: "Escape", message: FilterMenuMessage.PressedClose() },
+      // The menu is modal: `Tab` and `Shift+Tab` stay inside it.
+      { key: "Tab", message: FilterMenuMessage.PressedTab() },
       ...(filterIsEmpty
         ? [
             { key: "j", message: FilterMenuMessage.PressedNext() },
@@ -98,8 +113,10 @@ const inputKeys = (filterIsEmpty: boolean) =>
 /**
  * A filterable list: type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to
  * pick, `Esc` to close, `1`–`9` to pick directly. It opens with `selected`
- * highlighted and focuses its input. The parent decides what a pick does
- * and when the menu closes.
+ * highlighted and focuses its input. On a touch screen it focuses the menu
+ * instead, so the software keyboard stays closed until the input is tapped,
+ * unless `focusInputOnTouch` asks for typing first. The parent decides what
+ * a pick does and when the menu closes.
  */
 export const FilterMenu = Html.component({
   name: "FilterMenu",
@@ -113,6 +130,8 @@ export const FilterMenu = Html.component({
     /** Values drawn with a check: a menu that toggles several, such as filters. */
     checked: Schema.optional(Schema.Array(Schema.String)),
     emptyText: Schema.String,
+    /** Focuses the input on a touch screen too, for a menu used by typing. */
+    focusInputOnTouch: Schema.optional(Schema.Boolean),
   }),
   model: Schema.Struct({
     filter: Schema.String,
@@ -126,8 +145,12 @@ export const FilterMenu = Html.component({
       (item) => item.value === $.props.selected
     );
 
-    return $.set({ filter: "", highlighted: Math.max(index, 0) }).run(
-      HtmlCommand.focus(FilterInput, () => FilterMenuMessage.FocusedInput())
+    const model = $.set({ filter: "", highlighted: Math.max(index, 0) });
+
+    return model.run(
+      $.props.focusInputOnTouch !== true && isTouch()
+        ? HtmlCommand.focus(MenuDialog, onFocus)
+        : HtmlCommand.focus(FilterInput, onFocus)
     );
   },
   update: {
@@ -167,17 +190,26 @@ export const FilterMenu = Html.component({
     PressedClose: ($) => $.emit(FilterMenuEvents.Closed()),
     HoveredItem: ($, { index }) => $.evolve({ highlighted: index }),
     ClickedItem: ($, { value }) => $.emit(FilterMenuEvents.Picked({ value })),
-    FocusedInput: ($) => $.model,
+    PressedTab: ($) => $.model,
+    MovedFocus: ($) => $.model,
   },
   view: (h, model) => {
     const visible = filterItems(h.props.items, model.filter);
     const highlighted = clamp(model.highlighted, visible.length);
 
+    const keys = menuKeys(model.filter === "");
+
     return h.div
+      .ref(MenuDialog)
       .class("menu")
-      .attr("role", "dialog")
-      .attr("aria-modal", "true")
-      .attr("aria-label", h.props.label)
+      .attrs({
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": h.props.label,
+        // Takes focus on a touch screen; the same keys work from here.
+        tabindex: "-1",
+      })
+      .on("keydown", keys, { preventDefault: true })
       .children(
         h.props.crumb === undefined
           ? null
@@ -198,16 +230,16 @@ export const FilterMenu = Html.component({
             "aria-activedescendant":
               visible.length === 0 ? "" : optionId(highlighted),
             autocomplete: "off",
+            autocapitalize: "off",
             spellcheck: "false",
+            enterkeyhint: "go",
             placeholder: h.props.placeholder,
           })
           .value(model.filter)
           .on("input", ({ value }) =>
             FilterMenuMessage.UpdatedFilter({ filter: value })
           )
-          .on("keydown", inputKeys(model.filter === ""), {
-            preventDefault: true,
-          }),
+          .on("keydown", keys, { preventDefault: true }),
         visible.length === 0
           ? h.p.class("menu-empty").children(h.props.emptyText)
           : h.ul

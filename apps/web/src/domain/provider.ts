@@ -15,6 +15,16 @@ export const accountNames: Record<ConnectableProviderId, string> = {
   github: "GitHub account",
 };
 
+/**
+ * The word for what one Connection is in each Provider, as in "GitHub
+ * account octocat" on a Connection's page.
+ */
+export const accountNouns: Record<ProviderId, string> = {
+  linear: "workspace",
+  github: "account",
+  native: "list",
+};
+
 /** What one Connection is in each Provider, for the Connections page. */
 export const connectionHints: Record<ProviderId, string> = {
   linear:
@@ -22,7 +32,7 @@ export const connectionHints: Record<ProviderId, string> = {
   github:
     "Each account or organization where the Padukan app is installed is one Connection. To add another, or to choose which repositories Padukan sees, install the app on it.",
   native:
-    "Your own list of to-dos, kept in Padukan. Everyone has one, so there's nothing to connect or disconnect.",
+    "Your own list of to-dos, kept in Padukan. Everyone has one, so there’s nothing to connect or disconnect.",
 };
 
 /**

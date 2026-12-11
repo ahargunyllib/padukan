@@ -2,7 +2,7 @@ import { ConnectErrorCode } from "@padukan/api";
 import type { Connection, Issue, ProviderId } from "@padukan/domain";
 import { DateTime, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { ListConnections } from "#api/queries/list-connections";
@@ -21,24 +21,21 @@ import { isOpenCategory } from "#domain/status";
 import { AppRoute } from "#routes";
 
 const connectErrorText: Record<ConnectErrorCode, string> = {
-  access_denied: "Access wasn't granted, so nothing was connected.",
+  access_denied: "Access wasn’t granted, so nothing was connected.",
   state_mismatch: "That connect link expired. Try connecting again.",
-  invalid_code: "The sign-in wasn't accepted. Try connecting again.",
-  provider_unavailable: "The Provider didn't respond. Try again in a minute.",
+  invalid_code: "The sign-in wasn’t accepted. Try connecting again.",
+  provider_unavailable: "The Provider didn’t respond. Try again in a minute.",
   no_account:
-    "The sign-in didn't reach any account. For GitHub, install the Padukan app on your account or an organization, then connect again.",
+    "The sign-in didn’t reach any account. For GitHub, install the Padukan app on your account or an organization, then connect again.",
 };
 
-const initialNotice = (props: {
-  readonly connected: string | null;
+const initialNotice = (props: { readonly connected: string | null }) =>
+  props.connected === null ? null : "Connected.";
+
+const initialAlert = (props: {
   readonly connectError: ConnectErrorCode | null;
-}) => {
-  if (props.connectError !== null) {
-    return connectErrorText[props.connectError];
-  }
-
-  return props.connected === null ? null : "Connected.";
-};
+}) =>
+  props.connectError === null ? null : connectErrorText[props.connectError];
 
 export const ConnectionsPageMessage = UiSchema.TaggedEnum({});
 
@@ -75,15 +72,24 @@ export const ConnectionsPageNoDeps = Html.component({
     connected: Schema.NullOr(Schema.String),
     connectError: Schema.NullOr(ConnectErrorCode),
   }),
-  model: Schema.Struct({ notice: Schema.NullOr(Schema.String) }),
+  model: Schema.Struct({
+    /** A success to confirm, such as a new Connection. */
+    notice: Schema.NullOr(Schema.String),
+    /** Why connecting failed. */
+    alert: Schema.NullOr(Schema.String),
+  }),
   message: ConnectionsPageMessage,
   queries: {
     connections: { query: ListConnections, args: () => ({}) },
     issues: { query: ListIssues, args: () => myIssuesArgs },
   },
 }).make({
-  init: ($) => ({ notice: initialNotice($.props) }),
+  init: ($) => ({
+    notice: initialNotice($.props),
+    alert: initialAlert($.props),
+  }),
   update: {},
+  head: () => [Head.title("Connections")],
   view: (h, model) => {
     const row = (connection: Connection) => {
       const open = openIssueCount(h.queries.issues, connection);
@@ -209,15 +215,30 @@ export const ConnectionsPageNoDeps = Html.component({
           .children(
             "Padukan lists the Issues assigned to you in every Connection. Open one to sync, rename or disconnect it."
           ),
-        model.notice === null
-          ? null
-          : h.p.class("notice").attr("role", "status").children(model.notice),
-        AsyncResult.isFailure(h.queries.connections)
-          ? h.p
-              .class("alert")
-              .attr("role", "alert")
-              .children("Couldn't load your Connections. Reload to try again.")
-          : null,
+        // The live regions stay mounted; only what is in them changes.
+        h.div
+          .class("live-region")
+          .attr("role", "status")
+          .children(
+            model.notice === null
+              ? null
+              : h.p.class("notice").children(model.notice)
+          ),
+        h.div
+          .class("live-region")
+          .attr("role", "alert")
+          .children(
+            model.alert === null
+              ? null
+              : h.p.class("alert").children(model.alert),
+            AsyncResult.isFailure(h.queries.connections)
+              ? h.p
+                  .class("alert")
+                  .children(
+                    "Couldn’t load your Connections. Reload to try again."
+                  )
+              : null
+          ),
         providerOrder.map(group)
       );
   },

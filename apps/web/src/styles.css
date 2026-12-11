@@ -24,6 +24,8 @@
   /* Lines that separate. Alpha in light mode so they recede on any surface. */
   --line: oklch(20% 0.01 165 / 0.08);
   --line-strong: oklch(20% 0.01 165 / 0.14);
+  /* The edge of a control a person fills in: 3:1 on any surface. */
+  --line-control: oklch(62% 0.008 165);
 
   --text: oklch(23% 0.008 165);
   --text-muted: oklch(48% 0.01 165);
@@ -99,6 +101,7 @@
     /* Solid in dark mode: alpha white lines glow. */
     --line: oklch(25.5% 0.005 165);
     --line-strong: oklch(32% 0.006 165);
+    --line-control: oklch(55% 0.006 165);
 
     --text: oklch(93% 0.004 165);
     --text-muted: oklch(70% 0.008 165);
@@ -160,6 +163,13 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* Taps show the app's own :active states, not the system's grey flash. */
+  -webkit-tap-highlight-color: transparent;
+}
+
 h1,
 h2,
 h3 {
@@ -209,6 +219,31 @@ kbd {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The first Tab stop: hidden until focused, then it jumps past the sidebar. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: var(--z-toast);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* The skip link focuses the heading; a mouse click there shows no ring. */
+#view-title:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .loading {
@@ -354,7 +389,7 @@ a.button[aria-busy="true"]::before {
   }
 
   .button-quiet:hover {
-    background: var(--bg-hover);
+    background: color-mix(in oklch, var(--bg-raised) 94%, var(--text));
     color: var(--text);
   }
 
@@ -370,7 +405,7 @@ a.button[aria-busy="true"]::before {
   min-width: 0;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-control);
   border-radius: var(--radius);
   background: var(--bg-raised);
   color: var(--text);
@@ -404,6 +439,26 @@ textarea.input {
   color: var(--text-muted);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
+}
+
+/* A field's error, under the field it names. */
+.field-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: var(--text-sm);
+}
+
+/* A button whose action is running: it keeps focus, so it isn't disabled. */
+.button[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.button[aria-disabled="true"]:active {
+  transform: none;
 }
 
 /* Sign in */
@@ -731,7 +786,9 @@ textarea.input {
 }
 
 .view > .alert,
-.view > .notice {
+.view > .notice,
+.view > .live-region > .alert,
+.view > .live-region > .notice {
   margin: 0 var(--gutter) 12px;
 }
 
@@ -820,8 +877,8 @@ textarea.input {
   margin: 0 1px 2px;
   border-right: 1.5px solid currentcolor;
   border-bottom: 1.5px solid currentcolor;
+  /* No transition: "-" collapses a group, and keys get no motion. */
   transform: rotate(45deg);
-  transition: transform 150ms var(--ease-out);
 }
 
 .group-toggle[aria-expanded="false"] .group-chevron {
@@ -864,22 +921,22 @@ textarea.input {
   }
 }
 
-/* The focused Issue shows with aria-selected; a row's own DOM focus adds nothing. */
+/* The focused Issue shows with data-focused; a row's own DOM focus adds nothing. */
 .issue-row:focus-visible,
 .board-card:focus-visible {
   outline: none;
 }
 
-.issue-row[aria-selected="true"] {
+.issue-row[data-focused="true"] {
   background: var(--bg-selected);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.issue-row[aria-checked="true"] {
+.issue-row[aria-selected="true"] {
   background: var(--bg-checked);
 }
 
-.issue-row[aria-checked="true"] .issue-key {
+.issue-row[aria-selected="true"] .issue-key {
   color: var(--accent-text);
 }
 
@@ -894,7 +951,7 @@ textarea.input {
   width: 14px;
   height: 14px;
   border-radius: 4px;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
   opacity: 0;
   transition: opacity 80ms ease;
 }
@@ -906,7 +963,7 @@ textarea.input {
 }
 
 .issue-group[data-selecting="true"] .issue-check,
-.issue-row[aria-checked="true"] .issue-check {
+.issue-row[aria-selected="true"] .issue-check {
   opacity: 1;
 }
 
@@ -931,14 +988,14 @@ textarea.input {
   }
 }
 
-.issue-row[aria-checked="true"] .issue-check,
+.issue-row[aria-selected="true"] .issue-check,
 .issue-check:is([data-checked="all"], [data-checked="some"]) {
   background: var(--accent);
   box-shadow: none;
 }
 
 /* The tick: two borders of a box, turned. */
-.issue-row[aria-checked="true"] .issue-check::after,
+.issue-row[aria-selected="true"] .issue-check::after,
 .issue-check[data-checked="all"]::after {
   position: absolute;
   top: 2px;
@@ -1075,7 +1132,7 @@ textarea.input {
   border-radius: var(--radius-sm);
   box-shadow: inset 0 0 0 1px
     color-mix(in oklch, var(--accent) 45%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   white-space: nowrap;
@@ -1227,6 +1284,37 @@ textarea.input {
   background: var(--bg-hover);
 }
 
+/* The panel's description and Comments while its details load. */
+.issue-panel-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.issue-panel-skeleton {
+  display: grid;
+  gap: 10px;
+  padding-block: 4px;
+}
+
+.skeleton-block {
+  display: block;
+  height: 96px;
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+}
+
+.issue-panel-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.issue-panel-failure .alert {
+  flex: 1 1 auto;
+}
+
 .issue-group-title.skeleton .skeleton-bar {
   height: 8px;
 }
@@ -1237,6 +1325,11 @@ textarea.input {
 
 .skeleton .issue-check {
   visibility: hidden;
+}
+
+/* A Board's placeholder cards take no hover and no clicks. */
+.board-column.skeleton .board-card {
+  pointer-events: none;
 }
 
 /* Display: layout, grouping and ordering, at the right of the header */
@@ -1326,7 +1419,7 @@ textarea.input {
   min-width: 0;
   height: 32px;
   padding: 0 8px 0 10px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-control);
   border-radius: var(--radius);
   background: var(--bg-raised);
   color: var(--text);
@@ -1419,6 +1512,7 @@ textarea.input {
   max-height: min(360px, var(--available-height, 360px));
   padding: 4px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   box-shadow: var(--shadow-overlay);
@@ -1496,6 +1590,12 @@ textarea.input {
   }
 }
 
+/* Moving from one hint to the next shows it at once, with no fade. */
+.hint[data-warm]:popover-open,
+.hover-card[data-warm]:popover-open {
+  transition: none;
+}
+
 .hint {
   display: inline-flex;
   align-items: center;
@@ -1551,6 +1651,7 @@ textarea.input {
 }
 
 .issue-preview-title {
+  overflow-wrap: anywhere;
   font-weight: var(--weight-semibold);
   line-height: 1.35;
 }
@@ -1774,7 +1875,7 @@ textarea.input {
 @media (hover: hover) and (pointer: fine) {
   .search-clear:hover,
   .filter-chip-remove:hover {
-    background: var(--bg-hover);
+    background: color-mix(in oklch, var(--bg-raised) 94%, var(--text));
     color: var(--text);
   }
 }
@@ -1844,6 +1945,7 @@ textarea.input {
   min-height: 60vh;
   padding: 16px var(--gutter);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scroll-padding-inline: var(--gutter);
 }
 
@@ -1896,27 +1998,31 @@ textarea.input {
   box-shadow: var(--shadow-raised);
   cursor: pointer;
   scroll-margin: 12px;
-  transition: box-shadow 120ms ease;
 }
 
-.board-card[aria-selected="true"] {
+.board-card[data-focused="true"] {
   box-shadow:
     0 0 0 2px var(--accent),
     0 1px 2px oklch(20% 0.01 165 / 0.08);
 }
 
-.board-card[aria-checked="true"] {
+.board-card[aria-selected="true"] {
   background: var(--bg-checked);
 }
 
 @media (hover: hover) and (pointer: fine) {
+  /* Only the pointer's hover fades in; h/j/k/l moves the ring at once. */
+  .board-card:hover:not([data-focused="true"]) {
+    transition: box-shadow 120ms ease;
+  }
+
   .board-card:hover {
     box-shadow:
       0 0 0 1px var(--line-strong),
       0 2px 6px oklch(20% 0.01 165 / 0.08);
   }
 
-  .board-card[aria-selected="true"]:hover {
+  .board-card[data-focused="true"]:hover {
     box-shadow:
       0 0 0 2px var(--accent),
       0 2px 6px oklch(20% 0.01 165 / 0.08);
@@ -2009,6 +2115,7 @@ textarea.input {
   height: 100dvh;
   padding: 14px var(--gutter) 24px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-left: 1px solid var(--line);
   background: var(--bg);
 }
@@ -2062,6 +2169,7 @@ textarea.input {
 
 .issue-panel-title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
   letter-spacing: -0.012em;
@@ -2192,6 +2300,9 @@ textarea.input {
   display: block;
   max-width: 100%;
   height: auto;
+  /* Providers send no image sizes, so this caps how far one can shift the panel. */
+  max-height: 360px;
+  object-fit: contain;
   border-radius: var(--radius);
   box-shadow: var(--shadow-raised);
 }
@@ -2456,6 +2567,10 @@ textarea.input {
   flex: 1;
 }
 
+.connection-rename .field-error {
+  flex-basis: 100%;
+}
+
 .connection-rename .input {
   flex: 1;
   width: auto;
@@ -2463,6 +2578,8 @@ textarea.input {
 }
 
 .connection-page > .notice,
+.connection-page > .live-region > .alert,
+.connection-page > .live-region > .notice,
 .confirm {
   margin: 0 var(--gutter) 16px;
 }
@@ -2553,6 +2670,14 @@ textarea.input {
   display: flex;
   gap: 6px;
   margin-bottom: 12px;
+}
+
+.access-token-field {
+  margin-bottom: 12px;
+}
+
+.access-token-field .access-token-create {
+  margin-bottom: 0;
 }
 
 .access-token-create .input {
@@ -2839,7 +2964,7 @@ textarea.input {
 
 .toast {
   position: fixed;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: 16px;
   left: calc(50% + var(--sidebar-width) / 2);
   z-index: var(--z-toast);
   display: flex;
@@ -2859,14 +2984,19 @@ textarea.input {
 
 /* The selection bar takes the toast's place, so the toast sits above it. */
 .view:has(.selection-bar) .toast {
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
+  bottom: calc(16px + var(--control-height) + 22px);
+}
+
+/* Room to scroll the last rows out from under the selection bar. */
+.view:has(.selection-bar) {
+  padding-bottom: calc(16px + var(--control-height) + 44px);
 }
 
 /* What acts on the selected Issues: s, t and Esc */
 
 .selection-bar {
   position: fixed;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: 16px;
   left: calc(50% + var(--sidebar-width) / 2);
   z-index: var(--z-toast);
   display: flex;
@@ -2909,6 +3039,11 @@ textarea.input {
   background: var(--scrim);
 }
 
+/* The page behind an overlay doesn't scroll. */
+html:has(.overlay) {
+  overflow: hidden;
+}
+
 /* Catches taps on the dimmed area; the overlay's content sits above it. */
 .overlay-scrim {
   position: absolute;
@@ -2938,6 +3073,33 @@ textarea.input {
 /* The palette's wrapper only listens for keys; the menu inside lays out. */
 .palette {
   display: contents;
+}
+
+/* The menu, then the notice under it. */
+.overlay:has(> .palette) {
+  flex-direction: column;
+  align-items: center;
+}
+
+.palette-notice {
+  width: min(560px, 100%);
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.palette-notice:empty {
+  display: none;
+}
+
+/* Containers that take focus whole; the highlight shows where you are. */
+.menu[tabindex="-1"]:focus,
+.issue-panel:focus {
+  outline: none;
 }
 
 /* The palette page a menu shows, such as "Group by", above its input. */
@@ -2983,6 +3145,7 @@ textarea.input {
   margin: 0;
   padding: 6px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 
@@ -3056,6 +3219,7 @@ textarea.input {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px;
 }
 
@@ -3068,6 +3232,7 @@ textarea.input {
 .help {
   padding: 20px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .help:focus-visible {
@@ -3156,6 +3321,71 @@ textarea.input {
 
   .link-button {
     min-height: 44px;
+  }
+
+  .button-large,
+  .issue-group-title,
+  .show-more,
+  .follow-switch {
+    height: 44px;
+  }
+
+  .source-row,
+  .follow-row {
+    min-height: 48px;
+  }
+
+  .filter-chip {
+    height: 44px;
+  }
+
+  .filter-chip-remove {
+    width: 36px;
+    height: 100%;
+  }
+
+  .search-clear {
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The checkbox's hit area fills the taller row. */
+  .issue-check::before {
+    inset: -15px -10px;
+  }
+
+  /*
+   * No hover reveals the checkbox, so outside a Selection it takes no taps:
+   * a tap at a row's edge opens the Issue, and on a group title it collapses.
+   */
+  .issue-group:not([data-selecting="true"]) .issue-check {
+    pointer-events: none;
+  }
+
+  /* With the tap flash gone, these show the press. */
+  .issue-row:active,
+  .board-card:active,
+  .view-link:active,
+  .sidebar-button:active,
+  .menu-item:active,
+  .select-item:active,
+  .group-toggle:active,
+  .filter-chip-body:active,
+  .source-row:active,
+  .connection-link:active,
+  .show-more:active {
+    background: var(--bg-selected);
+  }
+
+  /* A long press on a control shouldn't select its label. */
+  button,
+  .view-link,
+  .menu-item,
+  .select-item {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /* Keycaps teach shortcuts; a phone has no keyboard to use them on. */
@@ -3343,6 +3573,19 @@ textarea.input {
     display: block;
   }
 
+  /*
+   * The panel covers the screen, so what lies under it leaves the Tab
+   * order and screen readers, and the page stops scrolling behind it.
+   */
+  .issue-layout[data-panel="open"] .issue-column,
+  .shell:has(.issue-layout[data-panel="open"]) .sidebar {
+    visibility: hidden;
+  }
+
+  html:has(.issue-layout[data-panel="open"]) {
+    overflow: hidden;
+  }
+
   .issue-panel,
   .view[data-layout="board"] .issue-panel {
     position: fixed;
@@ -3362,11 +3605,16 @@ textarea.input {
   }
 }
 
+/*
+ * Reduced motion keeps fades and color changes, which carry feedback, and
+ * drops movement: nothing transitions its transform.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    transition-duration: 0ms !important;
+    transition-property:
+      opacity, color, background-color, border-color, box-shadow !important;
   }
 
   .button:active {

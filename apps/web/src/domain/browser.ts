@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from "effect";
-import { Command, Component } from "effect/ui";
+import { Command, Component, Mount } from "effect/ui";
 
 import { defaultDisplay, Display } from "./issue-view.ts";
 
@@ -185,6 +185,48 @@ export const RestoreFocus = Command.make("web/RestoreFocus", { args: {} }, () =>
 
     return Component.noop;
   })
+);
+
+/**
+ * Makes a skip link move focus to its `#id` target, or else to the page's
+ * `main`. The Router takes a same-page `#hash` click and only scrolls, so
+ * the link handles its own click first.
+ */
+export const SkipLink = Mount.make("SkipLink", {}, (link: HTMLElement) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const onClick = (event: MouseEvent) => {
+        const id = link.getAttribute("href")?.replace(/^#/u, "") ?? "";
+
+        const target =
+          (id === ""
+            ? null
+            : globalThis.document.querySelector(`#${CSS.escape(id)}`)) ??
+          globalThis.document.querySelector("main");
+
+        if (!(target instanceof HTMLElement)) {
+          return;
+        }
+
+        event.preventDefault();
+
+        if (!target.hasAttribute("tabindex")) {
+          target.setAttribute("tabindex", "-1");
+        }
+
+        target.focus();
+        target.scrollIntoView({ block: "start" });
+      };
+
+      link.addEventListener("click", onClick);
+
+      return onClick;
+    }),
+    (onClick) =>
+      Effect.sync(() => {
+        link.removeEventListener("click", onClick);
+      })
+  ).pipe(Effect.andThen(Effect.never), Effect.as(Component.noop))
 );
 
 const DISPLAY_KEY = "padukan.display";

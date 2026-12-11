@@ -2,7 +2,7 @@ import type { AccessToken } from "@padukan/domain";
 import { AccessTokenId, AccessTokenName } from "@padukan/domain";
 import { DateTime, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 import { CreateAccessToken } from "#api/create-access-token";
@@ -12,6 +12,14 @@ import { CopyText } from "#domain/browser";
 
 const NameInput = Html.ref("AccessTokenNameInput", "input");
 const CopyButton = Html.ref("AccessTokenCopyButton", "button");
+
+/** Each row's Revoke button: `RevokeButton.at(id)`. */
+const RevokeButton = Html.ref("AccessTokenRevokeButton", "button");
+
+const CancelRevokeButton = Html.ref("AccessTokenCancelRevoke", "button");
+
+const NAME_INPUT_ID = "access-token-name";
+const NAME_ERROR_ID = "access-token-name-error";
 
 export const AccessTokensPageMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { draft: Schema.String },
@@ -25,7 +33,7 @@ export const AccessTokensPageMessage = UiSchema.TaggedEnum({
   ConfirmedRevoke: {},
   PressedCancel: {},
   Revoked: { name: Schema.String },
-  FailedRevoke: {},
+  FailedRevoke: { id: AccessTokenId },
   MovedFocus: {},
 });
 
@@ -73,9 +81,16 @@ export const AccessTokensPageNoDeps = Html.component({
     created: Schema.NullOr(
       Schema.Struct({ name: Schema.String, secret: Schema.String })
     ),
+    /** Why the typed name can't be used. Shown under the name field. */
+    nameError: Schema.NullOr(Schema.String),
     /** The token whose Revoke is waiting for a yes. */
     confirming: Schema.NullOr(AccessTokenId),
+    /** The token being revoked now. */
+    revoking: Schema.NullOr(AccessTokenId),
+    /** A success to confirm, such as a copy. */
     notice: Schema.NullOr(Schema.String),
+    /** A failure, such as a revoke that didn't go through. */
+    alert: Schema.NullOr(Schema.String),
   }),
   message: AccessTokensPageMessage,
   queries: {
@@ -86,11 +101,14 @@ export const AccessTokensPageNoDeps = Html.component({
     draft: "",
     creating: false,
     created: null,
+    nameError: null,
     confirming: null,
+    revoking: null,
     notice: null,
+    alert: null,
   }),
   update: {
-    UpdatedDraft: ($, { draft }) => $.evolve({ draft }),
+    UpdatedDraft: ($, { draft }) => $.evolve({ draft, nameError: null }),
     SubmittedCreate: ($) => {
       if ($.model.creating) {
         return $.model;
@@ -99,10 +117,17 @@ export const AccessTokensPageNoDeps = Html.component({
       const name = decodeName($.model.draft);
 
       if (Option.isNone(name)) {
-        return $.evolve({ notice: "A name needs 1 to 40 characters." });
+        return $.evolve({
+          nameError: "A name needs 1 to 40 characters.",
+        }).run(HtmlCommand.focus(NameInput, () => Message.MovedFocus()));
       }
 
-      return $.evolve({ creating: true, notice: null }).run(
+      return $.evolve({
+        creating: true,
+        nameError: null,
+        notice: null,
+        alert: null,
+      }).run(
         CreateAccessToken.make({ payload: { name: name.value } }).pipe(
           Command.match({
             onSuccess: ({ accessToken, secret }) =>
@@ -119,7 +144,7 @@ export const AccessTokensPageNoDeps = Html.component({
     FailedCreate: ($) =>
       $.evolve({
         creating: false,
-        notice: "Creating the token failed. Try again.",
+        alert: "Creating the token failed. Try again.",
       }),
     ClickedCopy: ($, { text }) =>
       $.run(
@@ -128,16 +153,23 @@ export const AccessTokensPageNoDeps = Html.component({
         )
       ),
     Copied: ($, { ok }) =>
-      $.evolve({
-        notice: ok
-          ? "Copied."
-          : "Couldn't copy. Select the text and copy it yourself.",
-      }),
+      ok
+        ? $.evolve({ notice: "Copied.", alert: null })
+        : $.evolve({
+            notice: null,
+            alert: "Couldn’t copy. Select the text and copy it yourself.",
+          }),
     ClickedDone: ($) =>
-      $.evolve({ created: null, notice: null }).run(
+      $.evolve({ created: null, notice: null, alert: null }).run(
         HtmlCommand.focus(NameInput, () => Message.MovedFocus())
       ),
-    ClickedRevoke: ($, { id }) => $.evolve({ confirming: id, notice: null }),
+    // The confirm takes the Revoke button's place, so focus moves into it.
+    ClickedRevoke: ($, { id }) =>
+      $.model.revoking === null
+        ? $.evolve({ confirming: id, notice: null, alert: null }).run(
+            HtmlCommand.focus(CancelRevokeButton, () => Message.MovedFocus())
+          )
+        : $.model,
     ConfirmedRevoke: ($) => {
       const id = $.model.confirming;
 
@@ -145,26 +177,53 @@ export const AccessTokensPageNoDeps = Html.component({
         ? $.queries.tokens.value.find((t) => t.id === id)
         : undefined;
 
+      if ($.model.revoking !== null) {
+        return $.model;
+      }
+
       if (id === null || token === undefined) {
         return $.evolve({ confirming: null });
       }
 
-      return $.evolve({ confirming: null }).run(
+      return $.evolve({ revoking: id }).run(
         RevokeAccessToken.make({ params: { id } }).pipe(
           Command.match({
             onSuccess: () => Message.Revoked({ name: token.name }),
-            onFailure: () => Message.FailedRevoke(),
+            onFailure: () => Message.FailedRevoke({ id }),
           })
         )
       );
     },
-    PressedCancel: ($) => $.evolve({ confirming: null }),
+    PressedCancel: ($) => {
+      const id = $.model.confirming;
+
+      return id === null || $.model.revoking !== null
+        ? $.model
+        : $.evolve({ confirming: null }).run(
+            HtmlCommand.focus(RevokeButton.at(id), () => Message.MovedFocus())
+          );
+    },
+    // The row is gone, so focus goes to the name field to make another.
     Revoked: ($, { name }) =>
-      $.evolve({ notice: `Revoked ${name}. Clients using it are signed out.` }),
-    FailedRevoke: ($) => $.evolve({ notice: "Revoking failed. Try again." }),
+      $.evolve({
+        confirming: null,
+        revoking: null,
+        notice: `Revoked ${name}. Clients using it are signed out.`,
+      }).run(HtmlCommand.focus(NameInput, () => Message.MovedFocus())),
+    FailedRevoke: ($, { id }) =>
+      $.evolve({
+        confirming: null,
+        revoking: null,
+        alert: "Revoking failed. Try again.",
+      }).run(
+        HtmlCommand.focus(RevokeButton.at(id), () => Message.MovedFocus())
+      ),
     MovedFocus: ($) => $.model,
   },
+  head: () => [Head.title("MCP")],
   view: (h, model) => {
+    const revoking = model.revoking !== null;
+
     const row = (token: AccessToken) =>
       h.li
         .key(token.id)
@@ -192,22 +251,31 @@ export const AccessTokensPageNoDeps = Html.component({
                   h.p.children(
                     `Revoke ${token.name}? Clients using it stop working.`
                   ),
-                  h.div
-                    .class("confirm-actions")
-                    .children(
-                      h.button
-                        .class("button button-danger")
-                        .attr("type", "button")
-                        .on("click", Message.ConfirmedRevoke())
-                        .children("Revoke"),
-                      h.button
-                        .class("button")
-                        .attr("type", "button")
-                        .on("click", Message.PressedCancel())
-                        .children("Cancel")
-                    )
+                  h.div.class("confirm-actions").children(
+                    // aria-disabled, not disabled: a disabled button drops
+                    // focus to the page while the revoke runs.
+                    h.button
+                      .class("button button-danger")
+                      .attrs({
+                        type: "button",
+                        "aria-busy": revoking ? "true" : undefined,
+                        "aria-disabled": revoking ? "true" : undefined,
+                      })
+                      .on("click", Message.ConfirmedRevoke())
+                      .children(revoking ? "Revoking…" : "Revoke"),
+                    h.button
+                      .ref(CancelRevokeButton)
+                      .class("button")
+                      .attrs({
+                        type: "button",
+                        "aria-disabled": revoking ? "true" : undefined,
+                      })
+                      .on("click", Message.PressedCancel())
+                      .children("Cancel")
+                  )
                 )
             : h.button
+                .ref(RevokeButton.at(token.id))
                 .class("button button-quiet")
                 .attrs({
                   type: "button",
@@ -228,7 +296,7 @@ export const AccessTokensPageNoDeps = Html.component({
                 .class("access-token-secret-title")
                 .attr("id", "new-token-title")
                 .children(
-                  `${model.created.name} is ready. Copy it now: Padukan can't show it again.`
+                  `${model.created.name} is ready. Copy it now: Padukan can’t show it again.`
                 ),
               h.pre
                 .class("code")
@@ -283,9 +351,23 @@ export const AccessTokensPageNoDeps = Html.component({
           .children(
             "An MCP client, such as Claude Code, can read your Issues and act on them as you: change a Status, comment, create an Issue and plan your day. It signs in with an Access Token."
           ),
-        model.notice === null
-          ? null
-          : h.p.class("notice").attr("role", "status").children(model.notice),
+        // The live regions stay mounted; only what is in them changes.
+        h.div
+          .class("live-region")
+          .attr("role", "status")
+          .children(
+            model.notice === null
+              ? null
+              : h.p.class("notice").children(model.notice)
+          ),
+        h.div
+          .class("live-region")
+          .attr("role", "alert")
+          .children(
+            model.alert === null
+              ? null
+              : h.p.class("alert").children(model.alert)
+          ),
         h.section
           .class("page-section")
           .attr("aria-labelledby", "mcp-server-title")
@@ -313,31 +395,52 @@ export const AccessTokensPageNoDeps = Html.component({
                   .attr("id", "access-tokens-title")
                   .children("Access Tokens")
               ),
-            h.form
-              .class("access-token-create")
-              .on("submit", Message.SubmittedCreate(), { preventDefault: true })
-              .children(
-                h.input
-                  .ref(NameInput)
-                  .class("input")
-                  .attrs({
-                    type: "text",
-                    "aria-label": "New token name",
-                    placeholder: "Name, such as Claude Code on my laptop",
-                    maxlength: "40",
-                  })
-                  .value(model.draft)
-                  .on("input", ({ value: draft }) =>
-                    Message.UpdatedDraft({ draft })
-                  ),
-                h.button
-                  .class("button")
-                  .attrs({
-                    type: "submit",
-                    "aria-busy": model.creating ? "true" : undefined,
-                  })
-                  .children(model.creating ? "Creating…" : "Create token")
-              ),
+            h.div.class("field access-token-field").children(
+              h.label
+                .class("field-label")
+                .attr("for", NAME_INPUT_ID)
+                .children("Token name"),
+              h.form
+                .class("access-token-create")
+                .on("submit", Message.SubmittedCreate(), {
+                  preventDefault: true,
+                })
+                .children(
+                  h.input
+                    .ref(NameInput)
+                    .class("input")
+                    .attrs({
+                      id: NAME_INPUT_ID,
+                      type: "text",
+                      placeholder: "Such as Claude Code on my laptop",
+                      maxlength: "40",
+                      autocomplete: "off",
+                      enterkeyhint: "done",
+                      "data-1p-ignore": "",
+                      "aria-invalid":
+                        model.nameError === null ? undefined : "true",
+                      "aria-describedby":
+                        model.nameError === null ? undefined : NAME_ERROR_ID,
+                    })
+                    .value(model.draft)
+                    .on("input", ({ value: draft }) =>
+                      Message.UpdatedDraft({ draft })
+                    ),
+                  h.button
+                    .class("button")
+                    .attrs({
+                      type: "submit",
+                      "aria-busy": model.creating ? "true" : undefined,
+                    })
+                    .children(model.creating ? "Creating…" : "Create token")
+                ),
+              model.nameError === null
+                ? null
+                : h.p
+                    .class("field-error")
+                    .attrs({ id: NAME_ERROR_ID, role: "alert" })
+                    .children(model.nameError)
+            ),
             created,
             AsyncResult.match(h.queries.tokens, {
               onInitial: () => h.p.class("muted").children("Loading…"),
@@ -346,7 +449,7 @@ export const AccessTokensPageNoDeps = Html.component({
                   .class("alert")
                   .attr("role", "alert")
                   .children(
-                    "Couldn't load your Access Tokens. Reload to try again."
+                    "Couldn’t load your Access Tokens. Reload to try again."
                   ),
               onSuccess: ({ value }) =>
                 value.length === 0

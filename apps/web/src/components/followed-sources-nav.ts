@@ -45,7 +45,9 @@ export const FollowedSourcesNavNoDeps = Html.component({
                     "aria-current":
                       source.id === h.props.current ? "page" : undefined,
                   })
-                  .children(h.span.children(source.name))
+                  .children(
+                    h.span.attr("title", source.name).children(source.name)
+                  )
               )
             )
     );

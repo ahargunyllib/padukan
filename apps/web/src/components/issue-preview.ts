@@ -85,7 +85,7 @@ export const IssuePreviewNoDeps = Html.component({
         onFailure: () =>
           h.p
             .class("issue-preview-description muted")
-            .children("Couldn't load the description."),
+            .children("Couldn’t load the description."),
         onSuccess: ({ value: detail }) =>
           Option.match(detail.description, {
             onNone: () =>

@@ -1,5 +1,5 @@
-import { Issue } from "@padukan/domain";
-import { DateTime, Option, Schema } from "effect";
+import { Issue, IssueId } from "@padukan/domain";
+import { DateTime, Effect, Option, Predicate, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
@@ -48,6 +48,7 @@ export const IssuePanelMessage = UiSchema.TaggedEnum({
   Sent: {},
   FailedSend: {},
   MovedFocus: {},
+  ClickedRetry: {},
   EnteredHint: { hint: Hint },
   LeftHint: { anchor: Schema.String },
   ElapsedHint: {},
@@ -68,9 +69,32 @@ const hintEvents: HintEvents<typeof IssuePanelMessage.Type> = {
 
 const CommentBox = Html.ref("CommentBox", "textarea");
 
+const PanelRoot = Html.ref("IssuePanel", "aside");
+
 const focusCommentBox = HtmlCommand.focus(CommentBox, () =>
   Message.MovedFocus()
 );
+
+/**
+ * Whether the panel covers the whole screen, as on a phone. There it takes
+ * focus as it opens; on a wider screen the list keeps it, for `j` and `k`.
+ */
+const coversScreen = () =>
+  Predicate.isFunction(globalThis.matchMedia) &&
+  globalThis.matchMedia("(max-width: 720px)").matches;
+
+/** Reads the Issue's description and Comments from its Provider again. */
+const RetryDetail = Command.make(
+  "web/RetryIssueDetail",
+  { args: { id: IssueId } },
+  ({ id }) =>
+    IssueDetailQuery.invalidate({ params: { id } }).pipe(
+      Effect.as(Component.noop)
+    )
+);
+
+/** Widths of the description's placeholder lines, as a paragraph runs. */
+const skeletonLines = [94, 88, 91, 54];
 
 /** `⌘Enter` sends from inside the box; `Esc` leaves it. */
 const commentKeys = HtmlKeyboard.shortcuts([
@@ -164,7 +188,17 @@ export const IssuePanelNoDeps = Html.component({
       hint: noHover,
     });
 
-    return $.props.compose > 0 ? model.run(focusCommentBox) : model;
+    if ($.props.compose > 0) {
+      return model.run(focusCommentBox);
+    }
+
+    return coversScreen()
+      ? model.run(
+          HtmlCommand.focus(PanelRoot, () => Message.MovedFocus(), {
+            preventScroll: true,
+          })
+        )
+      : model;
   },
   onPropsChange: (props, previous) =>
     props.compose > previous.compose ? Message.RequestedCompose() : undefined,
@@ -200,9 +234,10 @@ export const IssuePanelNoDeps = Html.component({
     FailedSend: ($) =>
       $.evolve({
         sending: false,
-        error: `Couldn't add the Comment. Press ${formatKeys(shortcuts.send.keys, $.props.mod)} to try again.`,
+        error: `Couldn’t add the Comment. Press ${formatKeys(shortcuts.send.keys, $.props.mod)} to try again.`,
       }),
     MovedFocus: ($) => $.model,
+    ClickedRetry: ($) => $.run(RetryDetail.make({ id: $.props.issue.id })),
     EnteredHint: ($, { hint: item }) =>
       $.evolve({
         hint: (hover) => hoverEntered(hover, item, { instantWhenWarm: true }),
@@ -222,9 +257,11 @@ export const IssuePanelNoDeps = Html.component({
     const { issue } = h.props;
     const { sending } = model;
 
+    // `tabindex` lets it take focus as it opens over a phone's screen.
     return h.aside
+      .ref(PanelRoot)
       .class("issue-panel")
-      .attrs({ "aria-label": `${issue.key} details` })
+      .attrs({ "aria-label": `${issue.key} details`, tabindex: "-1" })
       .children(
         h.header.class("issue-panel-header").children(
           h.p
@@ -343,12 +380,46 @@ export const IssuePanelNoDeps = Html.component({
           )
         ),
         AsyncResult.match(h.queries.detail, {
-          onInitial: () => h.p.class("muted").children("Loading…"),
-          onFailure: () =>
-            h.p
-              .class("alert")
-              .attr("role", "alert")
-              .children("Couldn't load the details from the Provider."),
+          // The description's and Comments' shape, so nothing jumps as
+          // `j` and `k` move the panel from Issue to Issue.
+          onInitial: () =>
+            h.div
+              .class("issue-panel-loading")
+              .attr("aria-busy", "true")
+              .children(
+                h.p.class("visually-hidden").children("Loading…"),
+                h.div
+                  .class("issue-panel-skeleton")
+                  .attr("aria-hidden", "true")
+                  .children(
+                    skeletonLines.map((width, index) =>
+                      h.span
+                        .key(String(index))
+                        .class("skeleton-bar")
+                        .attr("style", `width: ${width}%`)
+                    )
+                  ),
+                h.h3
+                  .class("issue-panel-section")
+                  .attr("aria-hidden", "true")
+                  .children("Comments"),
+                h.span.class("skeleton-block").attr("aria-hidden", "true")
+              ),
+          onFailure: ({ waiting }) =>
+            h.div.class("issue-panel-failure").children(
+              h.p
+                .class("alert")
+                .attr("role", "alert")
+                .children("Couldn’t load the details from its Provider."),
+              h.button
+                .class("button")
+                .attrs({
+                  type: "button",
+                  "aria-busy": waiting ? "true" : undefined,
+                })
+                .on("click", Message.ClickedRetry())
+                .children(waiting ? "Trying again…" : "Try again")
+            ),
           onSuccess: ({ value: detail }) => [
             Option.match(detail.description, {
               onNone: () => h.p.class("muted").children("No description."),
@@ -425,7 +496,13 @@ export const IssuePanelNoDeps = Html.component({
                 .children(sending ? "Sending…" : "Comment")
             )
           ),
-        HintPopup(h, model.hint.shown, h.props.mod, Message.MovedFocus())
+        HintPopup(
+          h,
+          model.hint.shown,
+          h.props.mod,
+          Message.MovedFocus(),
+          model.hint.warm
+        )
       );
   },
 });

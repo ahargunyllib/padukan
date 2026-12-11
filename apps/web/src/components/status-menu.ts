@@ -2,7 +2,12 @@ import { IssueId, Status } from "@padukan/domain";
 import { Function, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
-import { Html, HtmlSubscription } from "effect/ui/html";
+import {
+  Html,
+  HtmlCommand,
+  HtmlKeyboard,
+  HtmlSubscription,
+} from "effect/ui/html";
 
 import {
   StatusOptions,
@@ -15,6 +20,8 @@ import { FilterMenu } from "#kit/filter-menu";
 export const StatusMenuMessage = UiSchema.TaggedEnum({
   PickedValue: { value: Schema.String },
   PressedClose: {},
+  PressedTab: {},
+  MovedFocus: {},
 });
 
 const StatusMove = Schema.Struct({ issueId: IssueId, status: Status });
@@ -27,10 +34,28 @@ export const StatusMenuEvents = UiSchema.TaggedEnum({
 
 const Message = StatusMenuMessage;
 
-const dialog = <M>(h: Html.H<M>, label: string, text: string, alert = false) =>
+const NoteDialog = Html.ref("StatusMenuNote", "div");
+
+/** `Tab` stays in the note, as it stays in the menu's input. */
+const noteKeys = HtmlKeyboard.shortcuts([
+  { key: "Tab", message: Message.PressedTab() },
+]);
+
+/**
+ * The menu without a list: a note such as "Loading Statuses…". It holds
+ * focus while it shows, so the keys don't reach the View behind it.
+ */
+const dialog = (
+  h: Html.H<typeof StatusMenuMessage.Type>,
+  label: string,
+  text: string,
+  alert = false
+) =>
   h.div
+    .ref(NoteDialog)
     .class("menu")
-    .attrs({ role: "dialog", "aria-label": label })
+    .attrs({ role: "dialog", "aria-label": label, tabindex: "-1" })
+    .on("keydown", noteKeys, { preventDefault: true })
     .children(
       h.p
         .class("menu-empty")
@@ -66,7 +91,9 @@ export const StatusMenuNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({}),
+  // Focuses the note while the Statuses load; the list focuses its input.
+  init: ($) =>
+    $.set({}).run(HtmlCommand.focus(NoteDialog, () => Message.MovedFocus())),
   update: {
     PickedValue: ($, { value }) => {
       const status = sharedOf($.queries.statuses).find(
@@ -78,6 +105,8 @@ export const StatusMenuNoDeps = Html.component({
         : $.emit(StatusMenuEvents.Picked({ moves: status.moves }));
     },
     PressedClose: ($) => $.emit(StatusMenuEvents.Closed()),
+    PressedTab: ($) => $.model,
+    MovedFocus: ($) => $.model,
   },
   // Without a list there is no input to hear Esc, so listen here.
   subscriptions: ({ queries }) =>
@@ -101,7 +130,7 @@ export const StatusMenuNoDeps = Html.component({
         dialog(
           h,
           label,
-          "Couldn't load the Statuses. Press Esc and try again.",
+          "Couldn’t load the Statuses. Press Esc and try again.",
           true
         ),
       onSuccess: ({ value }) => {

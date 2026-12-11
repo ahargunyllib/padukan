@@ -12,6 +12,23 @@ import { Display } from "./domain/issue-view.ts";
 import { SignIn } from "./pages/sign-in.ts";
 import { AppRoute } from "./routes.ts";
 
+type SessionResult = AsyncResult.AsyncResult<
+  unknown,
+  { readonly _tag: string }
+>;
+
+const isSignedOut = (session: SessionResult) =>
+  Option.exists(AsyncResult.error(session), (e) => e._tag === "Unauthorized");
+
+/** The title while no page sets one: loading, signing in, or no server. */
+const ownTitle = (session: SessionResult) => {
+  if (!AsyncResult.isFailure(session)) {
+    return "Padukan";
+  }
+
+  return isSignedOut(session) ? "Sign in · Padukan" : "Can’t reach Padukan";
+};
+
 export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
 });
@@ -41,23 +58,19 @@ export const AppNoDeps = Html.component({
       AppMessage.ChangedRoute({ route })
     ),
   ],
-  head: () => [
+  // Each page names itself; the template adds "· Padukan". The template
+  // never applies to this instance's own title, which shows only while no
+  // page has set one, such as during sign-in.
+  head: ($) => [
     Head.titleTemplate((title) => `${title} · Padukan`),
-    Head.title("My Issues"),
+    Head.title(ownTitle($.queries.session)),
     HtmlHead.lang("en"),
   ],
   view: (h, { route }) =>
     AsyncResult.match(h.queries.session, {
       onInitial: () => h.p.class("loading").children("Loading…"),
-      onFailure: (failure) => {
-        const error = AsyncResult.error(failure);
-
-        const signedOut = Option.exists(
-          error,
-          (e) => e._tag === "Unauthorized"
-        );
-
-        return signedOut
+      onFailure: (failure) =>
+        isSignedOut(failure)
           ? SignIn(h, {
               returnTo: AppRoute.print(route),
               error:
@@ -75,11 +88,10 @@ export const AppNoDeps = Html.component({
                       .class("alert")
                       .attr("role", "alert")
                       .children(
-                        "Padukan couldn't reach its server. Check your connection and reload the page."
+                        "Padukan couldn’t reach its server. Check your internet connection and reload the page."
                       )
                   )
-              );
-      },
+              ),
       onSuccess: ({ value }) =>
         Shell(h, {
           props: {

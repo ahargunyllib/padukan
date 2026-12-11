@@ -3,6 +3,7 @@ import { Effect, Option, Schema, Stream } from "effect";
 import {
   Command,
   Component,
+  Head,
   Mount,
   Router,
   Subscription,
@@ -26,7 +27,12 @@ import { FollowedSourcesNav } from "#components/followed-sources-nav";
 import { IssueReveal, IssueRequest, IssuesView } from "#components/issues-view";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
-import { OpenInNewTab, RestoreFocus, SaveDisplay } from "#domain/browser";
+import {
+  OpenInNewTab,
+  RestoreFocus,
+  SaveDisplay,
+  SkipLink,
+} from "#domain/browser";
 import { localPlanDate } from "#domain/day-plan";
 import {
   Display,
@@ -84,7 +90,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   FailedSignOut: {},
   MovedFocus: {},
   ChangedDisplay: { display: Display },
-  VisitedMyIssues: { route: MyIssuesRoute },
+  ChangedRoute: { route: AppRoute, previous: AppRoute },
+  ChangedViewMenu: { open: Schema.Boolean },
   TickedClock: { today: PlanDate },
   EnteredHint: { hint: Hint },
   LeftHint: { anchor: Schema.String },
@@ -496,6 +503,10 @@ const isIssuesRoute = Schema.is(IssuesRoute);
 const issuesViewKey = (route: IssuesRouteType) =>
   route._tag === "Source" ? `Source-${route.params.id}` : route._tag;
 
+/** The Issues View a route shows, or `null` for any other page. */
+const viewKeyOf = (route: AppRoute) =>
+  isIssuesRoute(route) ? issuesViewKey(route) : null;
+
 const signOut = SignOut.make({}).pipe(
   Command.match({
     onSuccess: () => ShellMessage.PressedClose(),
@@ -538,13 +549,18 @@ export const Shell = Html.component({
     today: PlanDate,
     /** The sidebar tooltip the pointer rests on. */
     hint: Hover(Hint),
+    /** An Issues View's modal menu is open, so the sidebar is inert. */
+    viewMenuOpen: Schema.Boolean,
   }),
   message: ShellMessage,
 }).make({
   onPropsChange: (props, previous) =>
-    props.route._tag === "MyIssues" && props.route !== previous.route
-      ? ShellMessage.VisitedMyIssues({ route: props.route })
-      : undefined,
+    props.route === previous.route
+      ? undefined
+      : ShellMessage.ChangedRoute({
+          route: props.route,
+          previous: previous.route,
+        }),
   init: ($) => ({
     display: $.props.display,
     myIssues:
@@ -559,6 +575,7 @@ export const Shell = Html.component({
     reveal: null,
     today: $.props.today,
     hint: noHover,
+    viewMenuOpen: false,
   }),
   update: {
     PressedOpenPalette: ($) => $.evolve({ overlay: "palette", flash: null }),
@@ -676,7 +693,7 @@ export const Shell = Html.component({
           onNone: () =>
             closed
               .evolve({
-                flash: `${issue.key} is ${issue.status.name}. It lives only in Padukan, so there's no other page to open.`,
+                flash: `${issue.key} is ${issue.status.name}. It lives only in Padukan, so there’s no other page to open.`,
               })
               .run(restoreFocus),
           onSome: (url) => closed.run(OpenInNewTab.make({ url }), restoreFocus),
@@ -706,13 +723,25 @@ export const Shell = Html.component({
     MovedFocus: ($) => $.model,
     ChangedDisplay: ($, { display }) =>
       $.evolve({ display }).run(SaveDisplay.make({ display })),
-    VisitedMyIssues: ($, { route }) =>
-      $.evolve({ myIssues: withoutSignInError(route) }),
+    // A new Issues View starts with its menus closed, so the sidebar is
+    // live again; the same View, with new filters, keeps its menu.
+    ChangedRoute: ($, { route, previous }) => {
+      const next =
+        viewKeyOf(route) === viewKeyOf(previous)
+          ? $.model
+          : { ...$.model, viewMenuOpen: false };
+
+      return route._tag === "MyIssues"
+        ? $.set({ ...next, myIssues: withoutSignInError(route) })
+        : $.set(next);
+    },
+    ChangedViewMenu: ($, { open }) => $.evolve({ viewMenuOpen: open }),
     TickedClock: ($, { today }) =>
       today === $.model.today ? $.model : $.evolve({ today }),
     FailedSignOut: ($) =>
       $.evolve({
-        notice: "Signing out failed. Check your connection and try again.",
+        notice:
+          "Signing out failed. Check your internet connection and try again.",
       }),
     EnteredHint: ($, { hint: item }) =>
       $.evolve({
@@ -724,6 +753,9 @@ export const Shell = Html.component({
     CooledHint: ($) => $.evolve({ hint: hoverCooled }),
     PlacedHint: ($) => $.model,
   },
+  // Each page sets its own title; only "Page not found" is drawn here.
+  head: ($) =>
+    $.props.route._tag === "NotFound" ? [Head.title("Page not found")] : [],
   subscriptions: ({ model }) => [
     ...hoverSubscriptions("hint", model.hint, {
       delay: HINT_DELAY,
@@ -803,15 +835,22 @@ export const Shell = Html.component({
         onEmit: {
           ChangedDisplay: ({ display }) =>
             ShellMessage.ChangedDisplay({ display }),
+          ChangedMenu: ({ open }) => ShellMessage.ChangedViewMenu({ open }),
         },
       });
 
     return h.div.class("shell").children(
-      // While an overlay is open the page behind it is inert, so Tab
-      // stays in the overlay and a screen reader reads only the overlay.
+      // Every page's heading is `#view-title`; the link skips the sidebar.
+      h.a
+        .class("skip-link")
+        .attr("href", "#view-title")
+        .onMount(SkipLink())
+        .children("Skip to content"),
+      // While an overlay or a View's modal menu is open the sidebar is
+      // inert, so Tab stays in it and a screen reader reads only it.
       h.header
         .class("sidebar")
-        .attr("inert", blocked ? "" : undefined)
+        .attr("inert", blocked || model.viewMenuOpen ? "" : undefined)
         .children(
           h.a
             .class("brand")
@@ -900,7 +939,10 @@ export const Shell = Html.component({
               message: ShellMessage.PressedOpenHelp(),
             }),
             h.div.class("account").children(
-              h.span.class("user").children(h.props.user.name),
+              h.span
+                .class("user")
+                .attr("title", h.props.user.name)
+                .children(h.props.user.name),
               h.button
                 .class("link-button")
                 .attr("type", "button")
@@ -913,24 +955,26 @@ export const Shell = Html.component({
         .class("content")
         .attr("inert", blocked ? "" : undefined)
         .children(
-          model.notice === null && model.flash === null
-            ? null
-            : h.div
-                .class("shell-messages")
-                .children(
-                  model.notice === null
-                    ? null
-                    : h.p
-                        .class("alert")
-                        .attr("role", "alert")
-                        .children(model.notice),
-                  model.flash === null
-                    ? null
-                    : h.p
-                        .class("notice")
-                        .attr("role", "status")
-                        .children(model.flash)
-                ),
+          // Both live regions stay mounted, so a screen reader hears each
+          // message that appears in them.
+          h.div
+            .attr("role", "alert")
+            .children(
+              model.notice === null
+                ? null
+                : h.div
+                    .class("shell-messages")
+                    .children(h.p.class("alert").children(model.notice))
+            ),
+          h.div
+            .attr("role", "status")
+            .children(
+              model.flash === null
+                ? null
+                : h.div
+                    .class("shell-messages")
+                    .children(h.p.class("notice").children(model.flash))
+            ),
           AppRoute.match(h.props.route, {
             MyIssues: (route) => issuesView(route),
             Unassigned: (route) => issuesView(route),
@@ -963,10 +1007,13 @@ export const Shell = Html.component({
                   h.div
                     .class("empty")
                     .children(
-                      h.h1.class("empty-title").children("Page not found"),
+                      h.h1
+                        .class("empty-title")
+                        .attr("id", "view-title")
+                        .children("Page not found"),
                       h.p
                         .class("muted")
-                        .children("This address doesn't match any View."),
+                        .children("This address doesn’t match any View."),
                       h.a
                         .class("button")
                         .attr("href", AppRoute.MyIssues.href({}))
@@ -1053,7 +1100,13 @@ export const Shell = Html.component({
         : null,
       blocked
         ? null
-        : HintPopup(h, model.hint.shown, h.props.mod, ShellMessage.PlacedHint())
+        : HintPopup(
+            h,
+            model.hint.shown,
+            h.props.mod,
+            ShellMessage.PlacedHint(),
+            model.hint.warm
+          )
     );
   },
 });

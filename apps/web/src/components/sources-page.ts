@@ -2,7 +2,7 @@ import type { Connection, Source } from "@padukan/domain";
 import { SourceId } from "@padukan/domain";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { FollowSource } from "#api/follow-source";
@@ -163,6 +163,7 @@ export const SourcesPageNoDeps = Html.component({
         notice: `Changing whether you follow ${name} failed. Try again.`,
       }),
   },
+  head: () => [Head.title("Sources")],
   subscriptions: ({ props }) =>
     props.active
       ? [
@@ -188,7 +189,7 @@ export const SourcesPageNoDeps = Html.component({
         h.p
           .class("alert view-note")
           .attr("role", "alert")
-          .children("Couldn't load your Sources. Reload to try again."),
+          .children("Couldn’t load your Sources. Reload to try again."),
       onSuccess: () =>
         groups.length === 0
           ? h.div
@@ -308,12 +309,15 @@ export const SourcesPageNoDeps = Html.component({
             Keycaps(h, ["Enter"], h.props.mod),
             " opens the Source."
           ),
-        model.notice === null
-          ? null
-          : h.p
-              .class("alert view-note")
-              .attr("role", "alert")
-              .children(model.notice),
+        // The live region stays mounted; only what is in it changes.
+        h.div
+          .class("live-region")
+          .attr("role", "alert")
+          .children(
+            model.notice === null
+              ? null
+              : h.p.class("alert view-note").children(model.notice)
+          ),
         body
       );
   },

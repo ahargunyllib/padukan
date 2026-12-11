@@ -26,6 +26,9 @@ const SyncDriverModel = Schema.Struct({
   visible: Schema.Boolean,
   queue: Schema.Array(ConnectionId),
   running: Schema.Boolean,
+  /** Whether a Connection failed in the round now running. */
+  roundFailed: Schema.Boolean,
+  /** Whether the last finished round had a failure. Shown until one doesn't. */
   failed: Schema.Boolean,
 });
 
@@ -44,13 +47,7 @@ interface SyncRound {
   readonly first: ConnectionId | null;
 }
 
-const statusText = (model: SyncDriverModel) => {
-  if (model.running) {
-    return "Syncing…";
-  }
-
-  return model.failed ? "Some Connections didn't sync" : "";
-};
+const FAILED_TEXT = "Some Connections didn’t sync";
 
 /** Queues every active Connection, unless a round is already running. */
 const startRound = (
@@ -73,7 +70,7 @@ const startRound = (
           started: true,
           running: true,
           queue: rest,
-          failed: false,
+          roundFailed: false,
         },
         first,
       };
@@ -103,6 +100,7 @@ export const SyncDriverNoDeps = Html.component({
     visible: true,
     queue: [],
     running: false,
+    roundFailed: false,
     failed: false,
   }),
   update: {
@@ -130,15 +128,24 @@ export const SyncDriverNoDeps = Html.component({
       const [next, ...rest] = $.model.queue;
 
       return next === undefined
-        ? $.evolve({ running: false, queue: [] })
+        ? $.evolve({
+            running: false,
+            queue: [],
+            failed: $.model.roundFailed,
+          })
         : $.evolve({ queue: rest }).run(syncOne(next));
     },
     FailedSync: ($) => {
       const [next, ...rest] = $.model.queue;
 
       return next === undefined
-        ? $.evolve({ running: false, queue: [], failed: true })
-        : $.evolve({ queue: rest, failed: true }).run(syncOne(next));
+        ? $.evolve({
+            running: false,
+            queue: [],
+            roundFailed: true,
+            failed: true,
+          })
+        : $.evolve({ queue: rest, roundFailed: true }).run(syncOne(next));
     },
   },
   subscriptions: ({ model }) => [
@@ -158,11 +165,16 @@ export const SyncDriverNoDeps = Html.component({
         ]
       : []),
   ],
+  // A routine sync runs every minute, so "Syncing…" is shown, not
+  // announced. Only a failure is announced, once: it stays until a round
+  // succeeds, so the alert's text doesn't change with every poll.
   view: (h, model) =>
     h.span
       .class("sync-status")
-      .attr("role", "status")
-      .children(statusText(model)),
+      .children(
+        model.running && !model.failed ? "Syncing…" : null,
+        h.span.attr("role", "alert").children(model.failed ? FAILED_TEXT : "")
+      ),
 });
 
 export const SyncDriver = SyncDriverNoDeps.pipe(
