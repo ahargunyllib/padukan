@@ -32,6 +32,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Status Category**: One of five fixed buckets every **Status** maps into: Backlog, Todo, In Progress, Done, Canceled. Used for grouping and filtering only, never for setting a **Status**. _Avoid_: Canonical status, normalized status
 
+**Priority**: How urgent an **Issue** is in its **Provider**: Urgent, High, Medium, Low, or No priority. Padukan shows it and never changes it. _Avoid_: Importance, severity
+
 **Comment**: A message on an **Issue**, owned by its **Provider**. _Avoid_: Note, reply
 
 **Native**: Padukan's own minimal tracker. It is a **Provider** whose **Issues** live only in Padukan. It starts as a single list. _Avoid_: Local, personal, internal tracker
@@ -39,6 +41,10 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 ## Views and planning
 
 **View**: A saved way of listing **Issues** across all **Connections**. The built-in **Views** are My Issues, Unassigned, Source, and Today. _Avoid_: Filter, page, tab
+
+**Display**: How a **View** is drawn: its layout (List or Board), what it is grouped by and what it is ordered by. It is saved per browser, not per **User**. _Avoid_: View settings, layout mode
+
+**Filter**: A narrowing of a **View** to some values of **Status Category**, **Status**, **Priority**, **Connection** or **Source**. It lives in the URL. _Avoid_: Query, view
 
 **My Issues**: The default **View**: open **Issues** assigned to the user's **Identity**, across every **Connection**. _Avoid_: Inbox, assigned
 

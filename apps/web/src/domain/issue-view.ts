@@ -1,0 +1,742 @@
+import type { Connection, Issue } from "@padukan/domain";
+import { StatusCategory } from "@padukan/domain";
+import { Option, Schema } from "effect";
+
+import { providerNames } from "./provider.ts";
+import { categoryLabels, isOpenCategory } from "./status.ts";
+
+// Display: how a View lays out its Issues. It belongs to the User, not to
+// the URL, so it is the same every time My Issues opens.
+
+/** List: one row per Issue. Board: one column per group, one card per Issue. */
+export const Layout = Schema.Literals(["list", "board"]);
+
+export type Layout = typeof Layout.Type;
+
+/** What splits the Issues into groups, which are columns on a Board. */
+export const Grouping = Schema.Literals([
+  "category",
+  "status",
+  "priority",
+  "connection",
+  "source",
+  "none",
+]);
+
+export type Grouping = typeof Grouping.Type;
+
+/** The order of Issues inside a group. */
+export const Ordering = Schema.Literals([
+  "status",
+  "priority",
+  "updated",
+  "due",
+  "key",
+  "title",
+]);
+
+export type Ordering = typeof Ordering.Type;
+
+export const Display = Schema.Struct({
+  layout: Layout,
+  grouping: Grouping,
+  ordering: Ordering,
+});
+
+export type Display = typeof Display.Type;
+
+export const defaultDisplay: Display = {
+  layout: "list",
+  grouping: "category",
+  ordering: "status",
+};
+
+export const layoutLabels: Record<Layout, string> = {
+  list: "List",
+  board: "Board",
+};
+
+export const groupingLabels: Record<Grouping, string> = {
+  category: "Status Category",
+  status: "Status",
+  priority: "Priority",
+  connection: "Connection",
+  source: "Source",
+  none: "No grouping",
+};
+
+export const orderingLabels: Record<Ordering, string> = {
+  status: "Status",
+  priority: "Priority",
+  updated: "Last updated",
+  due: "Due date",
+  key: "Key",
+  title: "Title",
+};
+
+// Priority. Providers that have one use 1 for the most urgent; none is
+// "No priority".
+
+const priorityNames = new Map([
+  ["1", "Urgent"],
+  ["2", "High"],
+  ["3", "Medium"],
+  ["4", "Low"],
+]);
+
+/** An Issue's priority as a filter value: `"1"` to `"4"`, or `"none"`. */
+export const priorityValue = (issue: Issue): string =>
+  Option.match(issue.priority, {
+    onNone: () => "none",
+    onSome: String,
+  });
+
+export const priorityLabel = (value: string): string =>
+  value === "none"
+    ? "No priority"
+    : (priorityNames.get(value) ?? `Priority ${value}`);
+
+const priorityRank = (issue: Issue) =>
+  Option.getOrElse(issue.priority, () => Number.POSITIVE_INFINITY);
+
+// Filters. Each field keeps the Issues that match any of its values; the
+// fields and the text all have to match.
+
+export const FilterField = Schema.Literals([
+  "category",
+  "status",
+  "priority",
+  "connection",
+  "source",
+]);
+
+export type FilterField = typeof FilterField.Type;
+
+export const filterFieldLabels: Record<FilterField, string> = {
+  category: "Status Category",
+  status: "Status",
+  priority: "Priority",
+  connection: "Connection",
+  source: "Source",
+};
+
+export const filterFields = FilterField.literals;
+
+export interface IssueFilters {
+  readonly text: string;
+  readonly values: Readonly<Record<FilterField, readonly string[]>>;
+}
+
+export const noFilters: IssueFilters = {
+  text: "",
+  values: {
+    category: [],
+    status: [],
+    priority: [],
+    connection: [],
+    source: [],
+  },
+};
+
+/** The value an Issue has for a filter field. Status filters by name. */
+export const fieldValue = (issue: Issue, field: FilterField): string => {
+  switch (field) {
+    case "category": {
+      return issue.status.category;
+    }
+
+    case "status": {
+      return issue.status.name;
+    }
+
+    case "priority": {
+      return priorityValue(issue);
+    }
+
+    case "connection": {
+      return issue.connectionId;
+    }
+
+    case "source": {
+      return issue.sourceId;
+    }
+
+    default: {
+      return field satisfies never;
+    }
+  }
+};
+
+export const hasFilters = (filters: IssueFilters): boolean =>
+  filters.text.trim() !== "" ||
+  filterFields.some((field) => filters.values[field].length > 0);
+
+const matchesText = (issue: Issue, text: string) => {
+  const words = text.toLowerCase().split(/\s+/u).filter(Boolean);
+  const haystack = `${issue.key} ${issue.title}`.toLowerCase();
+
+  return words.every((word) => haystack.includes(word));
+};
+
+/** The open Issues that pass every filter. Done and Canceled never show. */
+export const filterIssues = (
+  issues: readonly Issue[],
+  filters: IssueFilters
+): readonly Issue[] =>
+  issues.filter(
+    (issue) =>
+      isOpenCategory(issue.status.category) &&
+      matchesText(issue, filters.text) &&
+      filterFields.every((field) => {
+        const values = filters.values[field];
+
+        return values.length === 0 || values.includes(fieldValue(issue, field));
+      })
+  );
+
+/** Adds the value to its field, or takes it out if it is there. */
+export const toggleFilter = (
+  filters: IssueFilters,
+  field: FilterField,
+  value: string
+): IssueFilters => {
+  const values = filters.values[field];
+
+  return {
+    ...filters,
+    values: {
+      ...filters.values,
+      [field]: values.includes(value)
+        ? values.filter((v) => v !== value)
+        : [...values, value],
+    },
+  };
+};
+
+// Names on screen.
+
+/** Most actionable first. Done and Canceled are not "open". */
+export const openCategories = [
+  "in_progress",
+  "todo",
+  "backlog",
+] as const satisfies readonly StatusCategory[];
+
+const categoryOrder = new Map<StatusCategory, number>(
+  openCategories.map((category, index) => [category, index])
+);
+
+const categoryRank = (category: StatusCategory) =>
+  categoryOrder.get(category) ?? openCategories.length;
+
+const isStatusCategory = Schema.is(StatusCategory);
+
+export const connectionLabel = (connection: Connection): string =>
+  `${connection.label} · ${providerNames[connection.provider]}`;
+
+/** Names and the User's order of Connections, which every grouping and sort reads. */
+export interface ViewContext {
+  readonly connections: readonly Connection[];
+}
+
+const connectionRanker = (context: ViewContext) => {
+  const order = new Map(context.connections.map((c, index) => [c.id, index]));
+
+  return (issue: Issue) => order.get(issue.connectionId) ?? order.size;
+};
+
+/** The name of one filter value, such as a Connection's label. */
+export const valueLabel = (
+  field: FilterField,
+  value: string,
+  context: ViewContext,
+  issues: readonly Issue[]
+): string => {
+  switch (field) {
+    case "category": {
+      return isStatusCategory(value) ? categoryLabels[value] : value;
+    }
+
+    case "status": {
+      return value;
+    }
+
+    case "priority": {
+      return priorityLabel(value);
+    }
+
+    case "connection": {
+      const connection = context.connections.find((c) => c.id === value);
+
+      return connection === undefined
+        ? "Disconnected"
+        : connectionLabel(connection);
+    }
+
+    case "source": {
+      return (
+        issues.find((issue) => issue.sourceId === value)?.sourceName ?? "Source"
+      );
+    }
+
+    default: {
+      return field satisfies never;
+    }
+  }
+};
+
+// Ordering.
+
+const compareKeys = (x: Issue, y: Issue) =>
+  x.key.localeCompare(y.key, undefined, { numeric: true });
+
+const byStatus = (context: ViewContext) => {
+  const rank = connectionRanker(context);
+
+  return (x: Issue, y: Issue) =>
+    categoryRank(x.status.category) - categoryRank(y.status.category) ||
+    rank(x) - rank(y) ||
+    x.status.position - y.status.position ||
+    compareKeys(x, y);
+};
+
+/** Sooner first; an Issue with no due date goes last. */
+const compareDue = (x: Issue, y: Issue) => {
+  if (Option.isNone(x.dueOn) || Option.isNone(y.dueOn)) {
+    return Number(Option.isNone(x.dueOn)) - Number(Option.isNone(y.dueOn));
+  }
+
+  return x.dueOn.value.localeCompare(y.dueOn.value);
+};
+
+const compareNullsLast = (x: number, y: number) => {
+  if (x === y) {
+    return 0;
+  }
+
+  return x < y ? -1 : 1;
+};
+
+/** Sorts a copy. Ties fall back to the Status order, then the key. */
+export const sortIssues = (
+  issues: readonly Issue[],
+  ordering: Ordering,
+  context: ViewContext
+): readonly Issue[] => {
+  const status = byStatus(context);
+
+  switch (ordering) {
+    case "status": {
+      return issues.toSorted(status);
+    }
+
+    case "priority": {
+      return issues.toSorted(
+        (x, y) =>
+          compareNullsLast(priorityRank(x), priorityRank(y)) || status(x, y)
+      );
+    }
+
+    case "updated": {
+      return issues.toSorted(
+        (x, y) =>
+          y.updatedAt.epochMilliseconds - x.updatedAt.epochMilliseconds ||
+          status(x, y)
+      );
+    }
+
+    case "due": {
+      return issues.toSorted((x, y) => compareDue(x, y) || status(x, y));
+    }
+
+    case "key": {
+      return issues.toSorted(compareKeys);
+    }
+
+    case "title": {
+      return issues.toSorted(
+        (x, y) =>
+          x.title.localeCompare(y.title, undefined, { sensitivity: "base" }) ||
+          compareKeys(x, y)
+      );
+    }
+
+    default: {
+      return ordering satisfies never;
+    }
+  }
+};
+
+// Grouping.
+
+export interface IssueGroup {
+  /** Stable across renders: the key of a section, a column and its page count. */
+  readonly key: string;
+  readonly label: string;
+  /** Draws the group's Status ring, when the group has one Status Category. */
+  readonly category: StatusCategory | null;
+  readonly issues: readonly Issue[];
+}
+
+/** Where something sorts: numbers first, then a name to break ties. */
+interface Rank {
+  readonly order: readonly number[];
+  readonly name: string;
+}
+
+const compareRanks = (x: Rank, y: Rank) => {
+  for (
+    let index = 0;
+    index < Math.max(x.order.length, y.order.length);
+    index += 1
+  ) {
+    const a = x.order[index] ?? 0;
+    const b = y.order[index] ?? 0;
+
+    if (a !== b) {
+      return compareNullsLast(a, b);
+    }
+  }
+
+  return x.name.localeCompare(y.name);
+};
+
+interface Bucket {
+  readonly key: string;
+  readonly label: string;
+  readonly category: StatusCategory | null;
+  readonly rank: Rank;
+}
+
+const bucketOf = (
+  issue: Issue,
+  grouping: Exclude<Grouping, "none">,
+  context: ViewContext,
+  rankConnection: (issue: Issue) => number
+): Bucket => {
+  switch (grouping) {
+    case "category": {
+      return {
+        key: issue.status.category,
+        label: categoryLabels[issue.status.category],
+        category: issue.status.category,
+        rank: { order: [categoryRank(issue.status.category)], name: "" },
+      };
+    }
+
+    case "status": {
+      // Statuses with one name share a group across Connections.
+      return {
+        key: `${issue.status.category}:${issue.status.name}`,
+        label: issue.status.name,
+        category: issue.status.category,
+        rank: {
+          order: [categoryRank(issue.status.category), issue.status.position],
+          name: issue.status.name,
+        },
+      };
+    }
+
+    case "priority": {
+      const value = priorityValue(issue);
+
+      return {
+        key: `priority:${value}`,
+        label: priorityLabel(value),
+        category: null,
+        rank: { order: [priorityRank(issue)], name: "" },
+      };
+    }
+
+    case "connection": {
+      return {
+        key: issue.connectionId,
+        label: valueLabel("connection", issue.connectionId, context, [issue]),
+        category: null,
+        rank: { order: [rankConnection(issue)], name: "" },
+      };
+    }
+
+    case "source": {
+      return {
+        key: issue.sourceId,
+        label: issue.sourceName,
+        category: null,
+        rank: { order: [rankConnection(issue)], name: issue.sourceName },
+      };
+    }
+
+    default: {
+      return grouping satisfies never;
+    }
+  }
+};
+
+/**
+ * Splits sorted Issues into groups, in a fixed order per grouping: Status
+ * Categories most actionable first, Statuses in the Provider's order,
+ * priorities most urgent first, Connections in the order they were made.
+ * With `keepEmptyCategories`, every open Status Category has a group even
+ * when it is empty, so a Board keeps its columns.
+ */
+export const groupIssues = (
+  issues: readonly Issue[],
+  display: Pick<Display, "grouping" | "ordering">,
+  context: ViewContext,
+  options: { readonly keepEmptyCategories?: boolean } = {}
+): readonly IssueGroup[] => {
+  const sorted = sortIssues(issues, display.ordering, context);
+  const { grouping } = display;
+
+  if (grouping === "none") {
+    return sorted.length === 0
+      ? []
+      : [{ key: "all", label: "All Issues", category: null, issues: sorted }];
+  }
+
+  const rankConnection = connectionRanker(context);
+  const buckets = new Map<string, { bucket: Bucket; issues: Issue[] }>();
+
+  if (grouping === "category" && options.keepEmptyCategories === true) {
+    for (const category of openCategories) {
+      buckets.set(category, {
+        bucket: {
+          key: category,
+          label: categoryLabels[category],
+          category,
+          rank: { order: [categoryRank(category)], name: "" },
+        },
+        issues: [],
+      });
+    }
+  }
+
+  for (const issue of sorted) {
+    const bucket = bucketOf(issue, grouping, context, rankConnection);
+    const found = buckets.get(bucket.key);
+
+    if (found === undefined) {
+      buckets.set(bucket.key, { bucket, issues: [issue] });
+    } else {
+      found.issues.push(issue);
+    }
+  }
+
+  return [...buckets.values()]
+    .toSorted((x, y) => compareRanks(x.bucket.rank, y.bucket.rank))
+    .map(({ bucket, issues: inBucket }) => ({
+      key: bucket.key,
+      label: bucket.label,
+      category: bucket.category,
+      issues: inBucket,
+    }));
+};
+
+// Paging. A group draws a page of Issues at a time; moving focus past the
+// last drawn one draws it too, so the keyboard never runs into a wall.
+
+export const PAGE_SIZE = 50;
+
+/** How many of a group's Issues to draw. */
+export const shownCount = (
+  total: number,
+  pages: number,
+  focusedIndex: number
+): number => Math.min(total, Math.max(pages * PAGE_SIZE, focusedIndex + 1));
+
+// Moving focus.
+
+export interface FocusPosition {
+  readonly group: number;
+  readonly row: number;
+}
+
+export const findFocus = (
+  groups: readonly IssueGroup[],
+  focused: string | null
+): FocusPosition | null => {
+  for (const [group, { issues }] of groups.entries()) {
+    const row = issues.findIndex((issue) => issue.id === focused);
+
+    if (row !== -1) {
+      return { group, row };
+    }
+  }
+
+  const first = groups.findIndex((g) => g.issues.length > 0);
+
+  return first === -1 ? null : { group: first, row: 0 };
+};
+
+const at = (groups: readonly IssueGroup[], position: FocusPosition) =>
+  groups[position.group]?.issues[position.row] ?? null;
+
+/**
+ * The Issue that `j`/`k` (`step` 1 or -1) moves to. A list runs through
+ * every group in order; a Board stays inside the focused column.
+ */
+export const moveVertically = (
+  groups: readonly IssueGroup[],
+  focused: string | null,
+  layout: Layout,
+  step: 1 | -1
+): Issue | null => {
+  const position = findFocus(groups, focused);
+
+  if (position === null) {
+    return null;
+  }
+
+  if (layout === "board") {
+    const column = groups[position.group]?.issues ?? [];
+    const row = Math.min(Math.max(position.row + step, 0), column.length - 1);
+
+    return column[row] ?? null;
+  }
+
+  const rows = groups.flatMap((group) => group.issues);
+
+  const index = rows.findIndex(
+    (issue) => issue.id === at(groups, position)?.id
+  );
+
+  return rows[Math.min(Math.max(index + step, 0), rows.length - 1)] ?? null;
+};
+
+/**
+ * The Issue that `h`/`l` (`step` -1 or 1) moves to on a Board: the nearest
+ * column with Issues, at the same height or its last card.
+ */
+export const moveHorizontally = (
+  groups: readonly IssueGroup[],
+  focused: string | null,
+  step: 1 | -1
+): Issue | null => {
+  const position = findFocus(groups, focused);
+
+  if (position === null) {
+    return null;
+  }
+
+  for (
+    let group = position.group + step;
+    group >= 0 && group < groups.length;
+    group += step
+  ) {
+    const column = groups[group]?.issues ?? [];
+
+    if (column.length > 0) {
+      return column[Math.min(position.row, column.length - 1)] ?? null;
+    }
+  }
+
+  return at(groups, position);
+};
+
+/**
+ * Where focus goes when the focused Issue leaves the View (Done or
+ * Canceled): the next Issue, or the previous one at the end.
+ */
+export const focusAfterLeaving = (
+  rows: readonly Issue[],
+  leaving: Issue["id"]
+): Issue["id"] | null => {
+  const index = rows.findIndex((issue) => issue.id === leaving);
+
+  if (index === -1) {
+    return leaving;
+  }
+
+  return (rows[index + 1] ?? rows[index - 1])?.id ?? null;
+};
+
+// The filter menu: every value of every field, with how many Issues have it.
+
+export interface FilterOption {
+  readonly field: FilterField;
+  readonly value: string;
+  readonly label: string;
+  readonly count: number;
+}
+
+const optionRank = (
+  field: FilterField,
+  value: string,
+  context: ViewContext,
+  issues: readonly Issue[]
+): Rank => {
+  switch (field) {
+    case "category": {
+      return {
+        order: [isStatusCategory(value) ? categoryRank(value) : Infinity],
+        name: value,
+      };
+    }
+
+    case "status": {
+      const issue = issues.find((i) => i.status.name === value);
+
+      return {
+        order:
+          issue === undefined
+            ? [Infinity]
+            : [categoryRank(issue.status.category), issue.status.position],
+        name: value,
+      };
+    }
+
+    case "priority": {
+      return {
+        order: [value === "none" ? Infinity : Number(value)],
+        name: value,
+      };
+    }
+
+    case "connection": {
+      const index = context.connections.findIndex((c) => c.id === value);
+
+      return { order: [index === -1 ? Infinity : index], name: value };
+    }
+
+    case "source": {
+      return { order: [], name: valueLabel(field, value, context, issues) };
+    }
+
+    default: {
+      return field satisfies never;
+    }
+  }
+};
+
+/** The values open Issues have, plus any value already filtered on. */
+export const filterOptions = (
+  issues: readonly Issue[],
+  filters: IssueFilters,
+  context: ViewContext
+): readonly FilterOption[] => {
+  const open = issues.filter((issue) => isOpenCategory(issue.status.category));
+
+  return filterFields.flatMap((field) => {
+    const counts = new Map<string, number>();
+
+    for (const issue of open) {
+      const value = fieldValue(issue, field);
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+
+    for (const value of filters.values[field]) {
+      counts.set(value, counts.get(value) ?? 0);
+    }
+
+    return [...counts.entries()]
+      .map(([value, count]) => ({
+        field,
+        value,
+        count,
+        label: valueLabel(field, value, context, open),
+        rank: optionRank(field, value, context, open),
+      }))
+      .toSorted((x, y) => compareRanks(x.rank, y.rank))
+      .map(({ rank: _rank, ...option }) => option);
+  });
+};

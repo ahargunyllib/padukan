@@ -7,6 +7,7 @@ import { ApiClient } from "./api/api-client.ts";
 import { GetSession } from "./api/queries/get-session.ts";
 import { SignOut } from "./api/sign-out.ts";
 import { Shell } from "./components/shell.ts";
+import { Display } from "./domain/issue-view.ts";
 import { SignIn } from "./pages/sign-in.ts";
 import { AppRoute } from "./routes.ts";
 
@@ -23,6 +24,7 @@ export const AppNoDeps = Html.component({
   props: Schema.Struct({
     route: AppRoute,
     mod: Schema.Literals(["⌘", "Ctrl"]),
+    display: Display,
   }),
   model: Schema.Struct({ route: AppRoute }),
   message: AppMessage,
@@ -78,7 +80,12 @@ export const AppNoDeps = Html.component({
       },
       onSuccess: ({ value }) =>
         Shell(h, {
-          props: { route, user: value.user, mod: h.props.mod },
+          props: {
+            route,
+            user: value.user,
+            mod: h.props.mod,
+            display: h.props.display,
+          },
         }),
     }),
 });

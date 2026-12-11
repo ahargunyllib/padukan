@@ -100,6 +100,8 @@ export const FilterMenu = Html.component({
     placeholder: Schema.String,
     items: Schema.Array(FilterMenuItem),
     selected: Schema.NullOr(Schema.String),
+    /** Values drawn with a check: a menu that toggles several, such as filters. */
+    checked: Schema.optional(Schema.Array(Schema.String)),
     emptyText: Schema.String,
   }),
   model: Schema.Struct({
@@ -196,14 +198,18 @@ export const FilterMenu = Html.component({
                 "aria-label": h.props.label,
               })
               .children(
-                visible.map((item, index) =>
-                  h.li
+                visible.flatMap((item, index) => {
+                  const checked = h.props.checked?.includes(item.value);
+
+                  const option = h.li
                     .key(item.value)
                     .class("menu-item")
                     .attrs({
                       id: optionId(index),
                       role: "option",
                       "aria-selected": `${index === highlighted}`,
+                      "aria-checked":
+                        checked === undefined ? undefined : `${checked}`,
                       "data-current":
                         item.value === h.props.selected ? "" : undefined,
                     })
@@ -221,6 +227,12 @@ export const FilterMenu = Html.component({
                             ? String(index + 1)
                             : ""
                         ),
+                      checked === undefined
+                        ? null
+                        : h.span
+                            .class("menu-check")
+                            .attr("aria-hidden", "true")
+                            .attr("data-checked", checked ? "" : undefined),
                       h.span.class("menu-label").children(
                         item.label,
                         // Hidden from the option's name, which stays the
@@ -236,8 +248,24 @@ export const FilterMenu = Html.component({
                         ? null
                         : h.span.class("menu-hint").children(item.hint),
                       item.kbd === undefined ? null : h.kbd.children(item.kbd)
-                    )
-                )
+                    );
+
+                  // A heading starts each group, so a long menu can be scanned.
+                  const startsGroup =
+                    item.group !== undefined &&
+                    item.group !== visible[index - 1]?.group;
+
+                  return startsGroup
+                    ? [
+                        h.li
+                          .key(`group-${item.group}`)
+                          .class("menu-group")
+                          .attr("role", "presentation")
+                          .children(item.group),
+                        option,
+                      ]
+                    : [option];
+                })
               )
       );
   },

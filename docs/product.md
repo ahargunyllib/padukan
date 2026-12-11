@@ -13,12 +13,16 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ### See
 
-- **My Issues** (default): every open **Issue** assigned to you, across every **Connection**. Grouped by **Status Category**, then by **Connection**.
+- **My Issues** (default): every open **Issue** assigned to you, across every **Connection**. Grouped by **Status Category** by default.
 - **Unassigned**: open **Issues** in your **Followed Sources** that nobody owns yet. This covers work that is coming your way but is not assigned yet.
 - **Source**: everything in one **Followed Source**, including other people's issues.
 - **Today**: your **Day Plan**.
 - Every **Issue** row shows its **Connection** label (for example "Work · Linear") and its real **Status** name.
-- Filter by **Connection**, **Source** or **Status Category**. Search by title or key.
+- Filter by **Status Category**, **Status**, **Priority**, **Connection** or **Source**. Search by title or key. Filters live in the URL, so a filtered list can be bookmarked.
+- Show a **View** as a List or a Board. Group it by **Status Category**, **Status**, **Priority**, **Connection** or **Source**, or not at all. Order it by **Status**, **Priority**, last update, due date, key or title. The **Display** is saved per browser.
+- Long lists show 50 **Issues** at a time, with "Show more".
+- Descriptions and **Comments** are rendered as Markdown.
+- **Connection page**: one **Connection**'s open **Issues** per **Status Category**, its **Sources**, its **Identity** and last sync, with Sync now, Rename and Disconnect.
 
 ### Act
 

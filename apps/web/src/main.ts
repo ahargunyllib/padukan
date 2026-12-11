@@ -5,17 +5,30 @@ import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
 import { App } from "./app.ts";
-import { trackFocusOutsideOverlays } from "./domain/browser.ts";
+import { loadDisplay, trackFocusOutsideOverlays } from "./domain/browser.ts";
 import { AppRoute } from "./routes.ts";
 
 const mod = /Mac|iPhone|iPad/u.test(globalThis.navigator.userAgent)
   ? ("⌘" as const)
   : ("Ctrl" as const);
 
+/** Reading `localStorage` throws where storage is blocked. */
+const localStorageOrUndefined = (): Storage | undefined => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
 const Main = Layer.suspend(() =>
   BrowserHost.mount(
     App,
-    Effect.map(Router.props(AppRoute), (props) => ({ ...props, mod })),
+    Effect.map(Router.props(AppRoute), (props) => ({
+      ...props,
+      mod,
+      display: loadDisplay(localStorageOrUndefined()),
+    })),
     globalThis.document.querySelector("#app") ?? globalThis.document.body
   )
 ).pipe(
