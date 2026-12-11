@@ -14,7 +14,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `-`, `g i`, `g u`, `g t`, `g s`, `g c`, `g m`, `j`/`k`, `h`/`l`, `x`, `⇧J`/`⇧K`, `Enter`, `Esc`, `s`, `a`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
+Every key below is built.
 
 ### Global
 
@@ -48,8 +48,8 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `-`, `g i`, `g u`, `g t`, `g s`, 
 | `t` | Add to or remove from today's Day Plan (the Selection, if any) |
 | `o` | Open in Provider (new tab). A Native Issue has no page outside Padukan |
 | `z` | Undo or retry the last Status or assignee change |
-| `⌘C` | Copy the Issue link |
-| `r` | Refresh this Issue from its Provider |
+| `⌘C` | Copy the Issue link (its page in the Provider). With text selected on the page, `⌘C` copies the text instead |
+| `r` | Refresh this Issue from its Provider now, without waiting for the next sync |
 
 ### Selecting several Issues
 
@@ -82,7 +82,7 @@ Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothi
 
 ### With the pointer
 
-Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, change the assignee, write a Comment, add to or remove from Today, move up or down (in Today), open in its Provider, select or deselect, and clear the Selection. With a Selection, change Status, change the assignee and Today name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status, changing the assignee and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
+Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, change the assignee, write a Comment, add to or remove from Today, move up or down (in Today), open in its Provider, copy its link, refresh it from its Provider, select or deselect, and clear the Selection. With a Selection, change Status, change the assignee and Today name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status, changing the assignee and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
 
 Click an Issue with ⇧ to select every Issue from the focused one to it, or with ⌘ (Ctrl away from a Mac) to select or deselect just that one.
 

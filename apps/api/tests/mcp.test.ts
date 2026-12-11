@@ -95,7 +95,7 @@ const detail: IssueDetail = {
  */
 const fakeActions = (
   issues: IssueStore.StoreShape,
-  changed: (Status | AssignTo)[]
+  changed: (Status | AssignTo | "refreshed")[]
 ) => {
   const owned = <A>(
     userId: UserId,
@@ -107,6 +107,16 @@ const fakeActions = (
     statuses: ({ userId, id }) =>
       owned(userId, id, () => Effect.succeed(statuses)),
     detail: ({ userId, id }) => owned(userId, id, () => Effect.succeed(detail)),
+    refresh: ({ userId, id }) =>
+      owned(userId, id, () =>
+        Effect.gen(function* () {
+          changed.push("refreshed");
+
+          return yield* issues.byExternalId(
+            yield* issues.issueRef({ userId, id })
+          );
+        }).pipe(Effect.orDie)
+      ),
     setStatus: ({ userId, id, status }) =>
       owned(userId, id, () =>
         Effect.gen(function* () {
@@ -151,7 +161,7 @@ const setup = async () => {
     Effect.runPromise
   );
 
-  const changed: (Status | AssignTo)[] = [];
+  const changed: (Status | AssignTo | "refreshed")[] = [];
 
   const services = Layer.mergeAll(
     accessTokens,
@@ -310,6 +320,7 @@ describe("MCP server", () => {
       "list_issues",
       "list_sources",
       "list_statuses",
+      "refresh_issue",
       "remove_from_day_plan",
       "set_assignee",
       "set_status",
@@ -369,6 +380,21 @@ describe("MCP server", () => {
 
     expect(result.isError).toBeFalsy();
     expect(world.changed).toStrictEqual(["nobody"]);
+    await world.dispose();
+  });
+
+  it("refreshes an Issue from its Provider", async () => {
+    const world = await setup();
+    const secret = await Effect.runPromise(world.secretFor(me));
+
+    const result = await Effect.runPromise(
+      world.withClient(secret, (client) =>
+        call(client, "refresh_issue", { issueId: issueOf(1) })
+      )
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(world.changed).toStrictEqual(["refreshed"]);
     await world.dispose();
   });
 

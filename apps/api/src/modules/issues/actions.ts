@@ -33,6 +33,14 @@ export interface ActionsShape {
     readonly userId: UserId;
     readonly id: IssueId;
   }) => Effect.Effect<IssueDetail, ActionError>;
+  /**
+   * Reads the Issue from its Provider and stores it, so it is current
+   * without waiting for the next sync.
+   */
+  readonly refresh: (input: {
+    readonly userId: UserId;
+    readonly id: IssueId;
+  }) => Effect.Effect<Issue, ActionError>;
   readonly setStatus: (input: {
     readonly userId: UserId;
     readonly id: IssueId;
@@ -102,6 +110,18 @@ export const make = Effect.gen(function* () {
         ref.connectionId,
         ({ provider, connection }) =>
           provider.detail(connection, ref.externalId)
+      );
+    }),
+
+    refresh: Effect.fn("issues.actions.refresh")(function* ({ userId, id }) {
+      const ref = yield* store.issueRef({ userId, id });
+
+      return yield* tokens.withFreshToken(
+        ref.connectionId,
+        ({ provider, connection }) =>
+          provider
+            .get(connection, ref.externalId)
+            .pipe(Effect.flatMap((issue) => keep(ref, connection, issue)))
       );
     }),
 

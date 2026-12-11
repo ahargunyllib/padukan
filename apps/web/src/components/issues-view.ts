@@ -8,7 +8,7 @@ import {
   PlanDate,
   Status,
 } from "@padukan/domain";
-import { Function, Option, Schema, Stream } from "effect";
+import { Function, Option, Predicate, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import {
@@ -24,6 +24,7 @@ import { GetDayPlan } from "#api/queries/get-day-plan";
 import { ListConnections } from "#api/queries/list-connections";
 import { ListIssues } from "#api/queries/list-issues";
 import { ListSources } from "#api/queries/list-sources";
+import { RefreshIssue } from "#api/refresh-issue";
 import { SetAssignee } from "#api/set-assignee";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
@@ -39,7 +40,7 @@ import {
 import { IssuePanel } from "#components/issue-panel";
 import { IssuePreview } from "#components/issue-preview";
 import { StatusMenu } from "#components/status-menu";
-import { OpenInNewTab } from "#domain/browser";
+import { CopyOnKey, CopyText, KeyCopy, OpenInNewTab } from "#domain/browser";
 import type { PlanChange } from "#domain/day-plan";
 import {
   carryOver,
@@ -111,7 +112,8 @@ import { AppRoute, IssuesRoute } from "#routes";
  * Issue.
  * `plan` adds to today's Day Plan or takes out; `moveUp`, `moveDown` and
  * `carryOver` act in Today only. `select` adds the focused Issue to the
- * selection or takes it out.
+ * selection or takes it out. `copyLink` copies the Issue's page in its
+ * Provider, and `refresh` reads the Issue from its Provider now.
  */
 export const IssueAction = Schema.Literals([
   "select",
@@ -121,6 +123,8 @@ export const IssueAction = Schema.Literals([
   "assign",
   "comment",
   "open",
+  "copyLink",
+  "refresh",
   "plan",
   "moveUp",
   "moveDown",
@@ -131,6 +135,19 @@ export const IssueAction = Schema.Literals([
 ]);
 
 export type IssueAction = typeof IssueAction.Type;
+
+/** The Actions on the focused Issue (and the targets) that `issueStep` makes. */
+const IssueStepAction = Schema.Literals([
+  "detail",
+  "status",
+  "assign",
+  "comment",
+  "open",
+  "copyLink",
+  "refresh",
+]);
+
+const isIssueStepAction = Schema.is(IssueStepAction);
 
 const isIssueAction = Schema.is(IssueAction);
 
@@ -195,6 +212,12 @@ const Toast = Schema.Struct({
 
 type Toast = typeof Toast.Type;
 
+/**
+ * A short confirmation that needs no Undo, such as a copied link. It shows
+ * while no change toast does, and leaves on its own.
+ */
+const Flash = Schema.Struct({ seq: Schema.Int, text: Schema.String });
+
 /** A failure stays until handled, and offers Retry; a success offers Undo. */
 const toastKind = (toast: Toast) =>
   toast.failed.length > 0 ? ("failed" as const) : ("moved" as const);
@@ -231,6 +254,12 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PressedUndo: {},
   PressedRetry: {},
   DismissedToast: {},
+  /** `⌘C`, which copies selected text first, as the browser would. */
+  PressedCopy: {},
+  Copied: { key: Schema.String, outcome: KeyCopy },
+  Refreshed: { key: Schema.String },
+  FailedRefresh: { key: Schema.String, gone: Schema.Boolean },
+  DismissedFlash: {},
   TypedSearch: { text: Schema.String },
   PressedLeaveSearch: {},
   ClickedClearSearch: {},
@@ -625,13 +654,38 @@ const selectionStep = (
       };
 };
 
+/** What a Native Issue says when asked for a page it doesn't have. */
+const noPageNotice = (key: string, what: string) =>
+  `${key} lives only in Padukan, so there's no ${what}.`;
+
+/** Copies an Issue's link from the palette or the menu, where no text is selected. */
+const copyLink = (key: string, url: string) =>
+  CopyText.make({ text: url }).pipe(
+    Command.map((ok) =>
+      Message.Copied({ key, outcome: ok ? "text" : "failed" })
+    )
+  );
+
+/** Reads the Issue from its Provider; the queries read it again after. */
+const refreshIssue = (issue: Issue) =>
+  RefreshIssue.make({ params: { id: issue.id } }).pipe(
+    Command.match({
+      onSuccess: () => Message.Refreshed({ key: issue.key }),
+      onFailure: (error) =>
+        Message.FailedRefresh({
+          key: issue.key,
+          gone: Predicate.isTagged(error, "ProviderNotFound"),
+        }),
+    })
+  );
+
 /**
- * What `Enter`, `s`, `a`, `m` and `o` do: each focuses its Issue, then
- * opens the panel, the Status or assignee menu for the targets, the Comment
- * box, or a tab.
+ * What `Enter`, `s`, `a`, `m`, `o`, `r` and "Copy the Issue link" do: each
+ * focuses its Issue, then opens the panel, the Status or assignee menu for
+ * the targets, the Comment box or a tab, copies the link, or refreshes it.
  */
 const issueStep = (
-  action: "detail" | "status" | "assign" | "comment" | "open",
+  action: typeof IssueStepAction.Type,
   options: {
     readonly issue: Issue;
     readonly targets: readonly Issue[];
@@ -683,7 +737,7 @@ const issueStep = (
         onNone: () => ({
           model: {
             ...focused,
-            notice: `${issue.key} lives only in Padukan, so there's no other page to open.`,
+            notice: noPageNotice(issue.key, "other page to open"),
           },
           commands: [],
         }),
@@ -692,6 +746,26 @@ const issueStep = (
           commands: [OpenInNewTab.make({ url })],
         }),
       });
+    }
+
+    case "copyLink": {
+      return Option.match(issue.url, {
+        onNone: () => ({
+          model: {
+            ...focused,
+            notice: noPageNotice(issue.key, "link to copy"),
+          },
+          commands: [],
+        }),
+        onSome: (url) => ({
+          model: focused,
+          commands: [copyLink(issue.key, url)],
+        }),
+      });
+    }
+
+    case "refresh": {
+      return { model: focused, commands: [refreshIssue(issue)] };
     }
 
     default: {
@@ -1079,6 +1153,17 @@ const issueMenuGroups = (options: {
         shortcut: shortcuts.open,
         disabled: Option.isNone(issue.url),
       },
+      {
+        value: "copyLink",
+        label: "Copy link",
+        shortcut: shortcuts.copyLink,
+        disabled: Option.isNone(issue.url),
+      },
+      {
+        value: "refresh",
+        label: `Refresh from ${options.providerName}`,
+        shortcut: shortcuts.refresh,
+      },
     ],
     [
       {
@@ -1285,6 +1370,9 @@ const skeleton = <M>(h: Html.H<M>) =>
 /** How long "Moved …" stays: long enough to read it and press Undo. */
 const TOAST_FOR = "8 seconds";
 
+/** How long a confirmation such as "Copied …" stays. */
+const FLASH_FOR = "3 seconds";
+
 /** The Status the changes moved to, when they all moved to the same one. */
 const sharedTarget = (changes: readonly StatusChange[]) => {
   const names = new Set(changes.map((change) => change.to.name));
@@ -1412,6 +1500,57 @@ const toastAction = (toast: Toast | null) => {
   return reverseAll(toast.moved) === null
     ? null
     : { label: "Undo", message: Message.PressedUndo() };
+};
+
+/**
+ * The message at the bottom: a change's toast with Undo or Retry, else a
+ * short confirmation such as "Copied …".
+ */
+const toastLayer = (
+  h: Html.H<typeof IssuesViewMessage.Type>,
+  toast: Toast | null,
+  flash: typeof Flash.Type | null,
+  mod: ModKey
+) => {
+  if (toast === null) {
+    return flash === null
+      ? null
+      : h.div
+          .class("toast")
+          .attrs({ role: "status", "data-kind": "moved" })
+          .children(
+            h.span.class("toast-text").children(flash.text),
+            h.button
+              .class("button button-quiet")
+              .attr("type", "button")
+              .on("click", Message.DismissedFlash())
+              .children("Dismiss")
+          );
+  }
+
+  const action = toastAction(toast);
+
+  return h.div
+    .class("toast")
+    .attrs({
+      role: toastKind(toast) === "failed" ? "alert" : "status",
+      "data-kind": toastKind(toast),
+    })
+    .children(
+      h.span.class("toast-text").children(toastText(toast)),
+      action === null
+        ? null
+        : h.button
+            .class("button button-quiet toast-action")
+            .attr("type", "button")
+            .on("click", action.message)
+            .children(action.label, Keycaps(h, shortcuts.undo.keys, mod)),
+      h.button
+        .class("button button-quiet")
+        .attr("type", "button")
+        .on("click", Message.DismissedToast())
+        .children("Dismiss")
+    );
 };
 
 /** The two choices of the assignee menu, in the order `1` and `2` pick. */
@@ -1788,7 +1927,8 @@ const emptyView = <M>(
  * or a Board, grouped, ordered and filtered. There is always exactly one
  * focused Issue. `j`/`k` move it (and `h`/`l` across a Board's
  * columns), `Enter` opens the detail panel, `s` changes Status, `m` writes
- * a Comment, `o` opens the Issue in its Provider, `f` filters, `/`
+ * a Comment, `o` opens the Issue in its Provider, `⌘C` copies its link,
+ * `r` refreshes it from its Provider, `f` filters, `/`
  * searches and `v` switches between List and Board. `x` selects Issues
  * (`⇧J`/`⇧K` while moving), and then `s` and `t` act on all of them.
  */
@@ -1815,6 +1955,9 @@ export const IssuesViewNoDeps = Html.component({
     batch: Schema.NullOr(ChangeBatch),
     /** Bumped per batch, so a late answer to an old one is ignored. */
     batchSeq: Schema.Int,
+    flash: Schema.NullOr(Flash),
+    /** Bumped per confirmation, so each one leaves on its own clock. */
+    flashSeq: Schema.Int,
     /** The Issues the open Status menu acts on. */
     statusTargets: Schema.Array(IssueId),
     /** The Issues the open assignee menu acts on. */
@@ -1865,6 +2008,8 @@ export const IssuesViewNoDeps = Html.component({
     toast: null,
     batch: null,
     batchSeq: 0,
+    flash: null,
+    flashSeq: 0,
     statusTargets: [],
     assigneeTargets: [],
     selected: [],
@@ -2023,6 +2168,29 @@ export const IssuesViewNoDeps = Html.component({
             })
           ),
     Requested: ($, { action, only }) => {
+      if (isIssueStepAction(action)) {
+        const data = viewData(
+          $.queries,
+          $.props.route,
+          $.model.query,
+          $.props.display
+        );
+
+        const issue = focusedIssue(data, $.model.focused);
+
+        if (issue === undefined) {
+          return $.model;
+        }
+
+        const step = issueStep(action, {
+          issue,
+          targets: targetsOf(data, $.model, only),
+          compose: $.model.compose,
+        });
+
+        return $.evolve(step.model).run(...step.commands);
+      }
+
       switch (action) {
         case "select":
         case "clearSelection": {
@@ -2090,33 +2258,6 @@ export const IssuesViewNoDeps = Html.component({
             ...save.commands,
             scroll
           );
-        }
-
-        case "detail":
-        case "status":
-        case "assign":
-        case "comment":
-        case "open": {
-          const data = viewData(
-            $.queries,
-            $.props.route,
-            $.model.query,
-            $.props.display
-          );
-
-          const issue = focusedIssue(data, $.model.focused);
-
-          if (issue === undefined) {
-            return $.model;
-          }
-
-          const step = issueStep(action, {
-            issue,
-            targets: targetsOf(data, $.model, only),
-            compose: $.model.compose,
-          });
-
-          return $.evolve(step.model).run(...step.commands);
         }
 
         default: {
@@ -2340,6 +2481,65 @@ export const IssuesViewNoDeps = Html.component({
       return $.evolve(batch.model).run(...batch.commands);
     },
     DismissedToast: ($) => $.evolve({ toast: null }),
+    PressedCopy: ($) => {
+      const issue = focusedIssue(
+        viewData($.queries, $.props.route, $.model.query, $.props.display),
+        $.model.focused
+      );
+
+      const key = issue?.key ?? "";
+
+      return $.run(
+        CopyOnKey.make({
+          text: issue === undefined ? null : Option.getOrNull(issue.url),
+        }).pipe(Command.map((outcome) => Message.Copied({ key, outcome })))
+      );
+    },
+    Copied: ($, { key, outcome }) => {
+      switch (outcome) {
+        case "selection": {
+          return $.model;
+        }
+
+        case "text": {
+          return $.evolve({
+            flash: {
+              seq: $.model.flashSeq + 1,
+              text: `Copied the link to ${key}.`,
+            },
+            flashSeq: $.model.flashSeq + 1,
+          });
+        }
+
+        case "nothing": {
+          return key === ""
+            ? $.model
+            : $.evolve({ notice: noPageNotice(key, "link to copy") });
+        }
+
+        case "failed": {
+          return $.evolve({
+            notice: "The browser didn't let Padukan copy. Try again.",
+          });
+        }
+
+        default: {
+          return outcome satisfies never;
+        }
+      }
+    },
+    Refreshed: ($, { key }) =>
+      $.evolve({
+        flash: { seq: $.model.flashSeq + 1, text: `Refreshed ${key}.` },
+        flashSeq: $.model.flashSeq + 1,
+      }),
+    FailedRefresh: ($, { key, gone }) =>
+      $.evolve({
+        notice: gone
+          ? `${key} is gone from its Provider, or you can no longer see it.`
+          : `Couldn't refresh ${key}. Try again in a moment.`,
+      }),
+    DismissedFlash: ($) => $.evolve({ flash: null }),
     TypedSearch: ($, { text }) => $.evolve({ query: text }),
     PressedLeaveSearch: ($) =>
       $.run(HtmlCommand.blur(SearchInput, () => Message.MovedFocus())),
@@ -2529,6 +2729,18 @@ export const IssuesViewNoDeps = Html.component({
       onElapsed: Message.ElapsedPreview(),
       onCooled: Message.CooledPreview(),
     }),
+    ...(model.flash === null
+      ? []
+      : [
+          Subscription.make(
+            `flash-${model.flash.seq}`,
+            Stream.tick(FLASH_FOR).pipe(
+              Stream.drop(1),
+              Stream.take(1),
+              Stream.map(() => Message.DismissedFlash())
+            )
+          ),
+        ]),
     // A confirmation leaves on its own; a failure stays until handled.
     ...(model.toast !== null && toastKind(model.toast) === "moved"
       ? [
@@ -2578,6 +2790,8 @@ export const IssuesViewNoDeps = Html.component({
                 ]
               : []),
             { key: "o", message: Message.Requested({ action: "open" }) },
+            { key: "c", mod: true, message: Message.PressedCopy() },
+            { key: "r", message: Message.Requested({ action: "refresh" }) },
             { key: "Enter", message: Message.Requested({ action: "detail" }) },
             { key: "s", message: Message.Requested({ action: "status" }) },
             { key: "a", message: Message.Requested({ action: "assign" }) },
@@ -3043,34 +3257,7 @@ export const IssuesViewNoDeps = Html.component({
               })
             )
           : null,
-        model.toast === null
-          ? null
-          : h.div
-              .class("toast")
-              .attrs({
-                role: toastKind(model.toast) === "failed" ? "alert" : "status",
-                "data-kind": toastKind(model.toast),
-              })
-              .children(
-                h.span.class("toast-text").children(toastText(model.toast)),
-                [toastAction(model.toast)].map((action) =>
-                  action === null
-                    ? null
-                    : h.button
-                        .class("button button-quiet toast-action")
-                        .attr("type", "button")
-                        .on("click", action.message)
-                        .children(
-                          action.label,
-                          Keycaps(h, shortcuts.undo.keys, h.props.mod)
-                        )
-                ),
-                h.button
-                  .class("button button-quiet")
-                  .attr("type", "button")
-                  .on("click", Message.DismissedToast())
-                  .children("Dismiss")
-              ),
+        toastLayer(h, model.toast, model.flash, h.props.mod),
         ...hoverLayer(h, {
           hint: model.hint.shown,
           preview: model.preview.shown,
@@ -3095,6 +3282,7 @@ export const IssuesView = IssuesViewNoDeps.pipe(
   Component.provide(ListConnections.layer),
   Component.provide(SetStatus.layer),
   Component.provide(SetAssignee.layer),
+  Component.provide(RefreshIssue.layer),
   Component.provide(GetDayPlan.layer),
   Component.provide(SetDayPlan.layer)
 );

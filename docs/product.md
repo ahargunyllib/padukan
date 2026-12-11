@@ -30,7 +30,8 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - **Change assignee.** Assign an **Issue** to your **Identity**, or to nobody. Padukan knows no one else in a **Provider**, so it can't hand an **Issue** to a teammate. On GitHub, assigning yourself keeps the other assignees, and unassigning removes them all.
 - **Comment.** Read the thread and add a **Comment**.
 - **Create an issue.** Pick a **Connection** and **Source** (remembering the last one you used), type a title and an optional description, and save. The new **Issue** is assigned to your **Identity**, so it shows up in My Issues.
-- **Open in Provider.** One key opens the original **Issue**, as an escape hatch for anything Padukan doesn't support.
+- **Open in Provider.** One key opens the original **Issue**, as an escape hatch for anything Padukan doesn't support. `⌘C` copies its link.
+- **Refresh one Issue.** `r` reads the **Issue** from its **Provider** now, without waiting for the next sync.
 - **Act on several at once.** Select **Issues** with `x`, then change their **Status** or assignee, or add them to **Today**, together. Only the **Statuses** every selected **Issue** shares are offered.
 
 ### Plan
@@ -41,7 +42,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ### Agents
 
-- An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, change Status or assignee, comment, create an Issue, and read or change a Day Plan.
+- An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, refresh one from its Provider, change Status or assignee, comment, create an Issue, and read or change a Day Plan.
 - It signs in with an **Access Token** made on the MCP page (`g m`). Each token can be revoked on its own.
 
 ### Native tracker

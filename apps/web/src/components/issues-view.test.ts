@@ -5,6 +5,7 @@ import {
   IssueNotFound,
   PlanDate,
   ProviderForbidden,
+  ProviderNotFound,
   SourceId,
 } from "@padukan/domain";
 import { DateTime, Effect, Option } from "effect";
@@ -16,11 +17,13 @@ import { Menu } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { RefreshIssue } from "#api/refresh-issue";
 import { SetAssignee } from "#api/set-assignee";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
 import { issueRowId } from "#components/issue-layouts";
 import { StatusMenu } from "#components/status-menu";
+import { CopyOnKey } from "#domain/browser";
 import { defaultDisplay } from "#domain/issue-view";
 import { FilterMenu } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
@@ -537,6 +540,85 @@ describe("Changing the assignee", () => {
   });
 });
 
+describe("Copying a link and refreshing", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+  it("copies the focused Issue's link with ⌘C", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "c", meta: true })
+            .expectDefaultPrevented()
+            .resolve(CopyOnKey, "text")
+            .expect(HtmlLocator.role("status"))
+            .toHaveText("Copied the link to ENG-1.Dismiss");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("leaves selected text to ⌘C, as the browser would copy it", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "c", meta: true })
+            .resolve(CopyOnKey, "selection")
+            .expect(HtmlLocator.role("status"))
+            .toBeAbsent();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("refreshes the focused Issue from its Provider with r", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "r" })
+            .resolve(RefreshIssue, one)
+            .expect(HtmlLocator.role("status"))
+            .toHaveText("Refreshed ENG-1.Dismiss");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("says so when the Issue is gone from its Provider", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "r" })
+            .fail(RefreshIssue, new ProviderNotFound())
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText(
+              "ENG-1 is gone from its Provider, or you can no longer see it."
+            );
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
 describe("A Native Issue", () => {
   const native: Issue = { ...issue(5), key: "P-1", url: Option.none() };
 
@@ -557,6 +639,32 @@ describe("A Native Issue", () => {
             .expect(
               Locator.text(
                 "P-1 lives only in Padukan, so there's no other page to open."
+              )
+            )
+            .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("has no link to copy, so ⌘C says so", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(todayRoute));
+          s.loaded("plan", {
+            date: today,
+            issueIds: [native.id],
+            issues: [native],
+            leftover: Option.none(),
+          })
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "c", meta: true })
+            .resolve(CopyOnKey, "nothing")
+            .expect(
+              Locator.text(
+                "P-1 lives only in Padukan, so there's no link to copy."
               )
             )
             .toExist();

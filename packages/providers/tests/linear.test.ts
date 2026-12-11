@@ -421,8 +421,33 @@ describe("the fake Linear", () => {
     expect(exit).toStrictEqual(Exit.succeed(["nobody", "identity"]));
   });
 
-  it("answers an unknown Issue with ProviderNotFound", async () => {
+  it("reads one Issue as it is now", async () => {
     const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+
+        const { issues } = yield* provider.pull(connection, {
+          since: Option.none(),
+          followed: [],
+          tracked: [],
+          page: Option.none(),
+        });
+
+        const id =
+          issues.find((issue) => issue.key === "ENG-158")?.externalId ?? "";
+
+        yield* provider.setAssignee(connection, id, "nobody");
+        const issue = yield* provider.get(connection, id);
+
+        return `${issue.key} ${Option.getOrElse(issue.assigneeExternalId, () => "nobody")}`;
+      })
+    );
+
+    expect(exit).toStrictEqual(Exit.succeed("ENG-158 nobody"));
+  });
+
+  it("answers an unknown Issue with ProviderNotFound", async () => {
+    const detail = await run((provider) =>
       Effect.gen(function* () {
         const { connection } = yield* connect(provider, 0);
 
@@ -430,6 +455,15 @@ describe("the fake Linear", () => {
       })
     );
 
-    expect(failureTag(exit)).toBe("ProviderNotFound");
+    const get = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+
+        return yield* provider.get(connection, "missing");
+      })
+    );
+
+    expect(failureTag(detail)).toBe("ProviderNotFound");
+    expect(failureTag(get)).toBe("ProviderNotFound");
   });
 });

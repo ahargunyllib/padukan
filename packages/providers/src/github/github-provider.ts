@@ -1081,6 +1081,20 @@ export const make = (options: GitHubOptions) =>
 
       pull,
 
+      get: (connection, issueExternalId) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            ISSUE_QUERY,
+            { id: issueExternalId },
+            IssueData
+          ),
+          ({ node }) =>
+            node !== null && isIssueNode(node)
+              ? Effect.succeed(fromNode(node, connection))
+              : Effect.fail(new ProviderNotFound())
+        ),
+
       statusOptions: () => Effect.succeed(STATUS_OPTIONS),
 
       detail: (connection, issueExternalId) =>

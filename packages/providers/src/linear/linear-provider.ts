@@ -75,6 +75,8 @@ const PULL_QUERY = `query Pull($filter: IssueFilter, $after: String, $first: Int
   }
 }`;
 
+const ISSUE_QUERY = `query Issue($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`;
+
 const STATES_QUERY = `query States($id: String!) {
   issue(id: $id) { team { states(first: 100) { nodes { id name type position } } } }
 }`;
@@ -167,6 +169,8 @@ const PullData = Schema.Struct({
     }),
   }),
 });
+
+const IssueData = Schema.Struct({ issue: Schema.NullOr(IssueNode) });
 
 const StatesData = Schema.Struct({
   issue: Schema.NullOr(
@@ -528,6 +532,20 @@ export const make = (options: LinearOptions) =>
           })
         );
       },
+
+      get: (connection, issueExternalId) =>
+        Effect.flatMap(
+          graphql(
+            connection.accessToken,
+            ISSUE_QUERY,
+            { id: issueExternalId },
+            IssueData
+          ),
+          ({ issue }) =>
+            issue === null
+              ? Effect.fail(new ProviderNotFound())
+              : Effect.succeed(toIssue(issue))
+        ),
 
       statusOptions: (connection, issueExternalId) =>
         Effect.flatMap(

@@ -64,6 +64,7 @@ const run = async (world: World) => {
     discover: unused,
     identity: unused,
     listSources: unused,
+    get: unused,
     statusOptions: unused,
     detail: unused,
     setStatus: unused,

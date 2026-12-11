@@ -154,6 +154,15 @@ export interface Provider {
     connection: ProviderConnection,
     request: PullRequest
   ) => Effect.Effect<PullPage, ProviderError>;
+  /**
+   * Reads one Issue as the Provider has it now, so it can be refreshed
+   * without a pull. Fails with `ProviderNotFound` when it is deleted or
+   * the Identity can't see it.
+   */
+  readonly get: (
+    connection: ProviderConnection,
+    issueExternalId: string
+  ) => Effect.Effect<ProviderIssue, ProviderError>;
   readonly statusOptions: (
     connection: ProviderConnection,
     issueExternalId: string
