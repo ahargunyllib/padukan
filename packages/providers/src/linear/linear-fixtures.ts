@@ -45,6 +45,10 @@ export interface FixtureIssue {
   readonly updatedAt: string;
   readonly archivedAt: string | null;
   readonly comments: readonly FixtureComment[];
+  /** Its parent's id, when it is a sub-issue. */
+  readonly parentId?: string;
+  /** The ids of the Issues that block it: a `blocks` relation each. */
+  readonly blockedBy?: readonly string[];
 }
 
 /** A notification the viewer got, such as a mention in an Issue. */
@@ -181,6 +185,7 @@ const northwind: FixtureWorkspace = {
       updatedAt: "2026-12-09T09:40:00.000Z",
       archivedAt: null,
       comments: [],
+      parentId: "155e0000-0000-4000-8000-000000000104",
     },
     {
       id: "155e0000-0000-4000-8000-000000000103",
@@ -195,6 +200,8 @@ const northwind: FixtureWorkspace = {
       updatedAt: "2026-12-08T15:05:00.000Z",
       archivedAt: null,
       comments: [],
+      parentId: "155e0000-0000-4000-8000-000000000104",
+      blockedBy: ["155e0000-0000-4000-8000-000000000102"],
     },
     {
       id: "155e0000-0000-4000-8000-000000000104",

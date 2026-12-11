@@ -60,6 +60,23 @@ export interface LatestComment {
   readonly byIdentity: boolean;
 }
 
+/** An Issue's sub-issues: how many are closed, of how many. */
+export interface SubIssueProgress {
+  readonly closed: number;
+  readonly total: number;
+}
+
+/**
+ * What blocks an Issue and how far its sub-issues are, read-only
+ * (ADR 0018).
+ */
+export interface IssueRelations {
+  /** How many open Issues block it. */
+  readonly blockedBy: number;
+  /** None when it has no sub-issues. */
+  readonly subIssues: Option.Option<SubIssueProgress>;
+}
+
 export interface ProviderIssue {
   readonly externalId: string;
   readonly sourceExternalId: string;
@@ -79,6 +96,11 @@ export interface ProviderIssue {
    * read it; Padukan then keeps the newest one it has seen.
    */
   readonly latestComment: Option.Option<LatestComment>;
+  /**
+   * What blocks it and its sub-issues. None when the Provider didn't read
+   * them; Padukan then keeps what it has.
+   */
+  readonly relations: Option.Option<IssueRelations>;
 }
 
 /**

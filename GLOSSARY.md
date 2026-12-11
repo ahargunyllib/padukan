@@ -74,6 +74,10 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Mention**: An **Issue** whose description or **Comments** name the **Identity** with `@`, as its **Provider** reports it. A mentioned **Issue** is in scope for sync from then on, even outside the **Identity**'s **Issues** and **Followed Sources**. _Avoid_: Tag, ping, notification
 
+**Blocked**: An **Issue** that at least one open **Issue** blocks, read from its **Provider**: a Linear `blocks` relation or a GitHub dependency. Padukan shows it and never changes it. _Avoid_: Waiting, dependent
+
+**Sub-issue**: An **Issue** under another **Issue** in its **Provider**. The parent shows how many of its sub-issues are closed. _Avoid_: Child, subtask, checklist
+
 **Stale**: A Todo or In Progress **Issue** whose **Status** hasn't changed for 14 days. Sync records when it sees a **Status** change. Padukan's own data, never written to a **Provider**. _Avoid_: Old, idle, stuck
 
 **Needs reply**: The **View** of open **Issues** waiting on the **User**'s **Comment**: those with a **Mention**, and those assigned to the **Identity** whose newest **Comment** someone else wrote. An **Issue** leaves it when the **User**'s **Comment** is the newest, when it is Done or Canceled, or while it is snoozed. _Avoid_: Inbox, waiting on me, to answer

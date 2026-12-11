@@ -576,6 +576,41 @@ describe("the fake Linear", () => {
     expect(exit).toStrictEqual(Exit.succeed("ENG-158 nobody"));
   });
 
+  it("reads what blocks an Issue and its sub-issues' progress", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+
+        const { issues } = yield* provider.pull(connection, {
+          since: Option.none(),
+          followed: [],
+          tracked: [],
+          page: Option.none(),
+        });
+
+        return issues
+          .filter((issue) =>
+            ["ENG-151", "ENG-158", "ENG-163"].includes(issue.key)
+          )
+          .map((issue) => [issue.key, issue.relations] as const);
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed([
+        [
+          "ENG-163",
+          Option.some({
+            blockedBy: 0,
+            subIssues: Option.some({ closed: 0, total: 2 }),
+          }),
+        ],
+        ["ENG-158", Option.some({ blockedBy: 1, subIssues: Option.none() })],
+        ["ENG-151", Option.some({ blockedBy: 0, subIssues: Option.none() })],
+      ])
+    );
+  });
+
   it("answers an unknown Issue with ProviderNotFound", async () => {
     const detail = await run((provider) =>
       Effect.gen(function* () {

@@ -42,6 +42,13 @@ Facts checked against official docs on 2026-12-10, and GitHub, GitLab, ClickUp, 
 - Newest Comment (checked 2026-12-11, for unread Issues, [ADR 0012](./adr/0012-unread-issues.md)): every Issue selection includes `comments(first: 1) { nodes { createdAt user { id } } }`. The schema says connections list "newest first with `first` and oldest first with `last`". A bot's or integration's Comment has no `user`. Linear doesn't document whether a new Comment moves `Issue.updatedAt` (the schema says only "last meaningfully updated"), so after the first pull the filter is `{ <scope>, and: [{ or: [{ updatedAt: { gt } }, { comments: { some: { createdAt: { gt } } } }] }] }`. The nested `comments(first: 1)` adds about 2 complexity points per Issue: each object is 1 point, each property 0.1, and a connection multiplies its children by `first` ([rate limiting](https://linear.app/developers/rate-limiting)).
 - Notifications (checked 2026-12-11, for later): the `notifications` query works with the `read` scope. `IssueNotification` has `type` (seen: `issueCommentMention`, `issueAssignedToYou`, `issueStatusChanged`, `issueUnassignedFromYou`; the schema also names `issueMention` and `issueNewComment`), `readAt`, `snoozedUntilAt`, `issue` and `comment`. A notification's `updatedAt` moves when it is read, so poll by `createdAt`. Padukan neither reads nor changes Linear's notifications for unread state.
 - Mentions (checked 2026-12-11 against the public `schema.graphql`, for Needs reply, [ADR 0014](./adr/0014-needs-reply-and-mentions.md)): the pull's first page adds `mentions: notifications(first: 50, filter: $mentions) { nodes { ... on IssueNotification { issue { … } } } }` to the Issues query, with `NotificationFilter { type: { in: ["issueMention", "issueCommentMention"] }, createdAt: { gt } }` (no `createdAt` on the first pull). `notifications` lists newest first, and `IssueNotification.issue` is non-null. It costs no extra request. Padukan only reads these notifications.
+- Blocked and sub-issues (checked 2026-12-11 against the public `schema.graphql`, for the M7 badges, [ADR 0018](./adr/0018-blocked-and-sub-issue-badges.md)):
+  - `Issue.inverseRelations` lists "Relations whose target is this issue. For a blocks relation, the source issue blocks this issue."
+  - `IssueRelation.type` is `blocks`, `duplicate`, `related` or the deprecated `similar`.
+  - `Issue.children` lists "The issue's direct sub-issues that you can access."
+  - `Issue` has no count or summary for either.
+  - Every Issue selection except a mention's adds `children(first: 25) { nodes { state { type } } } inverseRelations(first: 10) { nodes { type issue { state { type } } } }`. That costs about 85 complexity points per Issue, by the formula above.
+  - Blocked counts the `blocks` relations whose `issue` isn't `completed`, `canceled` or `duplicate`.
 - Statuses: `team.states` → `WorkflowState { id name type position }`.
 - Actions:
   - Change status: `issueUpdate(id, { stateId })`.
@@ -148,6 +155,12 @@ Checked against GitHub's docs and changelog on 2026-12-11.
 **Sub-issues and dependencies (for M7 badges)**
 
 - Sub-issues and issue types have been GA since 2025-04-09. Dependencies (blocked by, blocking) have been GA since 2025-08-21, with `is:blocked` search and an API.
+- GraphQL (checked 2026-12-11, [ADR 0018](./adr/0018-blocked-and-sub-issue-badges.md)):
+  - `Issue.subIssuesSummary: SubIssuesSummary!` has `total`, `completed` and `percentCompleted`.
+  - `Issue.issueDependenciesSummary: IssueDependenciesSummary!` has `blockedBy` ("Count of issues this issue is blocked by"), `totalBlockedBy` ("open and closed"), `blocking` and `totalBlocking`.
+  - The docs don't say outright that `blockedBy` counts only open Issues. Padukan reads it that way, by contrast with `totalBlockedBy`.
+  - Both are objects, not connections, so they add no points. Every GraphQL Issue selection reads `subIssuesSummary { total completed } issueDependenciesSummary { blockedBy }`.
+- REST: the Issues in `GET /issues` carry `sub_issues_summary { total completed percent_completed }` and `issue_dependencies_summary { blocked_by blocking total_blocked_by total_blocking }` (API version `2026-03-10`), so the assigned stream needs no extra request.
 
 **Webhooks (later)**
 

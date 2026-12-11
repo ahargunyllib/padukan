@@ -119,6 +119,12 @@ const latestComments = (issue: FixtureIssue) => ({
     }),
 });
 
+/** GitHub's `percentCompleted`: closed sub-issues, as a whole percent. */
+const percentOf = (issue: FixtureIssue) =>
+  issue.subIssues === undefined || issue.subIssues.total === 0
+    ? 0
+    : Math.floor((issue.subIssues.completed / issue.subIssues.total) * 100);
+
 /** An Issue in GraphQL's shape. */
 const issueNode = (state: FakeGitHubState, issue: FixtureIssue) => {
   const found = findRepository(state, issue.repositoryId);
@@ -148,6 +154,17 @@ const issueNode = (state: FakeGitHubState, issue: FixtureIssue) => {
       }),
     },
     comments: latestComments(issue),
+    subIssuesSummary: {
+      total: issue.subIssues?.total ?? 0,
+      completed: issue.subIssues?.completed ?? 0,
+      percentCompleted: percentOf(issue),
+    },
+    issueDependenciesSummary: {
+      blockedBy: issue.blockedBy ?? 0,
+      blocking: 0,
+      totalBlockedBy: issue.blockedBy ?? 0,
+      totalBlocking: 0,
+    },
   };
 };
 
@@ -171,6 +188,17 @@ const restIssue = (state: FakeGitHubState, issue: FixtureIssue) => {
     state: issue.state,
     state_reason: issue.stateReason,
     updated_at: issue.updatedAt,
+    sub_issues_summary: {
+      total: issue.subIssues?.total ?? 0,
+      completed: issue.subIssues?.completed ?? 0,
+      percent_completed: percentOf(issue),
+    },
+    issue_dependencies_summary: {
+      blocked_by: issue.blockedBy ?? 0,
+      blocking: 0,
+      total_blocked_by: issue.blockedBy ?? 0,
+      total_blocking: 0,
+    },
     assignees: issue.assigneeIds.flatMap((id) => {
       const user = users.find((candidate) => candidate.id === id);
 

@@ -183,6 +183,7 @@ issue
   mentioned (bool)                              ← it mentioned the Identity once, so it stays in scope (ADR 0014)
   status_changed_at (nullable)                  ← when sync saw its Status change, for stale (ADR 0016)
   agent_changed (bool)                          ← an agent changed it through MCP since the User read it (ADR 0017)
+  blocked_by, sub_issues_closed (nullable), sub_issues_total (nullable)   ← read-only relation counts (ADR 0018)
   UNIQUE (connection_id, external_id)
   INDEX (assigned_to_me, status_category), INDEX (source_id, status_category)
 

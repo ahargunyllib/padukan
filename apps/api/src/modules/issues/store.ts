@@ -40,6 +40,9 @@ export const IssueRow = Schema.Struct({
   snoozedUntil: Schema.NullOr(Schema.String),
   staleSince: Schema.NullOr(Schema.String),
   agentChanged: Schema.Finite,
+  blockedBy: Schema.Finite,
+  subIssuesClosed: Schema.NullOr(Schema.Finite),
+  subIssuesTotal: Schema.NullOr(Schema.Finite),
 });
 
 type IssueRow = typeof IssueRow.Type;
@@ -83,6 +86,11 @@ export const toIssue = (row: IssueRow) =>
     snooze: row.snoozed === 1 ? { until: row.snoozedUntil } : null,
     staleSince: row.staleSince,
     changedByAgent: row.agentChanged === 1,
+    blockedBy: row.blockedBy,
+    subIssues:
+      row.subIssuesClosed === null || row.subIssuesTotal === null
+        ? null
+        : { closed: row.subIssuesClosed, total: row.subIssuesTotal },
   });
 
 const SyncCursor = Schema.fromJsonString(Schema.Struct({ since: Timestamp }));
@@ -173,7 +181,8 @@ export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS sour
   i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
   i.due_on, i.external_updated_at, ${UNREAD} AS unread, ${SNOOZED} AS snoozed,
   i.snoozed_until, ${STALE_SINCE} AS stale_since,
-  (i.unread = 1 AND i.agent_changed = 1) AS agent_changed`;
+  (i.unread = 1 AND i.agent_changed = 1) AS agent_changed, i.blocked_by,
+  i.sub_issues_closed, i.sub_issues_total`;
 
 /** Open means not Done and not Canceled. */
 export const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
@@ -352,6 +361,9 @@ interface StoredIssue {
   readonly mentioned: number;
   readonly statusChangedAt: string | null;
   readonly agentChanged: number;
+  readonly blockedBy: number;
+  readonly subIssuesClosed: number | null;
+  readonly subIssuesTotal: number | null;
 }
 
 type NewestComment = ReturnType<typeof newestComment>;
@@ -383,12 +395,37 @@ const newestComment = (
   });
 };
 
+/**
+ * The relations to store (ADR 0018): the pulled ones, or the stored ones
+ * when the Provider didn't read them.
+ */
+const relationsOf = (before: StoredIssue | undefined, issue: ProviderIssue) =>
+  Option.match(issue.relations, {
+    onNone: () => ({
+      blockedBy: before?.blockedBy ?? 0,
+      subIssuesClosed: before?.subIssuesClosed ?? null,
+      subIssuesTotal: before?.subIssuesTotal ?? null,
+    }),
+    onSome: (relations) => ({
+      blockedBy: relations.blockedBy,
+      subIssuesClosed: Option.getOrNull(
+        Option.map(relations.subIssues, (progress) => progress.closed)
+      ),
+      subIssuesTotal: Option.getOrNull(
+        Option.map(relations.subIssues, (progress) => progress.total)
+      ),
+    }),
+  });
+
+type Relations = ReturnType<typeof relationsOf>;
+
 /** What an upsert writes about an Issue beyond the Provider's own fields. */
 interface NextState {
   readonly removed: boolean;
   readonly assignee: string | null;
   readonly comment: NewestComment;
   readonly mentioned: number;
+  readonly relations: Relations;
 }
 
 /**
@@ -413,6 +450,11 @@ const scopeOf = (
   };
 };
 
+const sameRelations = (before: StoredIssue, relations: Relations) =>
+  before.blockedBy === relations.blockedBy &&
+  before.subIssuesClosed === relations.subIssuesClosed &&
+  before.subIssuesTotal === relations.subIssuesTotal;
+
 /**
  * Unchanged in the Provider and still in (or out of) scope. Two changes
  * can share an `updatedAt` (GitHub's has whole seconds), so what an
@@ -430,6 +472,7 @@ const isUnchanged = (
   before.statusExternalId === issue.status.externalId &&
   before.assigneeExternalId === next.assignee &&
   before.mentioned === next.mentioned &&
+  sameRelations(before, next.relations) &&
   !next.comment.isNew;
 
 /**
@@ -776,7 +819,8 @@ export const make = Effect.gen(function* () {
           yield* d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
               status_external_id, assignee_external_id, unread, changed_at,
               last_comment_at, last_comment_mine, snoozed, snoozed_until,
-              mentioned, status_changed_at, agent_changed
+              mentioned, status_changed_at, agent_changed, blocked_by,
+              sub_issues_closed, sub_issues_total
             FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
@@ -809,7 +853,8 @@ export const make = Effect.gen(function* () {
 
           const assignee = Option.getOrNull(issue.assigneeExternalId);
           const comment = newestComment(before, issue);
-          const next = { ...scope, assignee, comment };
+          const relations = relationsOf(before, issue);
+          const next = { ...scope, assignee, comment, relations };
 
           if (isUnchanged(before, issue, next)) {
             continue;
@@ -837,6 +882,7 @@ export const make = Effect.gen(function* () {
             lastCommentAt: comment.at,
             lastCommentMine: comment.mine,
             statusChangedAt: statusChangedAt(before, issue, now),
+            ...relations,
             ...ownState(before, changed, now),
           };
 

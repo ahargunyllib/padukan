@@ -80,6 +80,8 @@ const issue = (
   snooze: Option.none(),
   staleSince: Option.none(),
   changedByAgent: false,
+  blockedBy: 0,
+  subIssues: Option.none(),
   ...more,
 });
 

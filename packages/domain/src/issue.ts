@@ -54,6 +54,14 @@ export const Snooze = Schema.Struct({
 
 export type Snooze = typeof Snooze.Type;
 
+/** An Issue's sub-issues: how many are closed, of how many (ADR 0018). */
+export const SubIssueProgress = Schema.Struct({
+  closed: Schema.Finite,
+  total: Schema.Finite,
+});
+
+export type SubIssueProgress = typeof SubIssueProgress.Type;
+
 /** Padukan's copy of one Issue. The Provider owns the truth. */
 export const Issue = Schema.Struct({
   id: IssueId,
@@ -86,6 +94,13 @@ export const Issue = Schema.Struct({
    * assignee or a Comment (ADR 0017). Reading it clears this with `unread`.
    */
   changedByAgent: Schema.Boolean,
+  /**
+   * How many open Issues block it, read-only from the Provider (ADR 0018).
+   * Native Issues have no relations, so it stays 0.
+   */
+  blockedBy: Schema.Finite,
+  /** Its sub-issues' progress, when it has sub-issues (ADR 0018). */
+  subIssues: Schema.OptionFromNullOr(SubIssueProgress),
 });
 
 export type Issue = typeof Issue.Type;

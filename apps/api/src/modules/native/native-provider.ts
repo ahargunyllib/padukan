@@ -76,6 +76,8 @@ const toIssue = (row: NativeIssueRow): ProviderIssue => ({
   gone: false,
   // Only the User writes Native Comments, so they never mark it unread.
   latestComment: Option.none(),
+  // Native Issues have no relations: nothing blocks them, none has sub-issues.
+  relations: Option.some({ blockedBy: 0, subIssues: Option.none() }),
 });
 
 const persistenceDefect =
