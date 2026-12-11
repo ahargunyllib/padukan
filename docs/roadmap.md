@@ -59,7 +59,7 @@ My Issues becomes something I can clear each morning, not only a list. Everythin
 - **What changed since I looked.** Mark an Issue whose Status, Comments or assignee changed since I last opened it, with a key to mark it read or unread. Sync already sees the change; the new data is when the User last saw each Issue.
 - **Snooze and remind.** Snooze hides an Issue from its Views until a date, or until it changes again. Remind me adds it to that date's Day Plan. It needs its own key: Linear uses `h`, but `h` already moves between Board columns.
 - **Needs your reply.** Issues where I'm mentioned, and Issues assigned to me whose latest Comment someone else wrote. Check first what each Provider exposes: GitHub's notifications API may not accept GitHub App user tokens, so working it out from Comments may be the only route.
-- **Exit (draft):** for one week, I start the day from what changed and what needs a reply in Padukan, instead of from each Provider's notifications.
+- **Exit:** for one week, I start the day from what changed and what needs a reply in Padukan, instead of from each Provider's notifications.
 
 ## M7: Know what to start
 
@@ -72,7 +72,7 @@ My Issues becomes something I can clear each morning, not only a list. Everythin
   - A stale badge on an Issue that has kept the same Status for N days. It needs the time the Status last changed.
   - An end-of-day review of the Day Plan, next to carry-over.
   - A mark on Issues an agent changed through MCP.
-- **Exit (draft):** each morning, the Day Plan I build starts from what is due and what I can start, without opening a Provider to check.
+- **Exit:** each morning, the Day Plan I build starts from what is due and what I can start, without opening a Provider to check.
 
 ## Backlog
 
