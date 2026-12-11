@@ -14,7 +14,7 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 ## Accounts and trackers
 
-**Provider**: An issue tracker Padukan can talk to: Linear, Jira, GitHub, Trello, or the **Native** tracker. _Avoid_: Integration, tool, platform
+**Provider**: An issue tracker Padukan can talk to: Linear, GitHub, or the **Native** tracker. Jira and Trello are planned. _Avoid_: Integration, tool, platform
 
 **Connection**: One authorized link between a user and one account in a **Provider**. Examples: one Linear workspace, one Jira site, one GitHub App installation, one Trello member. Two Linear workspaces are two **Connections**. _Avoid_: Account, integration, workspace, link
 

@@ -2,7 +2,7 @@
 
 ## Project
 
-Padukan is a keyboard-first inbox for issues across Linear, Jira, GitHub Issues, Trello and its own Native tracker. It is a personal tool first, built to become a SaaS. Before any design or scope decision, read [docs/product.md](docs/product.md), [GLOSSARY.md](GLOSSARY.md) and the ADRs in [docs/adr/](docs/adr/). [docs/agents/domain.md](docs/agents/domain.md) says how to use them.
+Padukan is a keyboard-first inbox for issues across Linear, GitHub Issues and its own Native tracker. Jira, Trello and other Providers wait in the roadmap's Backlog. It is a personal tool first, built to become a SaaS. Before any design or scope decision, read [docs/product.md](docs/product.md), [GLOSSARY.md](GLOSSARY.md) and the ADRs in [docs/adr/](docs/adr/). [docs/agents/domain.md](docs/agents/domain.md) says how to use them.
 
 ## Layout
 

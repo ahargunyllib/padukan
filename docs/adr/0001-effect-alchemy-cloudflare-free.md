@@ -6,7 +6,7 @@ Padukan is written in Effect 4 from the database to the UI (`effect/sql`, `effec
 
 ## Considered Options
 
-- **Hono + Drizzle + React (the nesra-mom stack).** Proven and boring. Rejected because the goal is a fully Effect codebase, and Effect's `HttpApi` gives typed clients and OpenAPI for a future public API.
+- **Hono + Drizzle + React.** Proven and boring. Rejected because the goal is a fully Effect codebase, and Effect's `HttpApi` gives typed clients and OpenAPI for a future public API.
 - **Wrangler instead of Alchemy.** Rejected: Alchemy 2 is Effect-native, so infrastructure and app share one model and one language.
 
 ## Consequences

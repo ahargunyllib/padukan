@@ -33,7 +33,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ### Act
 
-- **Change status.** The menu shows the **Provider**'s real options. For Jira, those are the transitions available right now.
+- **Change status.** The menu shows the **Provider**'s real options: a Linear team's workflow states, GitHub's Open, Closed, Not planned and Duplicate, or Native's Todo and Done.
 - **Change assignee.** Assign an **Issue** to your **Identity**, or to nobody. Padukan knows no one else in a **Provider**, so it can't hand an **Issue** to a teammate. On GitHub, assigning yourself keeps the other assignees, and unassigning removes them all.
 - **Comment.** Read the thread and add a **Comment**.
 - **Create an issue.** Pick a **Connection** and **Source** (remembering the last one you used), type a title and an optional description, and save. The new **Issue** is assigned to your **Identity**, so it shows up in My Issues.
@@ -86,6 +86,6 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 
 ## Success for v1 (personal use)
 
-- I stop opening Linear, Jira and GitHub to find out what to work on.
+- I stop opening Linear and GitHub to find out what to work on.
 - Changing a status or adding a comment takes 3 keystrokes or fewer after the **Issue** is focused.
 - Everything runs on the Cloudflare Free plan at no cost.

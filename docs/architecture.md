@@ -26,7 +26,7 @@ Browser (web app, static assets)
    ▼
 Worker "api"  ── HttpApi ──► D1 "padukan"
    │
-   └── fetch ──► Linear / Jira / GitHub / Trello APIs
+   └── fetch ──► Linear / GitHub APIs
 ```
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
@@ -67,7 +67,7 @@ apps/
 packages/
   domain/              Schemas and tagged errors: User, Issue, Connection, Source, Status
   api/                 The HttpApi definition, shared by the Worker and the web app
-  providers/           Provider interface + linear/, jira/, github/, trello/ (from M1)
+  providers/           Provider interface + linear/, github/ (Jira and Trello are in the roadmap's Backlog)
 ```
 
 `packages/api` owns the `HttpApi` definition, so the web app gets a typed client from `HttpApiClient`, and Effect UI queries and Commands from `UiHttpApi`, with no code generation. Repositories live next to the module that uses them in `apps/api/src/modules/`, as `auth/store.ts` does, instead of a separate `packages/db`. The Native Provider is a repository over D1, so it lives there too, in `apps/api/src/modules/native/`.
@@ -84,7 +84,7 @@ HTTP handlers (HttpApiBuilder)
     → SyncService
       → ConnectionRepo (tokens, cursor)
       → ProviderRegistry.get(provider)
-        → LinearProvider | JiraProvider | GitHubProvider | TrelloProvider | NativeProvider
+        → LinearProvider | GitHubProvider | NativeProvider
           → TokenService.withFreshToken (refresh with CAS)
           → HttpClient
       → IssueRepo.upsertChanged
@@ -121,7 +121,7 @@ Every Provider, including Native, implements one Effect service shape. This is t
 
 ```ts
 interface Provider {
-  readonly id: "linear" | "jira" | "github" | "trello" | "native";
+  readonly id: "linear" | "github" | "native"; // "jira" and "trello" when they leave the Backlog
   readonly capabilities: Capabilities; // e.g. { comments: true, create: true, statusModel: "workflow" | "transitions" | "openClosed" | "lists" }
   readonly installUrl: Option<URL>; // GitHub: the app's install page. Others: none
 
@@ -187,7 +187,7 @@ issue
   UNIQUE (connection_id, external_id)
   INDEX (assigned_to_me, status_category), INDEX (source_id, status_category)
 
-status_map                                  Trello lists → Status Category, user-editable
+status_map (planned, with Trello)           Trello lists → Status Category, user-editable
   source_id, status_external_id, status_category
 
 native_issue                                 the Native Provider's own Issues (its truth; `issue` holds the copy)
