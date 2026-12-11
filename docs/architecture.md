@@ -30,8 +30,9 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 ```
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
-- **Routing.** A request for a file in `apps/web/dist` gets the file. The Worker runs first for `/health`, `/auth/*`, `/api/*`, `/connections/*/authorize` and `/connections/*/callback`. Any other path gets the app's `index.html`, and the app routes on the client. JSON endpoints live under `/api/`.
+- **Routing.** A request for a file in `apps/web/dist` gets the file. The Worker runs first for `/health`, `/auth/*`, `/api/*`, `/mcp`, `/connections/*/authorize` and `/connections/*/callback`. Any other path gets the app's `index.html`, and the app routes on the client. JSON endpoints live under `/api/`.
 - **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection. One GitHub grant reaches every account where the app is installed, so one callback can save several Connections. They share one Credential. A grant that reaches no account opens the Provider's install page when it has one (`Provider.installUrl`, GitHub), and otherwise redirects with `?connectError=no_account`.
+- **MCP.** `POST /mcp` is Padukan's MCP server, for agents such as Claude Code. A client signs in with an Access Token as `Authorization: Bearer <token>`; without a valid one it gets 401. It speaks the sessionless MCP revision `2026-07-28` through Effect's `McpServer.layerHttpRequestScoped`, so each request runs on its own in whichever isolate answers it. Its tools call the same Stores and Actions as the HTTP handlers, so a new Action on an Issue also needs a tool in `apps/api/src/modules/mcp/tools.ts`. See [ADR 0009](./adr/0009-mcp-server-with-access-tokens.md).
 - **Which Linear.** `LINEAR_PROVIDER=fake` runs the real Linear Provider over a fake `HttpClient` with sample workspaces; `linear` talks to Linear. See [ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md).
 - **Which GitHub.** `GITHUB_PROVIDER=fake` (the default) runs the real GitHub Provider over a fake `HttpClient` with two sample accounts; `github` talks to GitHub through the Padukan GitHub App. See [ADR 0008](./adr/0008-fake-github-until-the-github-app-exists.md).
 - **One D1 database** holds app data, including Users and Sessions.
@@ -92,6 +93,13 @@ HTTP handlers (HttpApiBuilder)
     → IssueRepo.upsert (write-through result)
   → DayPlansApi.get | set
     → DayPlans Store (day_plan_entry joined to issue)
+  → AccessTokensApi.list | create | revoke
+    → AccessTokens (access_token)
+
+MCP (POST /mcp, McpServer.layerHttpRequestScoped)
+  → Authenticate middleware: AccessTokens.verify, Allowlist.check → McpUser
+  → tools: list_issues, get_issue, set_status, add_comment, create_issue, …
+    → the same IssueRepo, Actions, Sync and DayPlans Store as the HTTP handlers
 ```
 
 Tests:
@@ -142,6 +150,7 @@ Errors are tagged: `ProviderAuthExpired`, `ProviderRateLimited { retryAfter }`, 
 ```
 users                                        id, email, name, google_subject
 sessions                                     id, token_hash (SHA-256), user_id, expires_at
+access_token                                 id, user_id, name, token_hash (SHA-256), created_at, last_used_at (written at most hourly)
 
 credential                                   one OAuth grant; may back several Connections
   id, user_id, provider
@@ -212,6 +221,10 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 | `POST /api/issues` | Create an Issue in a Source, assigned to the Identity |
 | `GET /api/day-plans/:date` | One date's Day Plan, in order, with the unfinished Issues of the last Day Plan before it, from D1 |
 | `PUT /api/day-plans/:date` | Replace one date's Day Plan with these Issues, in this order |
+| `GET /api/access-tokens` | The User's Access Tokens, without their secrets |
+| `POST /api/access-tokens` | Create an Access Token. The response is the only place its secret appears |
+| `DELETE /api/access-tokens/:id` | Revoke an Access Token |
+| `POST /mcp` | The MCP server, signed in with an Access Token |
 
 ### Token refresh without races
 
@@ -237,7 +250,8 @@ Linear, Jira and Trello all **rotate** refresh tokens. If two requests refresh a
 - Provider tokens are encrypted with AES-256-GCM (`effect/crypto` `Aead`) using `TOKEN_ENCRYPTION_KEY`. A sealed token is `v1.<nonce>.<ciphertext>`: each value has its own nonce, the version names the key so it can be rotated, and the Credential id is the additional data, so a token copied into another row does not open.
 - OAuth `state` is signed and short-lived. PKCE is used wherever the Provider supports it (Linear, GitHub and Trello yes; Jira uses a client secret only).
 - Ask for the smallest scopes that work (see [providers.md](./providers.md)).
-- Every query is scoped by `user_id` from the session. There is no endpoint that takes a `user_id`.
+- Every query is scoped by `user_id` from the session, or from the Access Token on `/mcp`. There is no endpoint that takes a `user_id`.
+- An Access Token is 32 random bytes with a `pdk_` prefix. D1 holds only its SHA-256, and `/mcp` checks the Allowlist on every request, so removing an email locks out that User's Access Tokens too.
 
 ## Later (not v1)
 

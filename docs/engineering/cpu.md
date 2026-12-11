@@ -28,6 +28,8 @@ The 401 sync runs the router, the session check and the error encoding. An authe
 
 Every Worker path pays this once per isolate, `/health` included, so it is not sync work. It is most likely the Effect Layer graph (the HttpApi router, its Schemas and the services) being built inside the first `fetch`. A personal app with little traffic starts new isolates often, so many requests are first requests. Cloudflare served all of these; none failed with error 1102. This is the main CPU risk, tracked in [#15](https://github.com/ahargunyllib/padukan/issues/15).
 
+The MCP server ([ADR 0009](../adr/0009-mcp-server-with-access-tokens.md)) adds to this graph: registering its 12 tools builds their JSON Schemas. On an Apple M-series laptop under Node, that took about 6 ms the first time and about 1 ms after. It has not been measured in production yet.
+
 ### Local, warm, per request
 
 `vp run dev` on an Apple M-series laptop, the fake Linear Provider, one Connection with 8 open Issues. The number is the `workerd` process's CPU time across many requests, divided by the count. It is an upper bound: it also counts workerd's HTTP handling, the local SQLite that plays D1 (in production D1 runs outside the Worker), and the fake Linear GraphQL server, which runs in the same Worker.

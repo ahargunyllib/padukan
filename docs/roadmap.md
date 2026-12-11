@@ -46,6 +46,10 @@ Each milestone ends with something usable every day. Don't start the next one un
 - Native Issues appear in My Issues and can be added to a Day Plan.
 - **Exit:** personal to-dos live here instead of a separate app.
 
+## Outside the milestones
+
+- ~~MCP server: agents such as Claude Code read and act on Issues and Day Plans, signed in with Access Tokens ([ADR 0009](./adr/0009-mcp-server-with-access-tokens.md)).~~ Done. OAuth for MCP clients is next ([#33](https://github.com/ahargunyllib/padukan/issues/33)).
+
 ## Deferred: Jira and Trello
 
 Padukan will still support Jira and Trello, but they are off the main roadmap: I have no project in either right now, so I can't use them every day or check an exit criterion. A Provider goes back on the roadmap, after the current milestone, when I start working in it. The Provider interface stays ready for both, and their facts stay in [Providers](./providers.md).

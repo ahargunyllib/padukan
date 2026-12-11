@@ -10,6 +10,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Allowlist**: The emails allowed to sign in while Padukan is invite-only. _Avoid_: Whitelist, beta list
 
+**Access Token**: A secret a **User** creates so an MCP client, such as Claude Code, can act as them through Padukan's MCP server. Padukan shows it once and keeps only its hash. Revoking it signs that client out. _Avoid_: API key, personal token, **Credential** (that is a grant to a **Provider**)
+
 ## Accounts and trackers
 
 **Provider**: An issue tracker Padukan can talk to: Linear, Jira, GitHub, Trello, or the **Native** tracker. _Avoid_: Integration, tool, platform

@@ -16,8 +16,8 @@ const issueSearch = {
   source: FilterValues,
 };
 
-// Paths the Worker answers itself (`/auth/*`, `/api/*`, `/health`, the
-// Connection OAuth callbacks) never reach the app. Every other path loads it.
+// Paths the Worker answers itself (`/auth/*`, `/api/*`, `/health`, `/mcp`,
+// the Connection OAuth callbacks) never reach the app. Every other path loads it.
 export const AppRoute = Route.union({
   MyIssues: Route.make("/", {
     search: {
@@ -41,6 +41,8 @@ export const AppRoute = Route.union({
   Connection: Route.make("/connections/:id", {
     params: { id: ConnectionId },
   }),
+  // The Worker owns `/mcp` itself, for MCP clients.
+  AccessTokens: Route.make("/access-tokens"),
   NotFound: Route.make("/*"),
 });
 

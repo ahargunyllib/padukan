@@ -11,11 +11,13 @@ import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 
 import * as Api from "./api";
+import * as AccessTokens from "./modules/access-tokens/access-tokens";
 import * as Auth from "./modules/auth/auth";
 import * as Connections from "./modules/connections/connections";
 import * as Providers from "./modules/connections/providers";
 import * as DayPlans from "./modules/day-plans/day-plans";
 import * as Issues from "./modules/issues/issues";
+import * as Mcp from "./modules/mcp/server";
 
 export const Database = Cloudflare.D1.Database("Database", {
   name: "padukan",
@@ -61,6 +63,7 @@ export default Cloudflare.Worker(
         "/api/*",
         "/connections/*/authorize",
         "/connections/*/callback",
+        "/mcp",
       ],
     },
   },
@@ -74,10 +77,11 @@ export default Cloudflare.Worker(
       fetch: yield* HttpRouter.toHttpEffect(
         Layer.mergeAll(
           Api.layer,
+          Mcp.layer,
           Providers.fakeRoutes(connectionsOptions.providers)
         ).pipe(
           Layer.provide(Auth.layerWithOptions(authOptions)),
-          Layer.provide([Issues.layer, DayPlans.layer]),
+          Layer.provide([Issues.layer, DayPlans.layer, AccessTokens.layer]),
           Layer.provide(Connections.layerWithOptions(connectionsOptions)),
           Layer.provide([
             HttpPlatform.layer,

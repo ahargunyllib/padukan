@@ -4,6 +4,7 @@ import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
+import { AccessTokensPage } from "#components/access-tokens-page";
 import { ConnectionPage } from "#components/connection-page";
 import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
@@ -59,6 +60,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedGoToToday: {},
   PressedGoToSources: {},
   PressedGoToConnections: {},
+  PressedGoToMcp: {},
   PressedCreate: {},
   CreatedIssue: { issue: Issue, sourceId: Schema.String },
   PickedPaletteCommand: { value: Schema.String },
@@ -108,6 +110,7 @@ const PaletteCommand = Schema.Literals([
   "goToToday",
   "goToSources",
   "goToConnections",
+  "goToMcp",
   "help",
   "signOut",
 ]);
@@ -193,6 +196,11 @@ const paletteCommands: readonly {
     value: "goToConnections",
     label: shortcuts.goToConnections.label,
     shortcut: shortcuts.goToConnections,
+  },
+  {
+    value: "goToMcp",
+    label: shortcuts.goToMcp.label,
+    shortcut: shortcuts.goToMcp,
   },
   { value: "help", label: shortcuts.help.label, shortcut: shortcuts.help },
   { value: "signOut", label: "Sign out", shortcut: undefined },
@@ -314,6 +322,8 @@ const goToSources = AppNavigation.Sources.push({}).pipe(Command.asNoop);
 
 const goToToday = AppNavigation.Today.push({}).pipe(Command.asNoop);
 
+const goToMcp = AppNavigation.AccessTokens.push({}).pipe(Command.asNoop);
+
 /** How often to check whether the date has changed, so Today rolls over. */
 const CLOCK_EVERY = "1 minute";
 
@@ -405,6 +415,7 @@ export const Shell = Html.component({
       $.evolve({ overlay: "none" }).run(
         AppNavigation.Connections.push({}).pipe(Command.asNoop)
       ),
+    PressedGoToMcp: ($) => $.evolve({ overlay: "none" }).run(goToMcp),
     ClosedPalette: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PickedPaletteCommand: ($, { value }) => {
       const closed = $.evolve({ overlay: "none" });
@@ -456,6 +467,10 @@ export const Shell = Html.component({
           return closed.run(
             AppNavigation.Connections.push({}).pipe(Command.asNoop)
           );
+        }
+
+        case "goToMcp": {
+          return closed.run(goToMcp);
         }
 
         case "help": {
@@ -539,6 +554,10 @@ export const Shell = Html.component({
             {
               keys: ["g", "c"] as const,
               message: ShellMessage.PressedGoToConnections(),
+            },
+            {
+              keys: ["g", "m"] as const,
+              message: ShellMessage.PressedGoToMcp(),
             },
           ]
         : [
@@ -632,6 +651,12 @@ export const Shell = Html.component({
                   h.props.route._tag === "Connections" ||
                   h.props.route._tag === "Connection",
                 shortcut: shortcuts.goToConnections,
+              }),
+              viewLink(h, {
+                href: AppRoute.AccessTokens.href({}),
+                label: "MCP",
+                current: h.props.route._tag === "AccessTokens",
+                shortcut: shortcuts.goToMcp,
               })
             ),
           FollowedSourcesNav(h, {
@@ -707,6 +732,7 @@ export const Shell = Html.component({
                 key: params.id,
                 props: { id: params.id },
               }),
+            AccessTokens: () => AccessTokensPage(h, { props: {} }),
             NotFound: () =>
               h.main
                 .class("view")

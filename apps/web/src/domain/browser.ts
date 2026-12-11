@@ -15,6 +15,19 @@ export const OpenInNewTab = Command.make(
     })
 );
 
+/**
+ * Puts text on the clipboard. Succeeds with whether it worked: the browser
+ * can refuse, such as on a page without focus.
+ */
+export const CopyText = Command.make(
+  "web/CopyText",
+  { args: { text: Schema.String } },
+  ({ text }) =>
+    Effect.tryPromise(async () => {
+      await globalThis.navigator.clipboard.writeText(text);
+    }).pipe(Effect.match({ onFailure: () => false, onSuccess: () => true }))
+);
+
 /** The element focused before an overlay opened. `null` means the page itself. */
 let focusBeforeOverlay: HTMLElement | null = null;
 
