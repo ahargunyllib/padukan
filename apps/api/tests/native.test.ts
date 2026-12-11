@@ -431,6 +431,7 @@ describe("Native Issues", () => {
               updatedAt: issue.updatedAt,
               gone: false,
               latestComment: Option.none(),
+              relations: Option.none(),
             },
           ],
         })

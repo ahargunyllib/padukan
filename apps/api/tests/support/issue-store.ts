@@ -73,6 +73,7 @@ export const pulled = (more: Partial<ProviderIssue> = {}): ProviderIssue => ({
   updatedAt: at(0),
   gone: false,
   latestComment: Option.none(),
+  relations: Option.none(),
   ...more,
 });
 

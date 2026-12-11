@@ -7,6 +7,7 @@ import { Html } from "effect/ui/html";
 import { IssueDetailQuery } from "#api/queries/issue-detail";
 import { priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
+import { blockedText, subIssueText } from "#domain/relations";
 import { shortcuts } from "#domain/shortcut";
 import { staleText } from "#domain/stale";
 import { Keycaps } from "#kit/keycaps";
@@ -98,6 +99,14 @@ export const IssuePreviewNoDeps = Html.component({
           onSome: (text) => h.span.children(text),
         }),
         issue.changedByAgent ? h.span.children("Changed by an agent") : null,
+        Option.match(blockedText(issue), {
+          onNone: () => null,
+          onSome: (text) => h.span.children(text),
+        }),
+        Option.match(subIssueText(issue), {
+          onNone: () => null,
+          onSome: ({ long }) => h.span.children(long),
+        }),
         h.props.planned ? h.span.class("issue-planned").children("Today") : null
       ),
       AsyncResult.match(h.queries.detail, {

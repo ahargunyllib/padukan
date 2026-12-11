@@ -39,6 +39,7 @@ const issueAt = (n: number, minute: number): ProviderIssue => ({
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10, 9, minute)),
   gone: false,
   latestComment: Option.none(),
+  relations: Option.none(),
 });
 
 interface World {

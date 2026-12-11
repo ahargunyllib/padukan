@@ -38,6 +38,10 @@ export interface FixtureIssue {
   readonly comments: readonly FixtureComment[];
   /** GitHub lists pull requests next to Issues in `GET /issues`. */
   readonly pullRequest?: true;
+  /** Its sub-issues: how many are closed, of how many. None when absent. */
+  readonly subIssues?: { readonly total: number; readonly completed: number };
+  /** How many open Issues block it. 0 when absent. */
+  readonly blockedBy?: number;
 }
 
 export interface FixtureRepository {
@@ -124,6 +128,8 @@ export const issues: readonly FixtureIssue[] = [
     assigneeIds: [viewer.id],
     updatedAt: "2026-12-07T09:00:00Z",
     comments: [],
+    subIssues: { total: 3, completed: 1 },
+    blockedBy: 2,
   },
   {
     id: 2_700_000_002,

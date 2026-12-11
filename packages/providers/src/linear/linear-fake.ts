@@ -90,6 +90,39 @@ const stateNode = (state: FixtureState | undefined) =>
 const teamOf = (workspace: Workspace, issue: FixtureIssue) =>
   workspace.teams.find((candidate) => candidate.id === issue.teamId);
 
+/** An Issue's Workflow State type, as `state { type }` selects it. */
+const stateTypeOf = (
+  workspace: Workspace,
+  issue: FixtureIssue | undefined
+) => ({
+  state: {
+    type:
+      issue === undefined
+        ? "unstarted"
+        : (teamOf(workspace, issue)?.states.find(
+            (candidate) => candidate.id === issue.stateId
+          )?.type ?? "unstarted"),
+  },
+});
+
+/** `children` and `inverseRelations`, as the real selection reads them. */
+const relationNodes = (workspace: Workspace, issue: FixtureIssue) => ({
+  children: {
+    nodes: workspace.issues
+      .filter((candidate) => candidate.parentId === issue.id)
+      .map((child) => stateTypeOf(workspace, child)),
+  },
+  inverseRelations: {
+    nodes: (issue.blockedBy ?? []).map((id) => ({
+      type: "blocks",
+      issue: stateTypeOf(
+        workspace,
+        workspace.issues.find((candidate) => candidate.id === id)
+      ),
+    })),
+  },
+});
+
 const issueNode = (workspace: Workspace, issue: FixtureIssue) => {
   const team = teamOf(workspace, issue);
   const key = `${team?.key ?? "?"}-${issue.number}`;
@@ -118,6 +151,7 @@ const issueNode = (workspace: Workspace, issue: FixtureIssue) => {
           user: { id: comment.userId },
         })),
     },
+    ...relationNodes(workspace, issue),
   };
 };
 

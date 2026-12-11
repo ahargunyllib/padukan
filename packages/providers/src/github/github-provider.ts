@@ -23,6 +23,7 @@ import type {
   Provider,
   ProviderComment,
   ProviderConnection,
+  IssueRelations,
   ProviderIssue,
   ProviderStatus,
   PullPage,
@@ -117,9 +118,16 @@ export const statusOf = (
 const LATEST_COMMENT_FIELDS =
   "comments(last: 1) { nodes { createdAt author { ... on User { id } } } }";
 
+/**
+ * What blocks an Issue and its sub-issues (ADR 0018). Both are objects, not
+ * connections, so they cost no GraphQL points.
+ */
+const RELATION_FIELDS =
+  "subIssuesSummary { total completed } issueDependenciesSummary { blockedBy }";
+
 const ISSUE_FIELDS = `id number title url updatedAt state stateReason
 repository { id name owner { id } } assignees(first: 10) { nodes { id } }
-${LATEST_COMMENT_FIELDS}`;
+${LATEST_COMMENT_FIELDS} ${RELATION_FIELDS}`;
 
 const COMMENT_FIELDS = "id body createdAt author { login }";
 
@@ -253,6 +261,14 @@ const IssueNode = Schema.Struct({
     nodes: Schema.Array(Schema.Struct({ id: Schema.String })),
   }),
   comments: LatestComments,
+  subIssuesSummary: Schema.optional(
+    Schema.Struct({ total: Schema.Finite, completed: Schema.Finite })
+  ),
+  // `blockedBy` counts the open Issues that block it; `totalBlockedBy`
+  // counts closed ones too.
+  issueDependenciesSummary: Schema.optional(
+    Schema.Struct({ blockedBy: Schema.Finite })
+  ),
 });
 
 type IssueNode = typeof IssueNode.Type;
@@ -363,6 +379,14 @@ const RestIssue = Schema.Struct({
     Schema.NullOr(Schema.Array(Schema.Struct({ node_id: Schema.String })))
   ),
   pull_request: Schema.optional(Schema.Unknown),
+  sub_issues_summary: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({ total: Schema.Finite, completed: Schema.Finite })
+    )
+  ),
+  issue_dependencies_summary: Schema.optional(
+    Schema.NullOr(Schema.Struct({ blocked_by: Schema.Finite }))
+  ),
   repository: Schema.optional(
     Schema.Struct({
       node_id: Schema.String,
@@ -450,6 +474,30 @@ const assigneeOf = (
     ? Option.some(identityExternalId)
     : Option.fromUndefinedOr(assignees[0]);
 
+/**
+ * What blocks it and its sub-issues' progress (ADR 0018), from the two
+ * summaries. None when GitHub left either out.
+ */
+const relationsOf = (
+  subIssues:
+    | { readonly total: number; readonly completed: number }
+    | null
+    | undefined,
+  blockedBy: number | undefined
+): Option.Option<IssueRelations> =>
+  subIssues === undefined || subIssues === null || blockedBy === undefined
+    ? Option.none()
+    : Option.some({
+        blockedBy,
+        subIssues:
+          subIssues.total === 0
+            ? Option.none()
+            : Option.some({
+                closed: subIssues.completed,
+                total: subIssues.total,
+              }),
+      });
+
 const fromNode = (
   node: IssueNode,
   connection: ProviderConnection
@@ -470,6 +518,10 @@ const fromNode = (
   // Transferred to another account: it left this Connection.
   gone: node.repository.owner.id !== connection.externalAccountId,
   latestComment: latestOf(node.comments, connection.identityExternalId),
+  relations: relationsOf(
+    node.subIssuesSummary,
+    node.issueDependenciesSummary?.blockedBy
+  ),
 });
 
 const fromRest = (
@@ -493,6 +545,10 @@ const fromRest = (
   gone: false,
   // Read from GraphQL in the same page: see `pullQuery`.
   latestComment: Option.none(),
+  relations: relationsOf(
+    item.sub_issues_summary,
+    item.issue_dependencies_summary?.blocked_by
+  ),
 });
 
 const toComment = (node: typeof CommentNode.Type): ProviderComment => ({

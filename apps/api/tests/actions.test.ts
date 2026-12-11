@@ -53,6 +53,7 @@ const fromProvider: ProviderIssue = {
   updatedAt,
   gone: false,
   latestComment: Option.none(),
+  relations: Option.none(),
 };
 
 const stored: Issue = {
@@ -72,6 +73,8 @@ const stored: Issue = {
   snooze: Option.none(),
   staleSince: Option.none(),
   changedByAgent: false,
+  blockedBy: 0,
+  subIssues: Option.none(),
 };
 
 const failureTag = <A, E>(exit: Exit.Exit<A, E>): string => {

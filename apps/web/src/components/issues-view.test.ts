@@ -62,6 +62,8 @@ const issue = (
   snooze: Option.none(),
   staleSince: Option.none(),
   changedByAgent: false,
+  blockedBy: 0,
+  subIssues: Option.none(),
 });
 
 const [one, two, three, four] = [
@@ -405,6 +407,37 @@ describe("An Issue an agent changed", () => {
             .toHaveText(/Unread, changed by an agent: Issue 1/u)
             .expect(row(/ENG-3/u))
             .toHaveText(/Unread: Issue 3/u);
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Blocked and sub-issue badges", () => {
+  it("shows Blocked and the sub-issue progress on a row", () => {
+    const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [
+            {
+              ...one,
+              blockedBy: 2,
+              subIssues: Option.some({ closed: 1, total: 3 }),
+            },
+            three,
+          ])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(row(/ENG-1/u))
+            .toHaveText(/Blocked by 2 open Issues/u)
+            .expect(row(/ENG-1/u))
+            .toHaveText(/1 of 3 sub-issues closed/u)
+            .expect(Locator.text("1/3"))
+            .toHaveCount(1);
         })
       )
     ).not.toThrow();

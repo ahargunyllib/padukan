@@ -41,6 +41,8 @@ const issue = (issueId: IssueId): Issue => ({
   snooze: Option.none(),
   staleSince: Option.none(),
   changedByAgent: false,
+  blockedBy: 0,
+  subIssues: Option.none(),
 });
 
 const today = PlanDate.make("2026-12-11");

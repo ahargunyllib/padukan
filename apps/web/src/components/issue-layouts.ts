@@ -13,6 +13,7 @@ import {
   priorityValue,
   shownCount,
 } from "#domain/issue-view";
+import { blockedText, subIssueText } from "#domain/relations";
 import { staleText } from "#domain/stale";
 
 /** The focused row or card, which takes DOM focus and scrolls into view. */
@@ -196,6 +197,48 @@ const staleChip = <M>(h: Html.H<M>, issue: Issue) =>
         .children(
           shownAs(h, "Stale"),
           h.span.class("visually-hidden").children(`Stale: ${text}`)
+        ),
+  });
+
+/**
+ * A chip's short text, which a screen reader skips for the words beside it:
+ * a plain span can't carry an accessible name.
+ */
+const shownAs = <M>(h: Html.H<M>, text: string) =>
+  h.span.attr("aria-hidden", "true").children(text);
+
+/** Marks an Issue an open Issue blocks (ADR 0018). */
+const blockedChip = <M>(h: Html.H<M>, issue: Issue) =>
+  Option.match(blockedText(issue), {
+    onNone: () => null,
+    onSome: (text) =>
+      h.span
+        .class("issue-blocked")
+        .attr("title", text)
+        .children(
+          shownAs(h, "Blocked"),
+          h.span.class("visually-hidden").children(text)
+        ),
+  });
+
+/** An Issue's sub-issue progress: "2/5" (ADR 0018). */
+const subIssueChip = <M>(h: Html.H<M>, issue: Issue) =>
+  Option.match(subIssueText(issue), {
+    onNone: () => null,
+    onSome: ({ short, long }) =>
+      h.span
+        .class("issue-sub-issues")
+        .attrs({
+          title: long,
+          "data-done": issue.subIssues.pipe(
+            Option.exists(({ closed, total }) => closed === total)
+          )
+            ? ""
+            : undefined,
+        })
+        .children(
+          shownAs(h, short),
+          h.span.class("visually-hidden").children(long)
         ),
   });
 
@@ -413,6 +456,8 @@ const issueList = <M>(
               .children(
                 plannedChip(h, props, issue),
                 snoozedChip(h, props, issue),
+                blockedChip(h, issue),
+                subIssueChip(h, issue),
                 staleChip(h, issue),
                 assigneeChip(h, props, issue),
                 dueChip(h, issue),
@@ -555,6 +600,8 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                                 .children(statusRing(h), issue.status.name),
                               plannedChip(h, props, issue),
                               snoozedChip(h, props, issue),
+                              blockedChip(h, issue),
+                              subIssueChip(h, issue),
                               staleChip(h, issue),
                               assigneeChip(h, props, issue),
                               dueChip(h, issue),

@@ -21,6 +21,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type {
   Provider,
   ProviderComment,
+  IssueRelations,
   ProviderIssue,
   ProviderStatus,
   TokenSet,
@@ -64,9 +65,25 @@ export const categoryOf = (type: string): StatusCategory => {
 
 // \`comments(first: 1)\` is the newest Comment: Linear lists newest first with
 // \`first\`.
-const ISSUE_FIELDS = `id identifier title url updatedAt archivedAt trashed priority dueDate
+const BASE_FIELDS = `id identifier title url updatedAt archivedAt trashed priority dueDate
 team { id } assignee { id } state { id name type position }
 comments(first: 1) { nodes { createdAt user { id } } }`;
+
+/** The most sub-issues and inverse relations read per Issue (ADR 0018). */
+export const CHILDREN_LIMIT = 25;
+export const RELATIONS_LIMIT = 10;
+
+/**
+ * What blocks an Issue and its sub-issues (ADR 0018). For a \`blocks\`
+ * relation in \`inverseRelations\`, \`issue\` blocks this one. Linear has no
+ * counts, so each is a connection: about 2 complexity points a sub-issue
+ * and 3 a relation, per Issue.
+ */
+const RELATION_FIELDS = `children(first: ${CHILDREN_LIMIT}) { nodes { state { type } } }
+inverseRelations(first: ${RELATIONS_LIMIT}) { nodes { type issue { state { type } } } }`;
+
+const ISSUE_FIELDS = `${BASE_FIELDS}
+${RELATION_FIELDS}`;
 
 const VIEWER_QUERY = `query Viewer { viewer { id name } organization { id name } }`;
 
@@ -86,7 +103,7 @@ const pullQuery = (
     mentions
       ? `
   mentions: notifications(first: ${MENTION_LIMIT}, filter: $mentions) {
-    nodes { ... on IssueNotification { issue { ${ISSUE_FIELDS} } } }
+    nodes { ... on IssueNotification { issue { ${BASE_FIELDS} } } }
   }`
       : ""
   }
@@ -137,6 +154,10 @@ const StateNode = Schema.Struct({
   position: Schema.Finite,
 });
 
+const StateType = Schema.Struct({
+  state: Schema.Struct({ type: Schema.String }),
+});
+
 const IssueNode = Schema.Struct({
   id: Schema.String,
   identifier: Schema.String,
@@ -159,6 +180,15 @@ const IssueNode = Schema.Struct({
       })
     ),
   }),
+  // Left out of a mention's selection, to keep the pull's complexity down.
+  children: Schema.optional(Schema.Struct({ nodes: Schema.Array(StateType) })),
+  inverseRelations: Schema.optional(
+    Schema.Struct({
+      nodes: Schema.Array(
+        Schema.Struct({ type: Schema.String, issue: StateType })
+      ),
+    })
+  ),
 });
 
 const Named = Schema.NullOr(Schema.Struct({ name: Schema.String }));
@@ -276,6 +306,37 @@ const toStatus = (state: typeof StateNode.Type): ProviderStatus => ({
   position: state.position,
 });
 
+/** Closed: Done, Canceled or a duplicate. */
+const isClosed = (node: typeof StateType.Type) =>
+  ["completed", "canceled", "duplicate"].includes(node.state.type);
+
+/**
+ * The open Issues that block it and its sub-issues' progress (ADR 0018).
+ * None when the selection left them out.
+ */
+const relationsOf = (
+  node: typeof IssueNode.Type
+): Option.Option<IssueRelations> => {
+  const { children, inverseRelations } = node;
+
+  if (children === undefined || inverseRelations === undefined) {
+    return Option.none();
+  }
+
+  return Option.some({
+    blockedBy: inverseRelations.nodes.filter(
+      (relation) => relation.type === "blocks" && !isClosed(relation.issue)
+    ).length,
+    subIssues:
+      children.nodes.length === 0
+        ? Option.none()
+        : Option.some({
+            closed: children.nodes.filter(isClosed).length,
+            total: children.nodes.length,
+          }),
+  });
+};
+
 const toIssue = (
   node: typeof IssueNode.Type,
   identityExternalId: string
@@ -299,6 +360,7 @@ const toIssue = (
       byIdentity: comment.user?.id === identityExternalId,
     })
   ),
+  relations: relationsOf(node),
 });
 
 const toComment = (node: typeof CommentNode.Type): ProviderComment => ({

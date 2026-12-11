@@ -151,6 +151,10 @@ const pullAll = (
 const keyOf = (issue: FixtureIssue) =>
   `${issue.repositoryId === 830_000_201 ? "storefront" : "design-system"}#${issue.number}`;
 
+/** An Issue's relations, or none when the pull didn't return it. */
+const relationsOf = (issue: ProviderIssue | undefined) =>
+  issue === undefined ? Option.none() : issue.relations;
+
 describe("GitHub.statusOf", () => {
   it.each([
     ["open", null, "Open", "todo"],
@@ -714,6 +718,36 @@ describe("the fake GitHub", () => {
     );
 
     expect(exit).toStrictEqual(Exit.succeed("dotfiles#4 Closed"));
+  });
+
+  it("reads what blocks an Issue and its sub-issues, from REST and GraphQL", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connectionOf } = yield* connect(provider);
+        const connection = connectionOf(SAM);
+        const first = yield* provider.pull(connection, firstPull);
+
+        const pulled = first.issues.find((issue) => issue.key === "dotfiles#4");
+        const other = first.issues.find((issue) => issue.key === "dotfiles#6");
+
+        const got = yield* provider.get(connection, pulled?.externalId ?? "");
+
+        return [relationsOf(pulled), relationsOf(got), relationsOf(other)];
+      })
+    );
+
+    const four = Option.some({
+      blockedBy: 2,
+      subIssues: Option.some({ closed: 1, total: 3 }),
+    });
+
+    expect(exit).toStrictEqual(
+      Exit.succeed([
+        four,
+        four,
+        Option.some({ blockedBy: 0, subIssues: Option.none() }),
+      ])
+    );
   });
 
   it("answers an unknown Issue with ProviderNotFound", async () => {
