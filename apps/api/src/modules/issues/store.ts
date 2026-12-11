@@ -134,11 +134,21 @@ export interface SyncSource {
 export const SNOOZED = `(i.snoozed = 1 AND (i.snoozed_until IS NULL
   OR i.snoozed_until > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`;
 
+/**
+ * A date Snooze whose date has passed. Its Issue reads as unread until the
+ * User reads it, which clears the Snooze (ADR 0013).
+ */
+const SNOOZE_ENDED = `(i.snoozed = 1 AND i.snoozed_until IS NOT NULL
+  AND i.snoozed_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
+
+/** Unread: someone else changed it (ADR 0012), or its Snooze just ended. */
+const UNREAD = `(i.unread = 1 OR ${SNOOZE_ENDED})`;
+
 /** The columns `IssueRow` reads, from `issue i` joined to `source s`. */
 export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
   i.status_position, i.assignee_external_id, i.assigned_to_me, i.priority,
-  i.due_on, i.external_updated_at, i.unread, ${SNOOZED} AS snoozed,
+  i.due_on, i.external_updated_at, ${UNREAD} AS unread, ${SNOOZED} AS snoozed,
   i.snoozed_until`;
 
 /** Open means not Done and not Canceled. */
@@ -738,7 +748,10 @@ export const make = Effect.gen(function* () {
       ),
 
     markRead: ({ userId, ids, unread }) =>
-      d1`UPDATE issue SET unread = ${unread ? 1 : 0}
+      d1`UPDATE issue AS i SET unread = ${unread ? 1 : 0},
+            snoozed = CASE WHEN ${d1.literal(SNOOZE_ENDED)} THEN 0 ELSE snoozed END,
+            snoozed_until = CASE WHEN ${d1.literal(SNOOZE_ENDED)} THEN NULL
+              ELSE snoozed_until END
           WHERE id IN ${d1.in(ids)}
             AND connection_id IN (SELECT id FROM connection WHERE user_id = ${userId})`.pipe(
         Effect.asVoid,

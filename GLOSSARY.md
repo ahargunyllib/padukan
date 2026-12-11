@@ -60,9 +60,9 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Leftover**: The unfinished **Issues** of the last **Day Plan** before today that aren't in today's yet. Today offers to carry them over. _Avoid_: Backlog, rollover, spillover
 
-**Unread**: An **Issue** whose **Status**, assignee or **Comments** someone else changed since the **User** last read it. Opening its details or `u` reads it. Read state is Padukan's own data, like a **Day Plan**, and never reaches the **Provider**. _Avoid_: New, updated, notification, seen
+**Unread**: An **Issue** whose **Status**, assignee or **Comments** someone else changed since the **User** last read it, or that just came back from a **Snooze** on its date. Opening its details or `u` reads it. Read state is Padukan's own data, like a **Day Plan**, and never reaches the **Provider**. _Avoid_: New, updated, notification, seen
 
-**Snooze**: Hiding an **Issue** from its **Views** until a date, or until it changes. Someone else changing its **Status**, its assignee or its **Comments** ends a **Snooze** early, and the **Issue** comes back **Unread**. The Snoozed **View** lists snoozed **Issues** with when each comes back. A **Snooze** is Padukan's own data and never reaches the **Provider**. _Avoid_: Hide, defer, mute, archive
+**Snooze**: Hiding an **Issue** from its **Views** until a date, or until it changes. Someone else changing its **Status**, its assignee or its **Comments** ends a **Snooze** early. Either way, the **Issue** comes back **Unread**. The Snoozed **View** lists snoozed **Issues** with when each comes back. A **Snooze** is Padukan's own data and never reaches the **Provider**. _Avoid_: Hide, defer, mute, archive
 
 **Remind me**: Adding an **Issue** to the **Day Plan** of a later date and snoozing it until that date. _Avoid_: Reminder, follow-up, schedule
 
