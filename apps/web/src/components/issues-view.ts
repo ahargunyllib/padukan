@@ -51,6 +51,7 @@ import {
 import { IssuePanel } from "#components/issue-panel";
 import { IssuePreview } from "#components/issue-preview";
 import { StatusMenu } from "#components/status-menu";
+import { WrapUpDialog } from "#components/wrap-up-dialog";
 import {
   CopyOnKey,
   CopyText,
@@ -116,6 +117,7 @@ import {
   UNTIL_CHANGE,
 } from "#domain/snooze";
 import { isOpenCategory, sharedStatusKey } from "#domain/status";
+import { addDays } from "#domain/typed-date";
 import { Backdrop } from "#kit/backdrop";
 import type { FilterMenuIcon } from "#kit/filter-menu";
 import { FilterMenu } from "#kit/filter-menu";
@@ -145,8 +147,8 @@ import { AppRoute, IssuesRoute } from "#routes";
  * there is one, else on the focused Issue; the others act on the focused
  * Issue.
  * `plan` adds to today's Day Plan or takes out; `moveUp`, `moveDown` and
- * `carryOver` act in Today only, and so does `planDue`, which adds every due
- * Issue. `select` adds the focused Issue to the
+ * `carryOver` act in Today only, and so do `planDue`, which adds every due
+ * Issue, and `wrapUp`, which opens the end-of-day review. `select` adds the focused Issue to the
  * selection or takes it out; `selectGroup` does so for its whole group.
  * `copyLink` copies the Issue's page in its Provider, and `refresh` reads
  * the Issue from its Provider now. `read` marks the targets read, or unread
@@ -173,6 +175,7 @@ export const IssueAction = Schema.Literals([
   "moveDown",
   "carryOver",
   "planDue",
+  "wrapUp",
   "filter",
   "search",
   "clearFilters",
@@ -300,6 +303,7 @@ const Menu = Schema.Literals([
   "filter",
   "snooze",
   "remind",
+  "wrapUp",
 ]);
 
 /** The display Select that is open, if any. */
@@ -360,6 +364,8 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   TypedSnooze: { text: Schema.String },
   PickedSnooze: { value: Schema.String },
   Snoozed: { text: Schema.String },
+  /** The wrap-up moved the unfinished Issues; `text` says where. */
+  WrappedUp: { text: Schema.String },
   FailedSnooze: { full: Schema.Boolean },
   OpenedIssueMenu: { rowId: Schema.NullOr(Schema.String) },
   EnteredHint: { hint: Hint },
@@ -2567,6 +2573,44 @@ const leftoverOffer = <M>(
     );
 };
 
+/** Today's "Wrap up" button, beside the date: `⇧W`. */
+const wrapUpButton = (h: Html.H<typeof IssuesViewMessage.Type>, mod: ModKey) =>
+  h.button
+    .class("button button-quiet")
+    .attr("type", "button")
+    .on("click", Message.Requested({ action: "wrapUp" }))
+    .children("Wrap up", Keycaps(h, shortcuts.wrapUp.keys, mod));
+
+/** The end-of-day review of today's planned Issues, while it is open. */
+const wrapUpOverlay = (
+  h: Html.H<typeof IssuesViewMessage.Type>,
+  options: {
+    readonly menu: typeof Menu.Type;
+    readonly route: IssuesRoute;
+    readonly issues: readonly Issue[];
+    readonly today: PlanDate;
+  }
+) => {
+  if (options.menu !== "wrapUp" || options.route._tag !== "Today") {
+    return null;
+  }
+
+  const { issues, today } = options;
+
+  return Backdrop(
+    h,
+    Message.ClosedMenu(),
+    WrapUpDialog(h, {
+      key: "wrap-up",
+      props: { issues, today, tomorrow: addDays(today, 1) },
+      onEmit: {
+        Closed: () => Message.ClosedMenu(),
+        Moved: ({ text }) => Message.WrappedUp({ text }),
+      },
+    })
+  );
+};
+
 /** The Issues in today's Day Plan, which other Views mark. */
 const plannedSet = (data: ViewData): ReadonlySet<IssueId> =>
   new Set(data.plan === null ? undefined : data.plan.issueIds);
@@ -3087,6 +3131,14 @@ export const IssuesViewNoDeps = Html.component({
             : $.evolve({ menu: "filter", select: "none" }).emit(
                 ...menuChange($.model.menu, "filter")
               );
+        }
+
+        case "wrapUp": {
+          return $.props.route._tag === "Today"
+            ? $.evolve({ menu: "wrapUp", select: "none" }).emit(
+                ...menuChange($.model.menu, "wrapUp")
+              )
+            : $.model;
         }
 
         case "search": {
@@ -3623,6 +3675,14 @@ export const IssuesViewNoDeps = Html.component({
         flash: { seq: $.model.flashSeq + 1, text },
         flashSeq: $.model.flashSeq + 1,
       }),
+    WrappedUp: ($, { text }) =>
+      $.evolve({
+        menu: "none",
+        flash: { seq: $.model.flashSeq + 1, text },
+        flashSeq: $.model.flashSeq + 1,
+      })
+        .emit(...menuChange($.model.menu, "none"))
+        .run(...afterMenu),
     // The patch has dropped, so the Issues are back where they were.
     FailedSnooze: ($, { full }) =>
       $.evolve({
@@ -3849,6 +3909,11 @@ export const IssuesViewNoDeps = Html.component({
                     shift: true,
                     message: Message.Requested({ action: "planDue" }),
                   },
+                  {
+                    key: "W",
+                    shift: true,
+                    message: Message.Requested({ action: "wrapUp" }),
+                  },
                 ]
               : [
                   {
@@ -3940,7 +4005,7 @@ export const IssuesViewNoDeps = Html.component({
         )
       ),
       isToday
-        ? null
+        ? wrapUpButton(h, h.props.mod)
         : h.div
             .class("display-controls")
             .attr("role", "group")
@@ -4297,6 +4362,12 @@ export const IssuesViewNoDeps = Html.component({
           menu: model.menu,
           targets: model.snoozeTargets,
           typed: model.snoozeText,
+          today: h.props.today,
+        }),
+        wrapUpOverlay(h, {
+          menu: model.menu,
+          route,
+          issues: data.all,
           today: h.props.today,
         }),
         selected.length === 0
