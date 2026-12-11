@@ -1,6 +1,6 @@
 # Show what blocks an Issue and its sub-issues, read-only
 
-**Status:** proposed
+**Status:** accepted (the owner accepted it on 2026-12-11)
 
 An Issue shows "Blocked" when an open Issue blocks it, and its sub-issue progress ("2/5") when it has sub-issues. Both are read from the Provider and stored on Padukan's copy. Padukan never changes a relation.
 
