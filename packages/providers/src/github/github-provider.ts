@@ -494,6 +494,8 @@ const errorFromGraphQL = (
 };
 
 export interface GitHubOptions {
+  /** The app's URL name, such as `padukan-inbox`, for its install page. */
+  readonly appSlug: Option.Option<string>;
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted;
   readonly redirectUri: URL;
@@ -915,6 +917,10 @@ export const make = (options: GitHubOptions) =>
     const provider: Provider = {
       id: "github",
       capabilities: { comments: true, create: true, statusModel: "openClosed" },
+      installUrl: Option.map(
+        options.appSlug,
+        (slug) => new URL(`https://github.com/apps/${slug}/installations/new`)
+      ),
 
       authorizeUrl: ({ state, pkce }) =>
         Effect.sync(() => {

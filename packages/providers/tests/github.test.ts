@@ -162,6 +162,7 @@ describe("the real GitHub authorize URL", () => {
   it("authorizes the GitHub App with PKCE", async () => {
     const url = await Effect.gen(function* () {
       const provider = yield* GitHub.make({
+        appSlug: Option.none(),
         clientId: "client",
         clientSecret: Redacted.make("secret"),
         redirectUri,

@@ -120,6 +120,12 @@ export interface Capabilities {
 export interface Provider {
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
+  /**
+   * Where the User installs the Provider's app on an account, for Providers
+   * where installing is a step apart from signing in (GitHub). Connecting
+   * sends the User here when the grant reaches no account yet.
+   */
+  readonly installUrl: Option.Option<URL>;
 
   readonly authorizeUrl: (input: {
     readonly state: string;

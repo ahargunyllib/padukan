@@ -16,6 +16,15 @@ export class ConnectFailed extends Schema.TaggedError<ConnectFailed>()(
   { code: ConnectErrorCode }
 ) {}
 
+/**
+ * The grant reaches no account yet. The User installs the Provider's app on
+ * one first, at `url`; the app then sends them back to connect.
+ */
+export class NeedsInstall extends Schema.TaggedError<NeedsInstall>()(
+  "NeedsInstall",
+  { url: Schema.String }
+) {}
+
 export interface ConnectShape {
   readonly start: (input: { readonly provider: ProviderId }) => Effect.Effect<{
     readonly authorizationUrl: URL;
@@ -29,7 +38,10 @@ export interface ConnectShape {
     readonly state?: string;
     readonly error?: string;
     readonly connectStateCookie?: Redacted.Redacted;
-  }) => Effect.Effect<{ readonly connectionId: ConnectionId }, ConnectFailed>;
+  }) => Effect.Effect<
+    { readonly connectionId: ConnectionId },
+    ConnectFailed | NeedsInstall
+  >;
 }
 
 export class Connect extends Context.Service<Connect, ConnectShape>()(
@@ -145,7 +157,10 @@ export const make = Effect.gen(function* () {
       );
 
       if (first === undefined) {
-        return yield* failWith("no_account");
+        return yield* Option.match(provider.installUrl, {
+          onNone: () => failWith("no_account"),
+          onSome: (url) => Effect.fail(new NeedsInstall({ url: url.href })),
+        });
       }
 
       const credentialId = yield* Option.match(

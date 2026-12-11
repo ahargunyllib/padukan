@@ -31,7 +31,7 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 
 - **One Worker** serves the API, the OAuth callbacks and the static web app (Workers Static Assets: free and unlimited).
 - **Routing.** A request for a file in `apps/web/dist` gets the file. The Worker runs first for `/health`, `/auth/*`, `/api/*`, `/connections/*/authorize` and `/connections/*/callback`. Any other path gets the app's `index.html`, and the app routes on the client. JSON endpoints live under `/api/`.
-- **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection. One GitHub grant reaches every account where the app is installed, so one callback can save several Connections. They share one Credential. A grant that reaches no account redirects with `?connectError=no_account`.
+- **Connecting.** `GET /connections/:provider/authorize` starts OAuth with PKCE and a signed `connect_state` cookie scoped to `/connections`. `GET /connections/:provider/callback` saves the Connection, its Identity and its Sources, then redirects to `/connections?connected=<id>` or `?connectError=<code>`. Connecting a workspace that is already connected refreshes its tokens and Identity instead of adding a second Connection. One GitHub grant reaches every account where the app is installed, so one callback can save several Connections. They share one Credential. A grant that reaches no account opens the Provider's install page when it has one (`Provider.installUrl`, GitHub), and otherwise redirects with `?connectError=no_account`.
 - **Which Linear.** `LINEAR_PROVIDER=fake` runs the real Linear Provider over a fake `HttpClient` with sample workspaces; `linear` talks to Linear. See [ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md).
 - **Which GitHub.** `GITHUB_PROVIDER=fake` (the default) runs the real GitHub Provider over a fake `HttpClient` with two sample accounts; `github` talks to GitHub through the Padukan GitHub App. See [ADR 0008](./adr/0008-fake-github-until-the-github-app-exists.md).
 - **One D1 database** holds app data, including Users and Sessions.
@@ -113,6 +113,7 @@ Every Provider, including Native, implements one Effect service shape. This is t
 interface Provider {
   readonly id: "linear" | "jira" | "github" | "trello" | "native";
   readonly capabilities: Capabilities; // e.g. { comments: true, create: true, statusModel: "workflow" | "transitions" | "openClosed" | "lists" }
+  readonly installUrl: Option<URL>; // GitHub: the app's install page. Others: none
 
   // Connection lifecycle
   authorizeUrl(state, pkce): Effect<URL>;

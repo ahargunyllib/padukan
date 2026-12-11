@@ -1,5 +1,6 @@
 import { UserId } from "@padukan/domain";
 import type { ConnectionId } from "@padukan/domain";
+import type { GitHub } from "@padukan/providers";
 import { GitHubFake, ProviderRegistry } from "@padukan/providers";
 import { Duration, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -114,40 +115,60 @@ const connectOnce = Effect.gen(function* () {
   });
 });
 
+/** Runs `body` with Connect over the fake GitHub and an in-memory store. */
+const withConnect = async <A, E>(
+  memory: ReturnType<typeof memoryStore>,
+  fake: {
+    readonly options: GitHub.GitHubOptions;
+    readonly state: GitHubFake.FakeGitHubState;
+  },
+  body: Effect.Effect<A, E, Connect.Connect>
+) =>
+  await Effect.gen(function* () {
+    const github = yield* GitHubFake.make(fake.options, fake.state);
+
+    const base = Layer.mergeAll(
+      Layer.succeed(Store.Store, Store.Store.of(memory.store)),
+      Layer.succeed(
+        ProviderRegistry,
+        ProviderRegistry.of({ get: () => Effect.succeed(github) })
+      ),
+      TokenCipher.layerWithOptions({
+        // 32 zero bytes, base64. Only for tests.
+        key: Redacted.make("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+      }),
+      OAuthState.layerWithOptions({
+        signingKey: Redacted.make("state-key"),
+        ttl: Duration.minutes(10),
+      })
+    );
+
+    return yield* body.pipe(
+      Effect.provide(
+        Connect.layer.pipe(
+          Layer.provide(TokenService.layer),
+          Layer.provide(base)
+        )
+      )
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(SecureRandom.layerWebCrypto, Digest.layerWebCrypto)
+    ),
+    Effect.runPromiseExit
+  );
+
 describe("Connect.finish", () => {
   it("makes one Connection per GitHub account, sharing one Credential", async () => {
     const memory = memoryStore();
 
-    const exit = await Effect.gen(function* () {
-      const github = yield* GitHubFake.make(
-        GitHubFake.fakeOptions(redirectUri),
-        GitHubFake.makeState()
-      );
-
-      const registry = Layer.succeed(
-        ProviderRegistry,
-        ProviderRegistry.of({ get: () => Effect.succeed(github) })
-      );
-
-      const base = Layer.mergeAll(
-        Layer.succeed(Store.Store, Store.Store.of(memory.store)),
-        registry,
-        TokenCipher.layerWithOptions({
-          // 32 zero bytes, base64. Only for tests.
-          key: Redacted.make("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
-        }),
-        OAuthState.layerWithOptions({
-          signingKey: Redacted.make("state-key"),
-          ttl: Duration.minutes(10),
-        })
-      );
-
-      const layer = Connect.layer.pipe(
-        Layer.provide(TokenService.layer),
-        Layer.provide(base)
-      );
-
-      return yield* Effect.gen(function* () {
+    const exit = await withConnect(
+      memory,
+      {
+        options: GitHubFake.fakeOptions(redirectUri),
+        state: GitHubFake.makeState(),
+      },
+      Effect.gen(function* () {
         const first = yield* connectOnce;
         const afterFirst = [...memory.connections.values()];
         const second = yield* connectOnce;
@@ -163,12 +184,7 @@ describe("Connect.finish", () => {
             ).size === 1,
           connections: memory.connections.size,
         };
-      }).pipe(Effect.provide(layer));
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(SecureRandom.layerWebCrypto, Digest.layerWebCrypto)
-      ),
-      Effect.runPromiseExit
+      })
     );
 
     expect(exit).toStrictEqual(
@@ -182,5 +198,30 @@ describe("Connect.finish", () => {
         connections: 2,
       })
     );
+  });
+
+  it("sends the User to install the app when the grant reaches no account", async () => {
+    const memory = memoryStore();
+
+    const exit = await withConnect(
+      memory,
+      {
+        options: {
+          ...GitHubFake.fakeOptions(redirectUri),
+          appSlug: Option.some("padukan-inbox"),
+        },
+        state: { ...GitHubFake.makeState(), installations: [] },
+      },
+      Effect.flip(connectOnce)
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed(
+        new Connect.NeedsInstall({
+          url: "https://github.com/apps/padukan-inbox/installations/new",
+        })
+      )
+    );
+    expect(memory.credentials.size).toBe(0);
   });
 });

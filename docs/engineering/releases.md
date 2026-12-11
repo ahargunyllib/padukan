@@ -45,6 +45,7 @@ The Worker reads these at deploy time. Production values live in the GitHub envi
 | `LINEAR_CLIENT_SECRET` | secret | Linear OAuth app. Needed only when `LINEAR_PROVIDER=linear` |
 | `GITHUB_PROVIDER` | variable `GH_APP_PROVIDER` | `fake` (sample accounts, see [ADR 0008](../adr/0008-fake-github-until-the-github-app-exists.md)) or `github`. Unset means `fake` |
 | `GITHUB_REDIRECT_URI` | variable `GH_APP_REDIRECT_URI` | `https://padukan.ahargunyllib.dev/connections/github/callback`. Unset means that path on the origin of `LINEAR_REDIRECT_URI` |
+| `GITHUB_APP_SLUG` | variable `GH_APP_SLUG` | `padukan-inbox`. Connecting before the app is installed anywhere opens its install page. Unset means Padukan explains it instead |
 | `GITHUB_CLIENT_ID` | variable `GH_APP_CLIENT_ID` | The Padukan GitHub App. Needed only when `GITHUB_PROVIDER=github`. See [GitHub App](#github-app) |
 | `GITHUB_CLIENT_SECRET` | secret `GH_APP_CLIENT_SECRET` | The Padukan GitHub App. Needed only when `GITHUB_PROVIDER=github` |
 

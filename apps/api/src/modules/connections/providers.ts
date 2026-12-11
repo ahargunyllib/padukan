@@ -42,6 +42,9 @@ export const config = Config.all({
   ),
   // Unset means the GitHub callback on the Linear redirect URI's origin.
   githubRedirectUri: optionalString("GITHUB_REDIRECT_URI"),
+  // The app's URL name. Without it, connecting before installing the app
+  // explains what to do instead of opening the install page.
+  githubAppSlug: optionalString("GITHUB_APP_SLUG"),
   githubClientId: optionalString("GITHUB_CLIENT_ID"),
   githubClientSecret: optionalSecret("GITHUB_CLIENT_SECRET"),
 });
@@ -115,6 +118,7 @@ const githubLayer = (
   }
 
   return GitHub.layer({
+    appSlug: options.githubAppSlug,
     clientId: options.githubClientId.value,
     clientSecret: options.githubClientSecret.value,
     redirectUri,

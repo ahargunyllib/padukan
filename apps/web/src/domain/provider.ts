@@ -12,6 +12,14 @@ export const accountNames: Record<ProviderId, string> = {
   github: "GitHub account",
 };
 
+/** What one Connection is in each Provider, for the Connections page. */
+export const connectionHints: Record<ProviderId, string> = {
+  linear:
+    "Each workspace you connect is one Connection. To add another, connect again while signed in to it.",
+  github:
+    "Each account or organization where the Padukan app is installed is one Connection.",
+};
+
 /** The Providers a User can connect, in the order the UI offers them. */
 export const connectableProviders: readonly ProviderId[] = ["linear", "github"];
 

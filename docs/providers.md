@@ -102,7 +102,7 @@ Checked against GitHub's docs and changelog on 2026-12-11.
   - GitHub requires expiring tokens for apps registered from 2027-01-05.
 - Token errors come as an `error` field: `bad_verification_code` for a bad or expired code (documented), `bad_refresh_token` for a bad refresh token (seen in practice, not documented). Padukan reads any `bad_*` as `ProviderAuthExpired`.
 - **One grant covers every installation the User can reach.** `GET /user/installations` lists them. Each installation's account (a user or an organization) becomes its own **Connection**, and they all share one `credential` row. The Connection's external account id is the account's `node_id`, which stays the same if the app is reinstalled.
-- Installing and authorizing are separate steps. Someone who authorizes before installing the app anywhere gets no accounts, and Padukan says to install it first (`no_account`). The app's Setup URL points at `/connections/github/authorize`, so installing it on another account comes back and connects it.
+- Installing and authorizing are separate steps. Someone who authorizes before installing the app anywhere gets no accounts, so Padukan sends them to the install page, `https://github.com/apps/{GITHUB_APP_SLUG}/installations/new`. Without a slug it says to install the app first (`no_account`). The app's Setup URL points at `/connections/github/authorize`, so installing it on any account comes back and connects it. Authorizing an app you already authorized skips GitHub's consent screen.
 
 **API**
 
