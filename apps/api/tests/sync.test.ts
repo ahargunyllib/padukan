@@ -48,6 +48,8 @@ interface World {
   readonly pages: readonly (readonly ProviderIssue[])[];
   /** Whether the Source "team" is followed. "other" never is. */
   readonly followed?: boolean;
+  /** Issues that mention the Identity, on the first page. */
+  readonly mentioned?: readonly ProviderIssue[];
 }
 
 const run = async (world: World) => {
@@ -79,6 +81,7 @@ const run = async (world: World) => {
 
         return {
           issues: world.pages[index] ?? [],
+          mentioned: index === 0 ? (world.mentioned ?? []) : [],
           nextPage:
             index + 1 < world.pages.length
               ? Option.some(String(index + 1))
@@ -112,9 +115,13 @@ const run = async (world: World) => {
           ["other", { id: otherSourceId, followed: false }],
         ])
       ),
-    upsertChanged: ({ issues }) =>
+    upsertChanged: ({ issues, mentioned }) =>
       Effect.sync(() => {
-        written.push(...issues.map((issue) => issue.key));
+        written.push(
+          ...issues.map((issue) =>
+            mentioned === true ? `${issue.key} (mentioned)` : issue.key
+          )
+        );
 
         return issues.length;
       }),
@@ -230,6 +237,20 @@ describe("syncing one Connection", () => {
     ]);
     expect(result.marked).toStrictEqual(
       Option.some("2026-12-10T09:07:00.000Z")
+    );
+  });
+
+  it("stores the Issues that mention the Identity without moving the cursor past them", async () => {
+    const result = await run({
+      lastSyncedAt: Option.some(minutesAgo(5)),
+      since: Option.some(DateTime.makeUnsafe("2026-12-10T09:00:00.000Z")),
+      pages: [[issueAt(1, 5)]],
+      mentioned: [issueAt(2, 30)],
+    });
+
+    expect(result.written).toStrictEqual(["ENG-1", "ENG-2 (mentioned)"]);
+    expect(result.marked).toStrictEqual(
+      Option.some("2026-12-10T09:05:00.000Z")
     );
   });
 

@@ -47,6 +47,15 @@ export interface FixtureIssue {
   readonly comments: readonly FixtureComment[];
 }
 
+/** A notification the viewer got, such as a mention in an Issue. */
+export interface FixtureNotification {
+  readonly id: string;
+  /** Linear's own type name, such as `issueMention` or `issueCommentMention`. */
+  readonly type: string;
+  readonly issueId: string;
+  readonly createdAt: string;
+}
+
 export interface FixtureUser {
   readonly id: string;
   readonly name: string;
@@ -62,6 +71,7 @@ export interface FixtureWorkspace {
   readonly others: readonly FixtureUser[];
   readonly teams: readonly FixtureTeam[];
   readonly issues: readonly FixtureIssue[];
+  readonly notifications: readonly FixtureNotification[];
 }
 
 const states = (prefix: string): readonly FixtureState[] => [
@@ -95,6 +105,21 @@ const northwind: FixtureWorkspace = {
     name: "Northwind",
     urlKey: "northwind",
   },
+  // Jonas mentions Sam in his flaky-test Issue's description (ENG-170).
+  notifications: [
+    {
+      id: "0071f000-0000-4000-8000-000000000101",
+      type: "issueMention",
+      issueId: "155e0000-0000-4000-8000-000000000106",
+      createdAt: "2026-12-09T07:00:00.000Z",
+    },
+    {
+      id: "0071f000-0000-4000-8000-000000000102",
+      type: "issueAssignedToYou",
+      issueId: "155e0000-0000-4000-8000-000000000102",
+      createdAt: "2026-12-09T09:40:00.000Z",
+    },
+  ],
   viewer: { id: "a1e1c0de-0000-4000-8000-000000000001", name: "Sam Rivera" },
   others: [
     { id: "a1e1c0de-0000-4000-8000-000000000002", name: "Ade Putri" },
@@ -278,6 +303,7 @@ const sideQuest: FixtureWorkspace = {
     name: "Side Quest",
     urlKey: "side-quest",
   },
+  notifications: [],
   viewer: { id: "b2e2c0de-0000-4000-8000-000000000001", name: "Sam Rivera" },
   others: [{ id: "b2e2c0de-0000-4000-8000-000000000002", name: "Mia Chen" }],
   teams: [

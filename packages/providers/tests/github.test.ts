@@ -317,6 +317,23 @@ describe("the fake GitHub", () => {
     );
   });
 
+  it("reads the Issues that mention the Identity, with their newest Comment, on a pull's first page", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connectionOf } = yield* connect(provider);
+        const first = yield* provider.pull(connectionOf(NORTHWIND), firstPull);
+
+        return first.mentioned.map(
+          (issue) => `${issue.key} ${Option.getOrNull(newest(issue))}`
+        );
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed(["storefront#322 2026-12-09T14:10:00.000Z theirs"])
+    );
+  });
+
   it("reads the newest Comment of assigned Issues in the same GraphQL request", async () => {
     const exit = await run((provider) =>
       Effect.gen(function* () {

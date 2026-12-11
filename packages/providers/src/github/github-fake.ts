@@ -259,8 +259,17 @@ const listRepositories = (
   });
 };
 
-/** `GET /issues?filter=assigned`, across every installation. */
-const listAssigned = (
+/** Whether an Issue's description or a Comment mentions the viewer. */
+const mentionsViewer = (issue: FixtureIssue) =>
+  [issue.body ?? "", ...issue.comments.map((comment) => comment.body)].some(
+    (text) => text.includes(`@${viewer.login}`)
+  );
+
+/**
+ * `GET /issues?filter=assigned` or `filter=mentioned`, across every
+ * installation, oldest first or with `direction=desc` newest first.
+ */
+const listIssues = (
   state: FakeGitHubState,
   request: HttpClientRequest.HttpClientRequest,
   params: URLSearchParams
@@ -269,14 +278,21 @@ const listAssigned = (
   const page = Number(params.get("page") ?? "1");
   const wanted = params.get("state") ?? "open";
 
-  const all = state.issues
+  const mentioned = params.get("filter") === "mentioned";
+
+  const ordered = state.issues
     .filter(
       (issue) =>
-        issue.assigneeIds.includes(viewer.id) &&
+        (mentioned
+          ? mentionsViewer(issue)
+          : issue.assigneeIds.includes(viewer.id)) &&
         (wanted === "all" || issue.state === wanted) &&
         updatedSince(issue, params.get("since"))
     )
     .toSorted(byUpdate);
+
+  const all =
+    params.get("direction") === "desc" ? ordered.toReversed() : ordered;
 
   return json(
     request,
@@ -710,7 +726,7 @@ const api = (
   }
 
   if (url.pathname === "/issues") {
-    return Effect.succeed(listAssigned(state, request, url.searchParams));
+    return Effect.succeed(listIssues(state, request, url.searchParams));
   }
 
   return Effect.succeed(json(request, 404, { message: "Not Found" }));

@@ -1,7 +1,8 @@
 import { Unauthorized } from "@padukan/api";
-import type { DayPlan, Issue, Status } from "@padukan/domain";
+import type { Connection, DayPlan, Issue, Status } from "@padukan/domain";
 import {
   ConnectionId,
+  ConnectionLabel,
   DayPlanFull,
   IssueId,
   IssueNotFound,
@@ -1076,6 +1077,74 @@ describe("Snooze", () => {
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .resolve(RestoreFocus, Component.noop)
             .resolve(SnoozeIssues, undefined);
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Needs reply", () => {
+  const needsReply = AppRoute.NeedsReply({ params: {}, search: {} });
+
+  const connection: Connection = {
+    id: ConnectionId.make("00000000-0000-4000-8000-000000000101"),
+    provider: "linear",
+    label: ConnectionLabel.make("Work"),
+    displayName: "Work",
+    identityName: "Sam",
+    status: "active",
+    lastSyncedAt: Option.none(),
+  };
+
+  it("keeps the Worker's order, newest Comment first, as one List", () => {
+    const inProgress: Issue = {
+      ...three,
+      status: {
+        externalId: "in_progress",
+        name: "In Progress",
+        category: "in_progress",
+        position: 3,
+      },
+    };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(needsReply));
+
+          // Grouped by Status Category, as other Views are by default,
+          // ENG-1 (Todo) would come before ENG-3 (In Progress).
+          s.loaded("issues", [inProgress, one])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(rows)
+            .toHaveCount(2)
+            .fireDocument("keydown", { key: "j" })
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .fireDocument("keydown", { key: "j" })
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(row(/ENG-1/u))
+            .toHaveAttribute("data-focused", "true");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("says what shows there when nothing does", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(needsReply));
+
+          s.loaded("issues", [])
+            .loaded("plan", plan)
+            .loaded("connections", [connection])
+            .loaded("sources", [])
+            .expect(Locator.text("Nobody is waiting on you"))
+            .toExist();
         })
       )
     ).not.toThrow();

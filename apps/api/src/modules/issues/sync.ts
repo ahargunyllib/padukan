@@ -81,7 +81,10 @@ const latestComment = (page: PullPage, since: Option.Option<DateTime.Utc>) => {
 const hasUnknownSource = (
   page: PullPage,
   sources: ReadonlyMap<string, unknown>
-) => page.issues.some((issue) => !sources.has(issue.sourceExternalId));
+) =>
+  [...page.issues, ...page.mentioned].some(
+    (issue) => !sources.has(issue.sourceExternalId)
+  );
 
 export const make = Effect.gen(function* () {
   const store = yield* Store.Store;
@@ -143,13 +146,26 @@ export const make = Effect.gen(function* () {
                 sources = yield* store.sources({ connectionId });
               }
 
+              // The first pull only fills Padukan in; nothing is new yet.
+              const markUnread = Option.isSome(state.since);
+
               changed += yield* store.upsertChanged({
                 connectionId,
                 identityExternalId: connection.identityExternalId,
                 sources,
                 issues: pulled.issues,
-                // The first pull only fills Padukan in; nothing is new yet.
-                markUnread: Option.isSome(state.since),
+                markUnread,
+              });
+
+              // Mentions bring their Issues into scope but leave the cursor
+              // where the page's own Issues put it (ADR 0014).
+              changed += yield* store.upsertChanged({
+                connectionId,
+                identityExternalId: connection.identityExternalId,
+                sources,
+                issues: pulled.mentioned,
+                markUnread,
+                mentioned: true,
               });
               cursor = latest(pulled, cursor);
               commentCursor = latestComment(pulled, commentCursor);

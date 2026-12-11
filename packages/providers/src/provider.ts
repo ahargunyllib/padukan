@@ -99,8 +99,18 @@ export interface PullRequest {
 
 export interface PullPage {
   readonly issues: readonly ProviderIssue[];
+  /**
+   * Issues that mention the Identity, from a Comment or the description,
+   * since `since` (ADR 0014). Read on a pull's first page only, at most
+   * {@link MENTION_LIMIT}, newest first. They come into scope and don't
+   * move the sync cursor.
+   */
+  readonly mentioned: readonly ProviderIssue[];
   readonly nextPage: Option.Option<string>;
 }
+
+/** The most mentions one pull reads. Older ones in a busy poll are missed. */
+export const MENTION_LIMIT = 50;
 
 export interface ProviderComment {
   readonly externalId: string;

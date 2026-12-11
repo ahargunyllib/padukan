@@ -144,6 +144,14 @@ const SNOOZE_ENDED = `(i.snoozed = 1 AND i.snoozed_until IS NOT NULL
 /** Unread: someone else changed it (ADR 0012), or its Snooze just ended. */
 const UNREAD = `(i.unread = 1 OR ${SNOOZE_ENDED})`;
 
+/**
+ * Waiting on the User (ADR 0014): someone else wrote the newest Comment of
+ * an Issue assigned to the Identity, or an Issue mentions the Identity and
+ * the User hasn't commented since.
+ */
+export const NEEDS_REPLY = `(i.last_comment_mine = 0 AND (i.mentioned = 1
+  OR (i.assigned_to_me = 1 AND i.last_comment_at IS NOT NULL)))`;
+
 /** The columns `IssueRow` reads, from `issue i` joined to `source s`. */
 export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS source_name, i.key,
   i.title, i.url, i.status_external_id, i.status_name, i.status_category,
@@ -160,6 +168,8 @@ export interface StoreShape {
    * the Identity. `unassigned`: in a Followed Source, assigned to nobody.
    * `source`: in `sourceId`, whoever owns them. These three leave snoozed
    * Issues out, and `snoozed` lists only those, soonest back first.
+   * `needsReply`: the unsnoozed Issues waiting on the User's Comment,
+   * newest Comment first.
    */
   readonly list: (input: {
     readonly userId: UserId;
@@ -224,8 +234,10 @@ export interface StoreShape {
   /**
    * Writes the Issues whose `updatedAt`, scope or newest Comment changed,
    * in one batch, and returns how many. An Issue is in scope while it is
-   * assigned to the Identity or sits in a Followed Source. Issues in an
-   * unknown Source are skipped.
+   * assigned to the Identity, sits in a Followed Source, or has mentioned
+   * the Identity: `mentioned` says these Issues did (ADR 0014), and an
+   * Issue stays mentioned once it has. Issues in an unknown Source are
+   * skipped.
    *
    * With `markUnread`, an Issue whose Status or assignee changed, that has
    * a new Comment someone else wrote, or that came into scope, becomes
@@ -238,6 +250,7 @@ export interface StoreShape {
     readonly sources: ReadonlyMap<string, SyncSource>;
     readonly issues: readonly ProviderIssue[];
     readonly markUnread: boolean;
+    readonly mentioned?: boolean;
   }) => Effect.Effect<number>;
   /**
    * Marks the User's Issues among `ids` read or unread. Ids of other Users'
@@ -312,6 +325,7 @@ interface StoredIssue {
   readonly lastCommentMine: number;
   readonly snoozed: number;
   readonly snoozedUntil: string | null;
+  readonly mentioned: number;
 }
 
 type NewestComment = ReturnType<typeof newestComment>;
@@ -343,6 +357,36 @@ const newestComment = (
   });
 };
 
+/** What an upsert writes about an Issue beyond the Provider's own fields. */
+interface NextState {
+  readonly removed: boolean;
+  readonly assignee: string | null;
+  readonly comment: NewestComment;
+  readonly mentioned: number;
+}
+
+/**
+ * Whether an Issue is the User's to see: assigned to the Identity, in a
+ * Followed Source, or mentioning the Identity, now or before (ADR 0014).
+ */
+const scopeOf = (
+  issue: ProviderIssue,
+  options: {
+    readonly before: StoredIssue | undefined;
+    readonly assignedToMe: boolean;
+    readonly followed: boolean;
+    readonly mentioned: boolean;
+  }
+) => {
+  const mentioned = options.mentioned || options.before?.mentioned === 1;
+
+  return {
+    removed:
+      issue.gone || !(options.assignedToMe || options.followed || mentioned),
+    mentioned: mentioned ? 1 : 0,
+  };
+};
+
 /**
  * Unchanged in the Provider and still in (or out of) scope. Two changes
  * can share an `updatedAt` (GitHub's has whole seconds), so what an
@@ -351,7 +395,7 @@ const newestComment = (
 const isUnchanged = (
   before: StoredIssue | undefined,
   issue: ProviderIssue,
-  next: { removed: boolean; assignee: string | null; comment: NewestComment }
+  next: NextState
 ) =>
   before !== undefined &&
   before.externalUpdatedAt === DateTime.formatIso(issue.updatedAt) &&
@@ -359,6 +403,7 @@ const isUnchanged = (
   before.title === issue.title &&
   before.statusExternalId === issue.status.externalId &&
   before.assigneeExternalId === next.assignee &&
+  before.mentioned === next.mentioned &&
   !next.comment.isNew;
 
 /**
@@ -368,7 +413,7 @@ const isUnchanged = (
 const changedByOthers = (
   before: StoredIssue | undefined,
   issue: ProviderIssue,
-  next: { removed: boolean; assignee: string | null; comment: NewestComment }
+  next: NextState
 ) =>
   !next.removed &&
   (before === undefined ||
@@ -417,6 +462,11 @@ export const make = Effect.gen(function* () {
         if (view === "snoozed") {
           scope = d1`${d1.literal(SNOOZED)}`;
           order = d1`i.snoozed_until IS NULL, i.snoozed_until, i.external_updated_at DESC`;
+        }
+
+        if (view === "needsReply") {
+          scope = d1`${d1.literal(NEEDS_REPLY)} AND NOT ${d1.literal(SNOOZED)}`;
+          order = d1`COALESCE(i.last_comment_at, i.external_updated_at) DESC`;
         }
 
         if (view === "unassigned") {
@@ -579,7 +629,8 @@ export const make = Effect.gen(function* () {
           : d1.batch([
               mark,
               d1`UPDATE issue SET removed = 1, synced_at = ${now}
-                  WHERE source_id = ${id} AND assigned_to_me = 0 AND removed = 0`,
+                  WHERE source_id = ${id} AND assigned_to_me = 0 AND mentioned = 0
+                    AND removed = 0`,
             ]);
 
         return toSource({ ...found, followed: followed ? 1 : 0 });
@@ -661,6 +712,7 @@ export const make = Effect.gen(function* () {
       sources,
       issues,
       markUnread,
+      mentioned = false,
     }) =>
       Effect.gen(function* () {
         if (issues.length === 0) {
@@ -670,7 +722,8 @@ export const make = Effect.gen(function* () {
         const known =
           yield* d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
               status_external_id, assignee_external_id, unread, changed_at,
-              last_comment_at, last_comment_mine, snoozed, snoozed_until
+              last_comment_at, last_comment_mine, snoozed, snoozed_until,
+              mentioned
             FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
@@ -692,11 +745,18 @@ export const make = Effect.gen(function* () {
             identityExternalId
           );
 
-          const removed = issue.gone || !(assignedToMe || source.followed);
           const before = stored.get(issue.externalId);
+
+          const scope = scopeOf(issue, {
+            before,
+            assignedToMe,
+            followed: source.followed,
+            mentioned,
+          });
+
           const assignee = Option.getOrNull(issue.assigneeExternalId);
           const comment = newestComment(before, issue);
-          const next = { removed, assignee, comment };
+          const next = { ...scope, assignee, comment };
 
           if (isUnchanged(before, issue, next)) {
             continue;
@@ -719,7 +779,8 @@ export const make = Effect.gen(function* () {
             dueOn: Option.getOrNull(issue.dueOn),
             externalUpdatedAt: updatedAt,
             syncedAt: now,
-            removed: removed ? 1 : 0,
+            removed: scope.removed ? 1 : 0,
+            mentioned: scope.mentioned,
             lastCommentAt: comment.at,
             lastCommentMine: comment.mine,
             ...ownState(before, changed, now),

@@ -132,7 +132,7 @@ interface Provider {
 
   // Read
   listSources(conn): Effect<ReadonlyArray<Source>>;
-  pull(conn, scope, cursor): Effect<{ issues: ReadonlyArray<Issue>; cursor }>; // incremental by updated time; each Issue carries its newest Comment's time and whether the Identity wrote it
+  pull(conn, scope, cursor): Effect<{ issues: ReadonlyArray<Issue>; mentioned: ReadonlyArray<Issue>; cursor }>; // incremental by updated time; each Issue carries its newest Comment's time and whether the Identity wrote it. `mentioned`: on the first page only, up to 50 Issues that mention the Identity, newest first
   get(conn, issue): Effect<Issue>; // one Issue as it is now, for a refresh
   statusOptions(conn, issue): Effect<ReadonlyArray<StatusOption>>; // Jira: live transitions
   detail(conn, issue): Effect<{ description; comments }>; // fetched live when the detail panel opens
@@ -178,6 +178,7 @@ issue
   unread (bool), changed_at (nullable)          ← read state, Padukan's own (ADR 0012)
   last_comment_at (nullable), last_comment_mine (bool)   ← the newest Comment's time and author, never its text
   snoozed (bool), snoozed_until (nullable)      ← a Snooze, Padukan's own (ADR 0013)
+  mentioned (bool)                              ← it mentioned the Identity once, so it stays in scope (ADR 0014)
   UNIQUE (connection_id, external_id)
   INDEX (assigned_to_me, status_category), INDEX (source_id, status_category)
 
@@ -214,15 +215,17 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 4. **Scope:** Issues assigned to the Identity, plus every Issue in a Followed Source. Each pull also asks for open Issues D1 holds in scope (up to 90, under D1's 100 bound parameters; those outside Followed Sources first), so an Issue that was reassigned or moved comes back once and is marked `removed`. Archived or deleted Issues are marked `removed` too. Changed rows are written in one D1 `batch`.
 5. **Following a Source** clears the Connection's `sync_cursor` and `last_synced_at`, and the web app syncs that Connection at once. The next pulls read the Connection's open Issues from the start, 3 pages per poll, so a large Source fills in over a few polls. **Unfollowing** marks the Source's Issues that aren't assigned to the Identity `removed`. Following it again revives the ones still open.
 6. **Unread** ([ADR 0012](./adr/0012-unread-issues.md)). When the upsert sees a new Status, a new assignee, a newer Comment someone else wrote, or an Issue that came into scope, it marks the Issue unread. The first pull marks nothing. An Action's own result leaves read state alone, and so does a Comment added through Padukan. A refresh (`r`) marks changes like a sync. Opening the detail panel or `u` marks Issues read with `POST /api/issues/read`. The same change ends a Snooze ([ADR 0013](./adr/0013-snooze-and-remind-me.md)): the upsert clears `snoozed` and `snoozed_until`. A date Snooze ends on its own: lists compare `snoozed_until` with the time in SQL, so nothing has to wake it. An ended date Snooze reads as unread, and `POST /api/issues/read` clears it.
-7. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
-8. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue. A refresh (`r`) works the same way: `Provider.get` reads one Issue, and the upsert stores it, so it costs one subrequest instead of a pull.
-9. **The client is optimistic.** A Status or assignee change patches the My Issues query the moment it is issued (`SetStatus` and `SetAssignee` declare the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status or assignee. Taking someone else's Issue can't be undone, because Padukan doesn't know who they are. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
+7. **Mentions** ([ADR 0014](./adr/0014-needs-reply-and-mentions.md)). The first page of each pull also reads up to 50 Issues that mention the Identity: Linear in the same GraphQL request, GitHub with one more REST subrequest. They are stored with `mentioned = 1` and stay in scope, but don't move the cursor. Needs reply is computed in SQL from `mentioned`, `assigned_to_me` and the newest Comment.
+8. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
+9. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue. A refresh (`r`) works the same way: `Provider.get` reads one Issue, and the upsert stores it, so it costs one subrequest instead of a pull.
+10. **The client is optimistic.** A Status or assignee change patches the My Issues query the moment it is issued (`SetStatus` and `SetAssignee` declare the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status or assignee. Taking someone else's Issue can't be undone, because Padukan doesn't know who they are. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
 
 | Endpoint | Does |
 | --- | --- |
 | `GET /api/issues?view=mine` | My Issues, from D1 |
 | `GET /api/issues?view=unassigned` | Unassigned: open Issues nobody owns in Followed Sources, from D1 |
 | `GET /api/issues?view=source&source=:id` | One Source's open Issues, whoever owns them, from D1 |
+| `GET /api/issues?view=needsReply` | Needs reply: open, unsnoozed Issues that mention the Identity or are assigned to it, whose newest Comment isn't the Identity's, newest first, from D1 |
 | `GET /api/issues?view=snoozed` | Snoozed: open snoozed Issues, soonest back first, from D1. The other views leave them out |
 | `POST /api/connections/:id/sync` | Pulls one Connection |
 | `GET /api/sources` | Every Source, with whether it is followed |

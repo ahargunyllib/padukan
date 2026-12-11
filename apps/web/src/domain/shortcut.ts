@@ -57,6 +57,11 @@ export const shortcuts = {
   },
   goToToday: { keys: ["g", "t"], label: "Go to Today", group: "Go to" },
   goToSnoozed: { keys: ["g", "z"], label: "Go to Snoozed", group: "Go to" },
+  goToNeedsReply: {
+    keys: ["g", "r"],
+    label: "Go to Needs reply",
+    group: "Go to",
+  },
   goToSources: {
     keys: ["g", "s"],
     label: "Go to Sources (follow or unfollow)",

@@ -17,6 +17,7 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - **Unassigned**: open **Issues** in your **Followed Sources** that nobody owns yet. This covers work that is coming your way but is not assigned yet.
 - **Source**: everything in one **Followed Source**, including other people's issues.
 - **Today**: your **Day Plan**.
+- **Needs reply**: open **Issues** that mention you, and your **Issues** whose newest **Comment** someone else wrote, newest first. Your **Comment** clears an **Issue**, and so do Done, Canceled and a **Snooze**.
 - **Snoozed**: the **Issues** you snoozed, soonest back first, each with when it comes back.
 - Every **Issue** row shows its **Connection** label (for example "Work · Linear") and its real **Status** name.
 - **Unread.** An **Issue** whose **Status**, assignee or **Comments** someone else changed since you last read it has a dot, in every **View**. The sidebar counts the unread **Issues** in My Issues, and the filter menu has Unread and Read. Opening an **Issue**'s details reads it; `u` marks it, or the **Selection**, read or unread. Your own changes through Padukan and your own **Comments** never mark it. Nothing reaches the **Provider**.

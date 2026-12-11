@@ -58,7 +58,7 @@ My Issues becomes something I can clear each morning, not only a list. Everythin
 
 - ~~**What changed since I looked.** Mark an Issue whose Status, Comments or assignee changed since I last opened it, with a key to mark it read or unread. Sync already sees the change; the new data is when the User last saw each Issue.~~ Done: a dot on unread Issues, `u`, an Unread filter and a count by My Issues ([ADR 0012](./adr/0012-unread-issues.md)).
 - ~~**Snooze and remind.** Snooze hides an Issue from its Views until a date, or until it changes again. Remind me adds it to that date's Day Plan. It needs its own key: Linear uses `h`, but `h` already moves between Board columns.~~ Done: `b`, `⇧B` and the Snoozed View on `g z` ([ADR 0013](./adr/0013-snooze-and-remind-me.md)).
-- **Needs your reply.** Issues where I'm mentioned, and Issues assigned to me whose latest Comment someone else wrote. Check first what each Provider exposes: GitHub's notifications API may not accept GitHub App user tokens, so working it out from Comments may be the only route.
+- ~~**Needs your reply.** Issues where I'm mentioned, and Issues assigned to me whose latest Comment someone else wrote. Check first what each Provider exposes: GitHub's notifications API may not accept GitHub App user tokens, so working it out from Comments may be the only route.~~ Done: the Needs reply View on `g r`, with mentions from Linear notifications and GitHub `filter=mentioned` ([ADR 0014](./adr/0014-needs-reply-and-mentions.md)).
 - **Exit:** for one week, I start the day from what changed and what needs a reply in Padukan, instead of from each Provider's notifications.
 
 ## M7: Know what to start

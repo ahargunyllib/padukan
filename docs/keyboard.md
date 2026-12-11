@@ -27,6 +27,7 @@ Every key below is built.
 | `g i` | Go to My Issues |
 | `g u` | Go to Unassigned |
 | `g t` | Go to Today |
+| `g r` | Go to Needs reply |
 | `g z` | Go to Snoozed |
 | `g s` | Go to Sources (follow or unfollow) |
 | `g c` | Go to Connections |

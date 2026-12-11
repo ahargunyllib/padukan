@@ -477,6 +477,10 @@ const listArgs = (route: FilteredRoute) => {
       return { query: { view: "snoozed" } satisfies ListIssuesQuery };
     }
 
+    case "NeedsReply": {
+      return { query: { view: "needsReply" } satisfies ListIssuesQuery };
+    }
+
     case "Source": {
       return {
         query: {
@@ -529,6 +533,10 @@ const viewTitle = (route: IssuesRoute, source: Source | undefined) => {
       return "Snoozed";
     }
 
+    case "NeedsReply": {
+      return "Needs reply";
+    }
+
     default: {
       return route satisfies never;
     }
@@ -557,11 +565,35 @@ interface ViewQueries {
   readonly plan: AsyncResult.AsyncResult<DayPlan, unknown>;
 }
 
-/** Today is a List in the plan's order, whatever the saved Display says. */
+/**
+ * Today is a List in the plan's order, and Needs reply one in the Worker's
+ * order, newest Comment first, whatever the saved Display says.
+ */
 const displayOf = (route: IssuesRoute, display: Display): Display =>
-  route._tag === "Today"
+  route._tag === "Today" || route._tag === "NeedsReply"
     ? { ...display, layout: "list", grouping: "none" }
     : display;
+
+/** The groups a View draws. Needs reply keeps the Worker's order. */
+const drawGroups = (
+  route: IssuesRoute,
+  issues: readonly Issue[],
+  display: Display,
+  connections: readonly Connection[]
+): readonly IssueGroup[] => {
+  if (route._tag !== "NeedsReply") {
+    return groupIssues(
+      issues,
+      display,
+      { connections },
+      { keepEmptyCategories: display.layout === "board" }
+    );
+  }
+
+  return issues.length === 0
+    ? []
+    : [{ key: "all", label: "Needs reply", category: null, issues }];
+};
 
 /** Everything a render and an update derive from the queries and the URL. */
 const viewData = (
@@ -614,11 +646,11 @@ const viewData = (
 
   const filters = filtersOf(route, query);
 
-  const drawn = groupIssues(
+  const drawn = drawGroups(
+    route,
     filterIssues(all, filters),
     display,
-    { connections },
-    { keepEmptyCategories: display.layout === "board" }
+    connections
   );
 
   const groups = reachableGroups(drawn, display);
@@ -1151,7 +1183,8 @@ const ownedInView = (route: IssuesRoute, assignee: Assignee) => {
 
     case "Source":
     case "Today":
-    case "Snoozed": {
+    case "Snoozed":
+    case "NeedsReply": {
       return true;
     }
 
@@ -2615,6 +2648,14 @@ const emptyView = <M>(
       return empty(
         "Plan your day",
         "Press t on any Issue, or right-click it, to add it to today’s Day Plan. Its Status stays live here, so finishing it in its Provider shows it as done.",
+        { href: AppRoute.MyIssues.href({}), label: "Go to My Issues" }
+      );
+    }
+
+    case "NeedsReply": {
+      return empty(
+        "Nobody is waiting on you",
+        "Issues assigned to you where someone else wrote the latest Comment, and Issues that mention you, show here until you reply. Snooze one with b to set it aside without replying.",
         { href: AppRoute.MyIssues.href({}), label: "Go to My Issues" }
       );
     }

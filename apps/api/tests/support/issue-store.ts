@@ -98,7 +98,11 @@ export const setup = () => {
   /** Writes what a pull, or an Action (`markUnread: false`), returned. */
   const write = async (
     issue: ProviderIssue,
-    options: { readonly markUnread: boolean; readonly n?: number }
+    options: {
+      readonly markUnread: boolean;
+      readonly n?: number;
+      readonly mentioned?: boolean;
+    }
   ) => {
     const n = options.n ?? 1;
 
@@ -109,6 +113,7 @@ export const setup = () => {
         sources: new Map([["team", { id: sourceOf(n), followed: false }]]),
         issues: [issue],
         markUnread: options.markUnread,
+        mentioned: options.mentioned ?? false,
       })
     );
   };
@@ -132,7 +137,7 @@ export const setup = () => {
 
   /** The keys a View lists for a User, with each Snooze's end. */
   const listed = async (
-    view: "mine" | "snoozed",
+    view: "mine" | "snoozed" | "needsReply",
     userId: UserId = me
   ): Promise<readonly (readonly [string, string | null])[]> => {
     const issues = await run((store) =>
