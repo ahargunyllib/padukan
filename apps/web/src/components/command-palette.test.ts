@@ -11,8 +11,11 @@ import { FilterMenu, FilterMenuEvents } from "#kit/filter-menu";
 
 import {
   CommandPaletteEvents,
+  CommandPaletteMessage,
   CommandPaletteNoDeps,
   issueItem,
+  LoadRecent,
+  recentItems,
   searchArgs,
   sourcesEmptyText,
   sourcesPage,
@@ -103,6 +106,16 @@ describe(topItems, () => {
   });
 });
 
+describe(recentItems, () => {
+  it("lists the recently viewed Issues until the search starts", () => {
+    expect(recentItems([bank], "").map((item) => item.group)).toStrictEqual([
+      "Recent",
+    ]);
+    expect(recentItems([bank], "b")).toHaveLength(1);
+    expect(recentItems([bank], "ba")).toStrictEqual([]);
+  });
+});
+
 describe(sourcesPage, () => {
   it("lists Followed Sources first", () => {
     expect(
@@ -134,7 +147,11 @@ describe(CommandPaletteNoDeps, () => {
       scene(
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(CommandPaletteNoDeps, props);
-          s.loaded("sources", [])
+          s.resolve(
+            LoadRecent,
+            CommandPaletteMessage.LoadedRecent({ issues: [] })
+          )
+            .loaded("sources", [])
             .childEmit(
               FilterMenu,
               "palette",
@@ -164,7 +181,11 @@ describe(CommandPaletteNoDeps, () => {
       scene(
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(CommandPaletteNoDeps, props);
-          s.loaded("sources", [])
+          s.resolve(
+            LoadRecent,
+            CommandPaletteMessage.LoadedRecent({ issues: [] })
+          )
+            .loaded("sources", [])
             .childEmit(
               FilterMenu,
               "palette",
@@ -177,6 +198,27 @@ describe(CommandPaletteNoDeps, () => {
               FilterMenuEvents.Filtered({ filter: "bank" })
             )
             .loaded("matches", [bank])
+            .childEmit(
+              FilterMenu,
+              "palette",
+              FilterMenuEvents.Picked({ value: `issue:${bank.id}` })
+            )
+            .emitted(CommandPaletteEvents.PickedIssue({ issue: bank }));
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("opens a recently viewed Issue before anything is typed", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(CommandPaletteNoDeps, props);
+          s.resolve(
+            LoadRecent,
+            CommandPaletteMessage.LoadedRecent({ issues: [bank] })
+          )
+            .loaded("sources", [])
             .childEmit(
               FilterMenu,
               "palette",

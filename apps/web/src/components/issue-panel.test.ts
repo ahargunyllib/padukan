@@ -2,9 +2,12 @@ import type { Issue } from "@padukan/domain";
 import { ConnectionId, IssueId, SourceId } from "@padukan/domain";
 import { DateTime, Effect, Option } from "effect";
 import type { Scope } from "effect";
+import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
+
+import { RememberIssue } from "#domain/recent-issues";
 
 import { IssuePanelEvents, IssuePanelNoDeps } from "./issue-panel.ts";
 
@@ -41,7 +44,7 @@ const props = {
 
 // The description and Comments stay loading; these steps don't need them.
 const open = Effect.map(HtmlScene.make(IssuePanelNoDeps, props), (s) =>
-  s.keepPending("detail")
+  s.keepPending("detail").resolve(RememberIssue, Component.noop)
 );
 
 // A Scene step throws when its expectation fails, so a scene that runs

@@ -10,6 +10,7 @@ import { MarkRead } from "#api/mark-read";
 import { IssueDetailQuery } from "#api/queries/issue-detail";
 import { assigneeLabels, priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
+import { RememberIssue } from "#domain/recent-issues";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
 import type { HintEvents } from "#kit/hover";
 import {
@@ -231,18 +232,22 @@ export const IssuePanelNoDeps = Html.component({
         ]
       : [];
 
+    // The palette lists the Issues whose details were opened last.
+    const remember = RememberIssue.make({ issue: $.props.issue });
+
     if ($.props.compose > 0) {
-      return model.run(...read, focusCommentBox);
+      return model.run(remember, ...read, focusCommentBox);
     }
 
     return coversScreen()
       ? model.run(
+          remember,
           ...read,
           HtmlCommand.focus(PanelRoot, () => Message.MovedFocus(), {
             preventScroll: true,
           })
         )
-      : model.run(...read);
+      : model.run(remember, ...read);
   },
   onPropsChange: (props, previous) =>
     props.compose > previous.compose ? Message.RequestedCompose() : undefined,

@@ -1,12 +1,13 @@
 import type { Source } from "@padukan/domain";
 import { Issue } from "@padukan/domain";
-import { Function, Option, Schema } from "effect";
+import { Effect, Function, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlKeyboard } from "effect/ui/html";
 
 import { ListSources } from "#api/queries/list-sources";
 import { SearchIssues } from "#api/queries/search-issues";
+import { loadRecentIssues } from "#domain/recent-issues";
 import { FilterMenu, FilterMenuItem, filterItems } from "#kit/filter-menu";
 
 /** Typed text shorter than this finds commands only. */
@@ -47,13 +48,25 @@ export const searchArgs = (filter: string) => {
 };
 
 /** One found Issue as a palette row: its key, title, Status and Source. */
-export const issueItem = (issue: Issue): FilterMenuItem => ({
+export const issueItem = (issue: Issue, group = "Issues"): FilterMenuItem => ({
   value: `${ISSUE_PREFIX}${issue.id}`,
   prefix: issue.key,
   label: issue.title,
   hint: `${issue.status.name} · ${issue.sourceName}`,
-  group: "Issues",
+  group,
 });
+
+/**
+ * The items before the commands: the recently viewed Issues while too little
+ * is typed to search, else none. The search finds them like any other.
+ */
+export const recentItems = (
+  recent: readonly Issue[],
+  filter: string
+): readonly FilterMenuItem[] =>
+  searchArgs(filter) === undefined
+    ? recent.map((issue) => issueItem(issue, "Recent"))
+    : [];
 
 /** The Sources page: Followed Sources first, then the rest, by name. */
 export const sourcesPage = (sources: readonly Source[]): PalettePage => ({
@@ -129,6 +142,7 @@ const SEARCH_FAILED_TEXT =
   "Couldn’t search Issues. Check your internet connection and try again.";
 
 export const CommandPaletteMessage = UiSchema.TaggedEnum({
+  LoadedRecent: { issues: Schema.Array(Issue) },
   Filtered: { filter: Schema.String },
   Picked: { value: Schema.String },
   PressedBack: {},
@@ -143,6 +157,16 @@ export const CommandPaletteEvents = UiSchema.TaggedEnum({
   Closed: {},
 });
 
+/** The Issues whose details this browser opened last, as the palette opens. */
+export const LoadRecent = Command.make(
+  "web/LoadRecentIssues",
+  { args: {} },
+  () =>
+    Effect.sync(() =>
+      CommandPaletteMessage.LoadedRecent({ issues: loadRecentIssues() })
+    )
+);
+
 /** On a page, `Backspace` in the empty input goes back to the top level. */
 const backKeys = HtmlKeyboard.shortcuts([
   {
@@ -156,8 +180,9 @@ const backKeys = HtmlKeyboard.shortcuts([
  * The `⌘K` palette. It lists the commands it is given, grouped. A command
  * such as "Group by…" opens a page of choices in place; `Backspace` in the
  * empty input goes back. Once two letters are typed it also finds Issues in
- * every Connection by title or key, under the commands. Picking an Issue
- * opens it.
+ * every Connection by title or key, under the commands. Before that, it
+ * lists the Issues whose details were opened last in this browser, first.
+ * Picking an Issue opens it.
  */
 export const CommandPaletteNoDeps = Html.component({
   name: "CommandPalette",
@@ -169,6 +194,8 @@ export const CommandPaletteNoDeps = Html.component({
     filter: Schema.String,
     /** The open page, or `null` at the top level. */
     page: Schema.NullOr(Schema.String),
+    /** The recently viewed Issues, newest first. */
+    recent: Schema.Array(Issue),
   }),
   message: CommandPaletteMessage,
   events: CommandPaletteEvents,
@@ -182,8 +209,10 @@ export const CommandPaletteNoDeps = Html.component({
     sources: { query: ListSources, args: () => ({}) },
   },
 }).make({
-  init: () => ({ filter: "", page: null }),
+  init: ($) =>
+    $.set({ filter: "", page: null, recent: [] }).run(LoadRecent.make({})),
   update: {
+    LoadedRecent: ($, { issues }) => $.evolve({ recent: issues }),
     Filtered: ($, { filter }) => $.evolve({ filter }),
     Picked: ($, { value }) => {
       if (value.startsWith(PAGE_PREFIX)) {
@@ -196,9 +225,13 @@ export const CommandPaletteNoDeps = Html.component({
 
       const id = value.slice(ISSUE_PREFIX.length);
 
-      const issue = AsyncResult.isSuccess($.queries.matches)
-        ? $.queries.matches.value.find((match) => match.id === id)
-        : undefined;
+      const found = AsyncResult.isSuccess($.queries.matches)
+        ? $.queries.matches.value
+        : [];
+
+      const issue = [...found, ...$.model.recent].find(
+        (match) => match.id === id
+      );
 
       return issue === undefined
         ? $.model
@@ -260,10 +293,11 @@ export const CommandPaletteNoDeps = Html.component({
     // what is typed now.
     const found =
       searching && AsyncResult.isSuccess(matches)
-        ? matches.value.map(issueItem)
+        ? matches.value.map((issue) => issueItem(issue))
         : [];
 
     const items = [
+      ...recentItems(model.recent, model.filter),
       ...topItems(h.props.commands, pages, model.filter),
       ...found,
     ];
