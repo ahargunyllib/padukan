@@ -111,6 +111,7 @@ const priorityRank = (issue: Issue) =>
 // fields and the text all have to match.
 
 export const FilterField = Schema.Literals([
+  "read",
   "category",
   "status",
   "priority",
@@ -121,6 +122,7 @@ export const FilterField = Schema.Literals([
 export type FilterField = typeof FilterField.Type;
 
 export const filterFieldLabels: Record<FilterField, string> = {
+  read: "Read or unread",
   category: "Status Category",
   status: "Status",
   priority: "Priority",
@@ -138,6 +140,7 @@ export interface IssueFilters {
 export const noFilters: IssueFilters = {
   text: "",
   values: {
+    read: [],
     category: [],
     status: [],
     priority: [],
@@ -149,6 +152,10 @@ export const noFilters: IssueFilters = {
 /** The value an Issue has for a filter field. Status filters by name. */
 export const fieldValue = (issue: Issue, field: FilterField): string => {
   switch (field) {
+    case "read": {
+      return issue.unread ? "unread" : "read";
+    }
+
     case "category": {
       return issue.status.category;
     }
@@ -261,6 +268,10 @@ export const valueLabel = (
   issues: readonly Issue[]
 ): string => {
   switch (field) {
+    case "read": {
+      return value === "unread" ? "Unread" : "Read";
+    }
+
     case "category": {
       return isStatusCategory(value) ? categoryLabels[value] : value;
     }
@@ -805,6 +816,11 @@ const optionRank = (
   issues: readonly Issue[]
 ): Rank => {
   switch (field) {
+    // Unread first.
+    case "read": {
+      return { order: [value === "unread" ? 0 : 1], name: value };
+    }
+
     case "category": {
       return {
         order: [isStatusCategory(value) ? categoryRank(value) : Infinity],

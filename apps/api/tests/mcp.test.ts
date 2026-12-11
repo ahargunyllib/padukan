@@ -323,6 +323,7 @@ describe("MCP server", () => {
       "refresh_issue",
       "remove_from_day_plan",
       "set_assignee",
+      "set_read",
       "set_status",
       "sync_connection",
     ]);

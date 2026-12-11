@@ -132,7 +132,7 @@ interface Provider {
 
   // Read
   listSources(conn): Effect<ReadonlyArray<Source>>;
-  pull(conn, scope, cursor): Effect<{ issues: ReadonlyArray<Issue>; cursor }>; // incremental by updated time
+  pull(conn, scope, cursor): Effect<{ issues: ReadonlyArray<Issue>; cursor }>; // incremental by updated time; each Issue carries its newest Comment's time and whether the Identity wrote it
   get(conn, issue): Effect<Issue>; // one Issue as it is now, for a refresh
   statusOptions(conn, issue): Effect<ReadonlyArray<StatusOption>>; // Jira: live transitions
   detail(conn, issue): Effect<{ description; comments }>; // fetched live when the detail panel opens
@@ -175,6 +175,8 @@ issue
   status_external_id, status_name, status_category, status_position
   assignee_external_id (nullable), assigned_to_me (bool), priority (nullable), due_on (nullable)
   external_updated_at, synced_at, removed (bool)
+  unread (bool), changed_at (nullable)          ← read state, Padukan's own (ADR 0012)
+  last_comment_at (nullable), last_comment_mine (bool)   ← the newest Comment's time and author, never its text
   UNIQUE (connection_id, external_id)
   INDEX (assigned_to_me, status_category), INDEX (source_id, status_category)
 
@@ -194,7 +196,7 @@ day_plan_entry
   PRIMARY KEY (user_id, plan_date, issue_id)
 ```
 
-- Comments from external Providers are **not** stored. They are fetched live when the detail panel opens, which keeps D1 writes low.
+- Comments from external Providers are **not** stored. They are fetched live when the detail panel opens, which keeps D1 writes low. The pull reads only each Issue's newest Comment: its time and whether the Identity wrote it ([ADR 0012](./adr/0012-unread-issues.md)).
 - Tokens live in `credential`, not `connection`. One Jira grant covers several sites, and one GitHub user token covers several installations. Each site or installation is its own Connection, but they share one rotating refresh token. If that token were copied into each Connection row, the first refresh would invalidate all the other copies. A Linear Credential backs exactly one Connection.
 - The Native Provider keeps its Issues in `native_issue` and `native_comment`. Sync copies them into `issue`, under a Connection with `provider = "native"` and no Credential, as it does for any Provider. `TokenService.withFreshToken` runs a Connection without a Credential with an empty token.
 - `issue.url` is `NOT NULL`, so an Issue with no page in its Provider (Native) stores `''`, which the Issues store reads as no URL.
@@ -207,12 +209,13 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 
 1. **List endpoints read D1 only.** They are fast and cost very little CPU.
 2. **The client drives freshness.** When the app opens, when the window gains focus, and then every 60 s while it is visible, the client calls `POST /api/connections/:id/sync`. Each Connection gets its own request, one after another. One request handles one Connection, which keeps each invocation under the 10 ms CPU and 50 subrequest limits.
-3. **Pulls are incremental.** Each Provider pulls only Issues updated since `sync_cursor`, with a 2-minute overlap, oldest first. One request reads at most 3 pages of 50; the cursor moves to the newest Issue read, and the next poll continues from there. Only rows whose `external_updated_at` changed get an upsert. The first pull of a Connection skips finished Issues.
+3. **Pulls are incremental.** Each Provider pulls only Issues updated since `sync_cursor`, with a 2-minute overlap, oldest first. Linear also returns an Issue with a Comment newer than the cursor, since a Comment may not move its `updatedAt`. One request reads at most 3 pages of 50; the cursor moves to the newest Issue read, and the next poll continues from there. Once a pull reads to the end, the cursor also moves past the newest Comment it saw. Only rows whose `external_updated_at`, scope or newest Comment changed get an upsert. The first pull of a Connection skips finished Issues.
 4. **Scope:** Issues assigned to the Identity, plus every Issue in a Followed Source. Each pull also asks for open Issues D1 holds in scope (up to 90, under D1's 100 bound parameters; those outside Followed Sources first), so an Issue that was reassigned or moved comes back once and is marked `removed`. Archived or deleted Issues are marked `removed` too. Changed rows are written in one D1 `batch`.
 5. **Following a Source** clears the Connection's `sync_cursor` and `last_synced_at`, and the web app syncs that Connection at once. The next pulls read the Connection's open Issues from the start, 3 pages per poll, so a large Source fills in over a few polls. **Unfollowing** marks the Source's Issues that aren't assigned to the Identity `removed`. Following it again revives the ones still open.
-6. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
-7. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue. A refresh (`r`) works the same way: `Provider.get` reads one Issue, and the upsert stores it, so it costs one subrequest instead of a pull.
-8. **The client is optimistic.** A Status or assignee change patches the My Issues query the moment it is issued (`SetStatus` and `SetAssignee` declare the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status or assignee. Taking someone else's Issue can't be undone, because Padukan doesn't know who they are. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
+6. **Unread** ([ADR 0012](./adr/0012-unread-issues.md)). When the upsert sees a new Status, a new assignee, a newer Comment someone else wrote, or an Issue that came into scope, it marks the Issue unread. The first pull marks nothing. An Action's own result leaves read state alone, and so does a Comment added through Padukan. A refresh (`r`) marks changes like a sync. Opening the detail panel or `u` marks Issues read with `POST /api/issues/read`.
+7. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
+8. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue. A refresh (`r`) works the same way: `Provider.get` reads one Issue, and the upsert stores it, so it costs one subrequest instead of a pull.
+9. **The client is optimistic.** A Status or assignee change patches the My Issues query the moment it is issued (`SetStatus` and `SetAssignee` declare the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status or assignee. Taking someone else's Issue can't be undone, because Padukan doesn't know who they are. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
 
 | Endpoint | Does |
 | --- | --- |
@@ -225,6 +228,7 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 | `GET /api/issues/:id/statuses` | The Statuses the Issue can move to (live) |
 | `GET /api/issues/:id/detail` | Description and Comments (live) |
 | `POST /api/issues/:id/refresh` | Read one Issue from its Provider, then store it |
+| `POST /api/issues/read` | Mark Issues read or unread (up to 50). Padukan's own data |
 | `POST /api/issues/:id/status` | Change Status, then store the result |
 | `POST /api/issues/:id/assignee` | Assign to the Identity or to nobody, then store the result |
 | `POST /api/issues/:id/comments` | Add a Comment |

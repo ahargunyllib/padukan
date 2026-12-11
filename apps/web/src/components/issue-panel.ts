@@ -6,6 +6,7 @@ import type { View } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 import { AddComment } from "#api/add-comment";
+import { MarkRead } from "#api/mark-read";
 import { IssueDetailQuery } from "#api/queries/issue-detail";
 import { assigneeLabels, priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
@@ -47,6 +48,8 @@ export const IssuePanelMessage = UiSchema.TaggedEnum({
   ClickedClose: {},
   Sent: {},
   FailedSend: {},
+  /** Opening an unread Issue's details read it; it stays open either way. */
+  MarkedRead: {},
   MovedFocus: {},
   ClickedRetry: {},
   EnteredHint: { hint: Hint },
@@ -213,17 +216,33 @@ export const IssuePanelNoDeps = Html.component({
       hint: noHover,
     });
 
+    // Showing its details is reading it (ADR 0012). `u` marks it unread
+    // again without closing the panel.
+    const read = $.props.issue.unread
+      ? [
+          MarkRead.make({
+            payload: { issueIds: [$.props.issue.id], unread: false },
+          }).pipe(
+            Command.match({
+              onSuccess: () => Message.MarkedRead(),
+              onFailure: () => Message.MarkedRead(),
+            })
+          ),
+        ]
+      : [];
+
     if ($.props.compose > 0) {
-      return model.run(focusCommentBox);
+      return model.run(...read, focusCommentBox);
     }
 
     return coversScreen()
       ? model.run(
+          ...read,
           HtmlCommand.focus(PanelRoot, () => Message.MovedFocus(), {
             preventScroll: true,
           })
         )
-      : model;
+      : model.run(...read);
   },
   onPropsChange: (props, previous) =>
     props.compose > previous.compose ? Message.RequestedCompose() : undefined,
@@ -256,6 +275,7 @@ export const IssuePanelNoDeps = Html.component({
     ClickedClose: ($) => $.emit(IssuePanelEvents.Closed()),
     Sent: ($) => $.evolve({ draft: "", sending: false }),
     // The draft stays, so sending again is one key away.
+    MarkedRead: ($) => $.model,
     FailedSend: ($) =>
       $.evolve({
         sending: false,
@@ -549,5 +569,6 @@ export const IssuePanelNoDeps = Html.component({
 
 export const IssuePanel = IssuePanelNoDeps.pipe(
   Component.provide(IssueDetailQuery.layer),
-  Component.provide(AddComment.layer)
+  Component.provide(AddComment.layer),
+  Component.provide(MarkRead.layer)
 );

@@ -133,6 +133,11 @@ export const shortcuts = {
     label: "Refresh the Issue from its Provider",
     group: "Focused Issue",
   },
+  markRead: {
+    keys: ["u"],
+    label: "Mark the focused or selected Issues read, or unread",
+    group: "Focused Issue",
+  },
   plan: {
     keys: ["t"],
     label:

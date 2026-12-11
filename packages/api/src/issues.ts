@@ -14,6 +14,7 @@ import {
   ProviderNotFound,
   ProviderRateLimited,
   ProviderUnavailable,
+  ReadIssueIds,
   Source,
   SourceId,
   SourceNotFound,
@@ -22,6 +23,7 @@ import {
 import { Schema } from "effect";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 import { RequireAuth } from "./auth";
 
@@ -68,6 +70,17 @@ export const ListIssuesQuery = Schema.Struct({
 
 export type ListIssuesQuery = typeof ListIssuesQuery.Type;
 
+/**
+ * Marks Issues read or unread: `u` on the focused Issue or the Selection,
+ * or opening its details. Padukan's own data, never sent to a Provider.
+ */
+export const MarkReadPayload = Schema.Struct({
+  issueIds: ReadIssueIds,
+  unread: Schema.Boolean,
+});
+
+export type MarkReadPayload = typeof MarkReadPayload.Type;
+
 /** What the command palette types to find Issues: words of a title or a key. */
 export const SearchIssuesQuery = Schema.Struct({
   q: Schema.Trimmed.pipe(
@@ -89,6 +102,12 @@ export class IssuesApiGroup extends HttpApiGroup.make("issues")
     HttpApiEndpoint.get("search", "/api/issues/search", {
       query: SearchIssuesQuery,
       success: Schema.Array(Issue),
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.post("markRead", "/api/issues/read", {
+      payload: MarkReadPayload,
+      success: HttpApiSchema.NoContent,
     }).middleware(RequireAuth)
   )
   .add(

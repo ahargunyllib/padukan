@@ -29,6 +29,7 @@ import {
 import { ContextMenu } from "effect/ui/kit";
 
 import { FollowSource } from "#api/follow-source";
+import { MarkRead } from "#api/mark-read";
 import { GetDayPlan } from "#api/queries/get-day-plan";
 import { ListConnections } from "#api/queries/list-connections";
 import { ListIssues } from "#api/queries/list-issues";
@@ -138,7 +139,8 @@ import { AppRoute, IssuesRoute } from "#routes";
  * `carryOver` act in Today only. `select` adds the focused Issue to the
  * selection or takes it out; `selectGroup` does so for its whole group.
  * `copyLink` copies the Issue's page in its Provider, and `refresh` reads
- * the Issue from its Provider now.
+ * the Issue from its Provider now. `read` marks the targets read, or unread
+ * when every one is read already; like `plan`, it acts on the selection.
  */
 export const IssueAction = Schema.Literals([
   "select",
@@ -151,6 +153,7 @@ export const IssueAction = Schema.Literals([
   "open",
   "copyLink",
   "refresh",
+  "read",
   "plan",
   "moveUp",
   "moveDown",
@@ -330,6 +333,8 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   CheckedGroup: { group: Schema.String },
   SavedPlan: {},
   FailedPlan: {},
+  MarkedRead: {},
+  FailedRead: {},
   OpenedIssueMenu: { rowId: Schema.NullOr(Schema.String) },
   EnteredHint: { hint: Hint },
   LeftHint: { anchor: Schema.String },
@@ -398,6 +403,7 @@ const filtersOf = (route: IssuesRoute, text: string): IssueFilters =>
     : {
         text,
         values: {
+          read: route.search.read ?? [],
           category: route.search.category ?? [],
           status: route.search.status ?? [],
           priority: route.search.priority ?? [],
@@ -411,6 +417,7 @@ const orUndefined = (values: readonly string[]) =>
 
 const writeFilters = (route: FilteredRoute, filters: IssueFilters) =>
   Router.patchSearch(AppRoute, route, {
+    read: orUndefined(filters.values.read),
     category: orUndefined(filters.values.category),
     status: orUndefined(filters.values.status),
     priority: orUndefined(filters.values.priority),
@@ -1191,6 +1198,27 @@ const settle = (
   };
 };
 
+/**
+ * What `u` makes the targets: read when any of them is unread, else unread
+ * again.
+ */
+const markUnread = (targets: readonly Issue[]) =>
+  !targets.some((issue) => issue.unread);
+
+/** Marks Issues read or unread. The rows change at once. */
+const markReadCommand = (targets: readonly Issue[]) =>
+  MarkRead.make({
+    payload: {
+      issueIds: targets.map((issue) => issue.id),
+      unread: markUnread(targets),
+    },
+  }).pipe(
+    Command.match({
+      onSuccess: () => Message.MarkedRead(),
+      onFailure: () => Message.FailedRead(),
+    })
+  );
+
 /** The plan holds at most this many, which `t` and `⇧T` say when it is full. */
 const fullPlanNotice = `A Day Plan holds at most ${DAY_PLAN_LIMIT} Issues. Take one out first.`;
 
@@ -1355,6 +1383,12 @@ const issueMenuGroups = (options: {
     shortcut: shortcuts.plan,
   };
 
+  const read: IssueMenuItem = {
+    value: "read",
+    label: `Mark${many} ${markUnread(targets) ? "unread" : "read"}`,
+    shortcut: shortcuts.markRead,
+  };
+
   return [
     [
       { value: "detail", label: "Open details", shortcut: shortcuts.detail },
@@ -1377,6 +1411,7 @@ const issueMenuGroups = (options: {
     options.route._tag === "Today"
       ? [
           plan,
+          read,
           {
             value: "moveUp",
             label: "Move up",
@@ -1390,7 +1425,7 @@ const issueMenuGroups = (options: {
             disabled: index === -1 || index >= data.rows.length - 1,
           },
         ]
-      : [plan],
+      : [plan, read],
     [
       {
         value: "open",
@@ -1562,6 +1597,7 @@ const filterIcon = (
       return { _tag: "Priority", priority: option.value };
     }
 
+    case "read":
     case "connection":
     case "source": {
       return undefined;
@@ -2699,6 +2735,18 @@ export const IssuesViewNoDeps = Html.component({
             : $.evolve({ query: "" }).run(writeFilters(filtered, noFilters));
         }
 
+        case "read": {
+          const targets = targetsOf(
+            viewData($.queries, $.props.route, $.model.query, $.props.display),
+            $.model,
+            only
+          );
+
+          return targets.length === 0
+            ? $.model
+            : $.run(markReadCommand(targets));
+        }
+
         case "plan":
         case "moveUp":
         case "moveDown":
@@ -3173,6 +3221,13 @@ export const IssuesViewNoDeps = Html.component({
         notice:
           "Couldn’t save today’s Day Plan. Check your internet connection and try again.",
       }),
+    MarkedRead: ($) => $.model,
+    // The patch has dropped, so the rows are back as they were.
+    FailedRead: ($) =>
+      $.evolve({
+        notice:
+          "Couldn't mark the Issues read or unread. Check your connection and try again.",
+      }),
     // A right click focuses the Issue, so the menu's Actions act on it as
     // their keys do.
     OpenedIssueMenu: ($, { rowId }) => {
@@ -3357,6 +3412,7 @@ export const IssuesViewNoDeps = Html.component({
             { key: "a", message: Message.Requested({ action: "assign" }) },
             { key: "m", message: Message.Requested({ action: "comment" }) },
             { key: "t", message: Message.Requested({ action: "plan" }) },
+            { key: "u", message: Message.Requested({ action: "read" }) },
             ...(props.route._tag === "Today"
               ? [
                   {
@@ -3882,6 +3938,7 @@ export const IssuesView = IssuesViewNoDeps.pipe(
   Component.provide(SetStatus.layer),
   Component.provide(SetAssignee.layer),
   Component.provide(RefreshIssue.layer),
+  Component.provide(MarkRead.layer),
   Component.provide(GetDayPlan.layer),
   Component.provide(SetDayPlan.layer)
 );

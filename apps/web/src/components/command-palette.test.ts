@@ -33,6 +33,7 @@ const bank: Issue = {
   priority: Option.none(),
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
+  unread: false,
 };
 
 const grouping: PalettePage = {

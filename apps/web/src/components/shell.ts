@@ -27,6 +27,7 @@ import { FollowedSourcesNav } from "#components/followed-sources-nav";
 import { IssueReveal, IssueRequest, IssuesView } from "#components/issues-view";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
+import { UnreadCount } from "#components/unread-count";
 import {
   OpenInNewTab,
   RestoreFocus,
@@ -131,6 +132,7 @@ const PaletteCommand = Schema.Literals([
   "open",
   "copyLink",
   "refresh",
+  "read",
   "plan",
   "moveUp",
   "moveDown",
@@ -192,6 +194,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
   fromShortcut("assign", shortcuts.assign, "issues"),
   fromShortcut("comment", shortcuts.comment, "issues"),
   fromShortcut("plan", shortcuts.plan, "issues"),
+  fromShortcut("read", shortcuts.markRead, "issues"),
   fromShortcut("open", shortcuts.open, "issues"),
   fromShortcut("copyLink", shortcuts.copyLink, "issues"),
   fromShortcut("refresh", shortcuts.refresh, "issues"),
@@ -455,6 +458,8 @@ const viewLink = (
     readonly label: string;
     readonly current: boolean;
     readonly shortcut: Shortcut;
+    /** Whether to show how many Issues in My Issues are unread. */
+    readonly unreadCount?: boolean;
   }
 ) =>
   withHint(
@@ -469,7 +474,10 @@ const viewLink = (
       "right"
     ),
     hintEvents
-  ).children(h.span.children(options.label));
+  ).children(
+    h.span.children(options.label),
+    options.unreadCount === true ? UnreadCount(h, {}) : null
+  );
 
 /** My Issues as the User left it, minus a one-off sign-in error. */
 const withoutSignInError = (route: MyIssuesRoute): MyIssuesRoute => {
@@ -881,6 +889,7 @@ export const Shell = Html.component({
                     label: "My Issues",
                     current: h.props.route._tag === "MyIssues",
                     shortcut: shortcuts.goToMyIssues,
+                    unreadCount: true,
                   }),
                   viewLink(h, {
                     href: AppRoute.Today.href({}),

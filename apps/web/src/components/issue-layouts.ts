@@ -188,6 +188,14 @@ const assigneeChip = <M>(
         .children(assigneeLabels[issue.assignee])
     : null;
 
+/**
+ * Marks an Issue someone else changed since the User last read it. The dot
+ * itself is drawn by CSS from `data-unread`; this names it for a screen
+ * reader.
+ */
+const unreadLabel = <M>(h: Html.H<M>, issue: Issue) =>
+  issue.unread ? h.span.class("visually-hidden").children("Unread: ") : null;
+
 /** Marks an Issue that is in today's Day Plan. */
 const plannedChip = <M>(
   h: Html.H<M>,
@@ -327,6 +335,7 @@ const issueList = <M>(
                 "aria-selected": `${props.selected(issue)}`,
                 "data-focused": `${issue.id === props.focused}`,
                 "data-category": issue.status.category,
+                "data-unread": issue.unread ? "" : undefined,
               })
           )
           .on("click", (event) => props.onClick(issue.id, rowClick(event)))
@@ -341,7 +350,7 @@ const issueList = <M>(
             h.span
               .class("issue-title")
               .attr("id", titleId)
-              .children(issue.title),
+              .children(unreadLabel(h, issue), issue.title),
             h.span
               .class("issue-meta")
               .children(
@@ -449,6 +458,7 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                               "aria-selected": `${props.selected(issue)}`,
                               "data-focused": `${issue.id === props.focused}`,
                               "data-category": issue.status.category,
+                              "data-unread": issue.unread ? "" : undefined,
                             })
                         )
                         .on("click", (event) =>
@@ -464,7 +474,9 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                               h.span.class("issue-key").children(issue.key),
                               priorityIcon(h, issue)
                             ),
-                          h.p.class("board-card-title").children(issue.title),
+                          h.p
+                            .class("board-card-title")
+                            .children(unreadLabel(h, issue), issue.title),
                           h.div
                             .class("board-card-meta")
                             .children(

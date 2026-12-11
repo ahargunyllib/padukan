@@ -109,14 +109,32 @@ const issueNode = (workspace: Workspace, issue: FixtureIssue) => {
     state: stateNode(
       team?.states.find((candidate) => candidate.id === issue.stateId)
     ),
+    // `comments(first: 1)`: the newest one.
+    comments: {
+      nodes: newestFirst(issue.comments)
+        .slice(0, 1)
+        .map((comment) => ({
+          createdAt: comment.createdAt,
+          user: { id: comment.userId },
+        })),
+    },
   };
 };
 
-const commentNode = (comment: FixtureIssue["comments"][number]) => ({
+type FakeComment = FixtureIssue["comments"][number];
+
+const newestFirst = (comments: readonly FakeComment[]) =>
+  comments.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+const userName = (workspace: Workspace, id: string) =>
+  [workspace.viewer, ...workspace.others].find((user) => user.id === id)
+    ?.name ?? "Someone";
+
+const commentNode = (workspace: Workspace, comment: FakeComment) => ({
   id: comment.id,
   body: comment.body,
   createdAt: comment.createdAt,
-  user: { name: comment.userName },
+  user: { name: userName(workspace, comment.userId) },
   botActor: null,
   externalUser: null,
 });
@@ -141,6 +159,25 @@ const PullFilter = Schema.Struct({
     )
   ),
   updatedAt: Schema.optional(Schema.Struct({ gt: Schema.String })),
+  /** Changed after a time: updated, or with a newer Comment. */
+  and: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        or: Schema.Array(
+          Schema.Struct({
+            updatedAt: Schema.optional(Schema.Struct({ gt: Schema.String })),
+            comments: Schema.optional(
+              Schema.Struct({
+                some: Schema.Struct({
+                  createdAt: Schema.Struct({ gt: Schema.String }),
+                }),
+              })
+            ),
+          })
+        ),
+      })
+    )
+  ),
   state: Schema.optional(Schema.Struct({ type: Schema.Struct({ nin: Ids }) })),
 });
 
@@ -197,7 +234,19 @@ const matches = (
   filter: PullFilter
 ) => {
   const changed =
-    filter.updatedAt === undefined || issue.updatedAt > filter.updatedAt.gt;
+    (filter.updatedAt === undefined || issue.updatedAt > filter.updatedAt.gt) &&
+    (filter.and ?? []).every((part) =>
+      part.or.some(
+        (branch) =>
+          (branch.updatedAt !== undefined &&
+            issue.updatedAt > branch.updatedAt.gt) ||
+          (branch.comments !== undefined &&
+            issue.comments.some(
+              (comment) =>
+                comment.createdAt > (branch.comments?.some.createdAt.gt ?? "")
+            ))
+      )
+    );
 
   const stateType = teamOf(workspace, issue)?.states.find(
     (state) => state.id === issue.stateId
@@ -320,7 +369,11 @@ const operations = {
             ? null
             : {
                 description: issue.description,
-                comments: { nodes: issue.comments.map(commentNode) },
+                comments: {
+                  nodes: issue.comments.map((comment) =>
+                    commentNode(call.workspace, comment)
+                  ),
+                },
               },
       });
     }),
@@ -389,17 +442,21 @@ const operations = {
         id: crypto.randomUUID(),
         body,
         createdAt,
-        userName: call.workspace.viewer.name,
+        userId: call.workspace.viewer.id,
       };
 
+      // Linear doesn't document that a Comment moves the Issue's
+      // `updatedAt`, so the fake leaves it, and sync must find the Comment.
       call.workspace.issues[at] = {
         ...issue,
         comments: [...issue.comments, comment],
-        updatedAt: createdAt,
       };
 
       return data(call, {
-        commentCreate: { success: true, comment: commentNode(comment) },
+        commentCreate: {
+          success: true,
+          comment: commentNode(call.workspace, comment),
+        },
       });
     }),
 

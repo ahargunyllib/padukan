@@ -1,4 +1,9 @@
-import { CreateIssuePayload, IssueView, SyncResult } from "@padukan/api";
+import {
+  CreateIssuePayload,
+  IssueView,
+  MarkReadPayload,
+  SyncResult,
+} from "@padukan/api";
 import type { User } from "@padukan/domain";
 import {
   AssignTo,
@@ -106,7 +111,7 @@ const ListSources = Tool.make("list_sources", {
 
 const ListIssues = Tool.make("list_issues", {
   description:
-    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId.",
+    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'unread' means someone else changed its Status, assignee or Comments since the User last read it.",
   parameters: Schema.Struct({
     view: IssueView,
     sourceId: SourceId.pipe(Schema.optionalKey),
@@ -143,6 +148,18 @@ const RefreshIssue = Tool.make("refresh_issue", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true);
+
+const SetRead = Tool.make("set_read", {
+  description:
+    "Marks Issues read or unread for the User, as `u` does in Padukan. An Issue is unread when someone else changed its Status, assignee or Comments since the User last read it. Padukan's own data: nothing changes in the Provider. Mark Issues read only when the User has seen them, such as after summarizing them for the User.",
+  parameters: MarkReadPayload,
+  success: Schema.Struct({}),
+  dependencies: [McpUser],
+})
+  .annotate(Tool.Title, "Mark Issues read or unread")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
 
 const ListStatuses = Tool.make("list_statuses", {
   description:
@@ -260,6 +277,7 @@ export const PadukanToolkit = Toolkit.make(
   ListIssues,
   GetIssue,
   RefreshIssue,
+  SetRead,
   ListStatuses,
   SetStatus,
   SetAssignee,
@@ -327,6 +345,13 @@ export const handlers = PadukanToolkit.toLayer(
         const userId = yield* currentUserId;
 
         return { issue: yield* actions.refresh({ userId, id }) };
+      }),
+      set_read: Effect.fn("mcp.setRead")(function* ({ issueIds, unread }) {
+        const userId = yield* currentUserId;
+
+        yield* issues.markRead({ userId, ids: issueIds, unread });
+
+        return {};
       }),
       list_statuses: Effect.fn("mcp.listStatuses")(function* ({ issueId: id }) {
         const userId = yield* currentUserId;

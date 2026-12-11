@@ -59,9 +59,22 @@ export const Issue = Schema.Struct({
   priority: Schema.OptionFromNullOr(Schema.Finite),
   dueOn: Schema.OptionFromNullOr(Schema.String),
   updatedAt: Timestamp,
+  /**
+   * Someone else changed its Status, its assignee or its Comments since the
+   * User last read it. Padukan's own data, never written to a Provider.
+   */
+  unread: Schema.Boolean,
 });
 
 export type Issue = typeof Issue.Type;
+
+/** The most Issues one read-state change takes: a View's Selection. */
+export const READ_LIMIT = 50;
+
+/** The Issues `u` marks read or unread. */
+export const ReadIssueIds = Schema.Array(IssueId).pipe(
+  Schema.check(Schema.isMinLength(1), Schema.isMaxLength(READ_LIMIT))
+);
 
 export const Comment = Schema.Struct({
   externalId: Schema.String,

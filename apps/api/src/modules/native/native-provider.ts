@@ -74,6 +74,8 @@ const toIssue = (row: NativeIssueRow): ProviderIssue => ({
   dueOn: Option.none(),
   updatedAt: row.updatedAt,
   gone: false,
+  // Only the User writes Native Comments, so they never mark it unread.
+  latestComment: Option.none(),
 });
 
 const persistenceDefect =

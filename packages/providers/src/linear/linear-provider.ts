@@ -61,8 +61,11 @@ export const categoryOf = (type: string): StatusCategory => {
 
 // GraphQL documents. Each selects only what Padukan stores or shows.
 
+// \`comments(first: 1)\` is the newest Comment: Linear lists newest first with
+// \`first\`.
 const ISSUE_FIELDS = `id identifier title url updatedAt archivedAt trashed priority dueDate
-team { id } assignee { id } state { id name type position }`;
+team { id } assignee { id } state { id name type position }
+comments(first: 1) { nodes { createdAt user { id } } }`;
 
 const VIEWER_QUERY = `query Viewer { viewer { id name } organization { id name } }`;
 
@@ -130,6 +133,15 @@ const IssueNode = Schema.Struct({
   team: Schema.Struct({ id: Schema.String }),
   assignee: Schema.NullOr(Schema.Struct({ id: Schema.String })),
   state: StateNode,
+  comments: Schema.Struct({
+    nodes: Schema.Array(
+      Schema.Struct({
+        createdAt: Schema.DateTimeUtcFromString,
+        // A bot or an integration has no user.
+        user: Schema.NullOr(Schema.Struct({ id: Schema.String })),
+      })
+    ),
+  }),
 });
 
 const Named = Schema.NullOr(Schema.Struct({ name: Schema.String }));
@@ -241,7 +253,10 @@ const toStatus = (state: typeof StateNode.Type): ProviderStatus => ({
   position: state.position,
 });
 
-const toIssue = (node: typeof IssueNode.Type): ProviderIssue => ({
+const toIssue = (
+  node: typeof IssueNode.Type,
+  identityExternalId: string
+): ProviderIssue => ({
   externalId: node.id,
   sourceExternalId: node.team.id,
   key: node.identifier,
@@ -254,6 +269,13 @@ const toIssue = (node: typeof IssueNode.Type): ProviderIssue => ({
   dueOn: Option.fromNullishOr(node.dueDate),
   updatedAt: node.updatedAt,
   gone: node.archivedAt !== null || node.trashed === true,
+  latestComment: Option.map(
+    Option.fromUndefinedOr(node.comments.nodes[0]),
+    (comment) => ({
+      createdAt: comment.createdAt,
+      byIdentity: comment.user?.id === identityExternalId,
+    })
+  ),
 });
 
 const toComment = (node: typeof CommentNode.Type): ProviderComment => ({
@@ -309,9 +331,12 @@ const errorFromGraphQL = (
 const unreadable = (response: HttpClientResponse.HttpClientResponse) =>
   unavailable(`Linear sent a response Padukan can't read (${response.status})`);
 
-const mutatedIssue = (payload: typeof IssuePayload.Type) =>
+const mutatedIssue = (
+  payload: typeof IssuePayload.Type,
+  identityExternalId: string
+) =>
   payload.success && payload.issue !== null
-    ? Effect.succeed(toIssue(payload.issue))
+    ? Effect.succeed(toIssue(payload.issue, identityExternalId))
     : Effect.fail(unavailable("Linear did not apply the change"));
 
 export interface LinearOptions {
@@ -507,10 +532,23 @@ export const make = (options: LinearOptions) =>
             ...scope,
             state: { type: { nin: ["completed", "canceled", "duplicate"] } },
           }),
-          onSome: (since) => ({
-            ...scope,
-            updatedAt: { gt: DateTime.formatIso(since) },
-          }),
+          // Linear doesn't document whether a new Comment moves `updatedAt`,
+          // so an Issue with a Comment newer than `since` matches too.
+          onSome: (since) => {
+            const after = { gt: DateTime.formatIso(since) };
+
+            return {
+              ...scope,
+              and: [
+                {
+                  or: [
+                    { updatedAt: after },
+                    { comments: { some: { createdAt: after } } },
+                  ],
+                },
+              ],
+            };
+          },
         });
 
         return Effect.map(
@@ -525,7 +563,9 @@ export const make = (options: LinearOptions) =>
             PullData
           ),
           ({ issues }) => ({
-            issues: issues.nodes.map(toIssue),
+            issues: issues.nodes.map((node) =>
+              toIssue(node, connection.identityExternalId)
+            ),
             nextPage: issues.pageInfo.hasNextPage
               ? Option.fromNullishOr(issues.pageInfo.endCursor)
               : Option.none(),
@@ -544,7 +584,7 @@ export const make = (options: LinearOptions) =>
           ({ issue }) =>
             issue === null
               ? Effect.fail(new ProviderNotFound())
-              : Effect.succeed(toIssue(issue))
+              : Effect.succeed(toIssue(issue, connection.identityExternalId))
         ),
 
       statusOptions: (connection, issueExternalId) =>
@@ -594,7 +634,8 @@ export const make = (options: LinearOptions) =>
             { id: issueExternalId, stateId: statusExternalId },
             IssueUpdateData
           ),
-          ({ issueUpdate }) => mutatedIssue(issueUpdate)
+          ({ issueUpdate }) =>
+            mutatedIssue(issueUpdate, connection.identityExternalId)
         ),
 
       setAssignee: (connection, issueExternalId, to) =>
@@ -610,7 +651,8 @@ export const make = (options: LinearOptions) =>
             },
             IssueUpdateData
           ),
-          ({ issueUpdate }) => mutatedIssue(issueUpdate)
+          ({ issueUpdate }) =>
+            mutatedIssue(issueUpdate, connection.identityExternalId)
         ),
 
       addComment: (connection, issueExternalId, body) =>
@@ -641,7 +683,8 @@ export const make = (options: LinearOptions) =>
             },
             CreateIssueData
           ),
-          ({ issueCreate }) => mutatedIssue(issueCreate)
+          ({ issueCreate }) =>
+            mutatedIssue(issueCreate, connection.identityExternalId)
         ),
     };
 

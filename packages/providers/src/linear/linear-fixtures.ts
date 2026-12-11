@@ -28,7 +28,8 @@ export interface FixtureComment {
   readonly id: string;
   readonly body: string;
   readonly createdAt: string;
-  readonly userName: string;
+  /** A `viewer` or `others` id. */
+  readonly userId: string;
 }
 
 export interface FixtureIssue {
@@ -132,13 +133,13 @@ const northwind: FixtureWorkspace = {
           id: "c0000000-0000-4000-8000-000000000101",
           body: "The timeout is set in the queue consumer, not the client.",
           createdAt: "2026-12-08T10:00:00.000Z",
-          userName: "Ade Putri",
+          userId: "a1e1c0de-0000-4000-8000-000000000002",
         },
         {
           id: "c0000000-0000-4000-8000-000000000102",
           body: "Good catch. I'll move it there.",
           createdAt: "2026-12-08T11:30:00.000Z",
-          userName: "Sam Rivera",
+          userId: "a1e1c0de-0000-4000-8000-000000000001",
         },
       ],
     },
@@ -305,7 +306,7 @@ const sideQuest: FixtureWorkspace = {
           id: "c0000000-0000-4000-8000-000000000301",
           body: "Can we skip the done screen?",
           createdAt: "2026-12-09T10:20:00.000Z",
-          userName: "Mia Chen",
+          userId: "b2e2c0de-0000-4000-8000-000000000002",
         },
       ],
     },

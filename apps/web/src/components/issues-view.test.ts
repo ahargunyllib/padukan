@@ -1,3 +1,4 @@
+import { Unauthorized } from "@padukan/api";
 import type { DayPlan, Issue, Status } from "@padukan/domain";
 import {
   ConnectionId,
@@ -17,6 +18,7 @@ import { Menu } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { MarkRead } from "#api/mark-read";
 import { RefreshIssue } from "#api/refresh-issue";
 import { SetAssignee } from "#api/set-assignee";
 import { SetDayPlan } from "#api/set-day-plan";
@@ -50,6 +52,7 @@ const issue = (
   priority: Option.none(),
   dueOn: Option.none(),
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
+  unread: false,
 });
 
 const [one, two, three, four] = [
@@ -90,6 +93,15 @@ const save = (issueIds: readonly IssueId[]) =>
 /** The assignee change a pick should issue, matched by its arguments. */
 const assign = (id: IssueId, assignee: "identity" | "nobody") =>
   SetAssignee.make({ params: { id }, payload: { assignee } }).pipe(
+    Command.match({
+      onSuccess: () => Component.noop,
+      onFailure: () => Component.noop,
+    })
+  );
+
+/** The read-state change `u` should issue, matched by its arguments. */
+const markRead = (issueIds: readonly IssueId[], unread: boolean) =>
+  MarkRead.make({ payload: { issueIds, unread } }).pipe(
     Command.match({
       onSuccess: () => Component.noop,
       onFailure: () => Component.noop,
@@ -766,6 +778,87 @@ describe("Copying a link and refreshing", () => {
             .toHaveText(
               "ENG-1 is gone from its Provider, or you can no longer see it."
             );
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Unread Issues", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+  const unread = { ...one, unread: true };
+  const alsoUnread = { ...three, unread: true };
+
+  it("marks the focused Issue read with u, and a read one unread", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [unread, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(row(/ENG-1/u))
+            .toHaveAttribute("data-unread", "")
+            .expect(row(/ENG-1/u))
+            .toHaveText(/Unread: Issue 1/u)
+            .fireDocument("keydown", { key: "u" })
+            .expectExact(markRead([unread.id], false))
+            .resolve(MarkRead, undefined)
+            .fireDocument("keydown", { key: "j" })
+            .expectExact(HtmlCommand.Focus, HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .fireDocument("keydown", { key: "u" })
+            .expectExact(markRead([four.id], true))
+            .resolve(MarkRead, undefined);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("marks the whole selection read when any of it is unread", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, alsoUnread, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "x" })
+            .fireDocument("keydown", { key: "J", shift: true })
+            .expectExact(HtmlCommand.Focus, HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.Focus, { found: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .fireDocument("keydown", { key: "u" })
+            .expectExact(markRead([one.id, alsoUnread.id], false))
+            .resolve(MarkRead, undefined);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("offers it in the right-click menu, and says so when it fails", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [unread, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .childEmit(Menu, "issue-menu", {
+              _tag: "RequestedOpen",
+              reason: "trigger-press",
+              triggerId: issueRowId(unread.id),
+            })
+            .expect(Locator.text("Mark read"))
+            .toExist()
+            .childEmit(Menu, "issue-menu", { _tag: "Picked", value: "read" })
+            .fail(MarkRead, new Unauthorized())
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText(/Couldn't mark the Issues read or unread/u);
         })
       )
     ).not.toThrow();
