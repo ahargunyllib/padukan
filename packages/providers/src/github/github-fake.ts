@@ -709,6 +709,8 @@ export const layer = (
 
 /** Options for the fake, which needs no real client id or secret. */
 export const fakeOptions = (redirectUri: URL): GitHub.GitHubOptions => ({
+  // Every sample account already has the app installed.
+  appSlug: Option.none(),
   clientId: "fake-client",
   clientSecret: Redacted.make("fake-secret"),
   redirectUri,

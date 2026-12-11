@@ -26,6 +26,7 @@ The planned packages and the call graph are in [docs/architecture.md](docs/archi
 - Name things with the terms in `GLOSSARY.md`: **Connection**, **Credential**, **Identity**, **Source**, **Issue**, **Status**, **Status Category**, **Day Plan**.
 - Every Provider, including Native, goes through the one Provider interface in [docs/architecture.md](docs/architecture.md). A Provider-specific case in a View or an Action is a design bug.
 - Model an absent value as `Option` in Effect code. At a JSON or SQL boundary it stays `null`: use `Schema.OptionFromNullOr`.
+- In the UI, put an action inside the group it acts on, not in a shared header. For example, the Connections page has one section per Provider, and each section holds that Provider's connect button.
 - Check every runtime path against the Cloudflare Free plan limits in [docs/architecture.md](docs/architecture.md), especially 10 ms of CPU per request.
 
 ## Decisions and issues

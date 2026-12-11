@@ -1,5 +1,5 @@
 import { ConnectErrorCode } from "@padukan/api";
-import type { Connection, Issue } from "@padukan/domain";
+import type { Connection, Issue, ProviderId } from "@padukan/domain";
 import { DateTime, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
@@ -10,6 +10,7 @@ import { ListIssues, myIssuesArgs } from "#api/queries/list-issues";
 import {
   accountNames,
   connectableProviders,
+  connectionHints,
   connectHref,
   providerNames,
 } from "#domain/provider";
@@ -61,9 +62,9 @@ const openIssueCount = (
     : null;
 
 /**
- * The Connections page: every connected workspace, each a link to its own
- * page, and the button that connects another. Each workspace is its own
- * Connection.
+ * The Connections page: one section per Provider, each with its own
+ * Connections and the button that connects another. Each Connection links to
+ * its own page.
  */
 export const ConnectionsPageNoDeps = Html.component({
   name: "ConnectionsPage",
@@ -80,120 +81,131 @@ export const ConnectionsPageNoDeps = Html.component({
 }).make({
   init: ($) => ({ notice: initialNotice($.props) }),
   update: {},
-  view: (h, model) =>
-    h.main
+  view: (h, model) => {
+    const row = (connection: Connection) => {
+      const open = openIssueCount(h.queries.issues, connection);
+
+      return h.li
+        .key(connection.id)
+        .class("connection")
+        .attr(
+          "data-highlight",
+          connection.id === h.props.connected ? "" : undefined
+        )
+        .children(
+          h.a
+            .class("connection-link")
+            .attr(
+              "href",
+              AppRoute.Connection.href({ params: { id: connection.id } })
+            )
+            .children(
+              h.span
+                .class("connection-main")
+                .children(
+                  h.span
+                    .class("connection-name")
+                    .children(
+                      h.span
+                        .class("connection-label")
+                        .children(connection.label),
+                      connection.status === "needs_reconnect"
+                        ? h.span
+                            .class("badge badge-warning")
+                            .children("Needs reconnect")
+                        : null
+                    ),
+                  h.span
+                    .class("connection-meta")
+                    .children(
+                      `${connection.displayName} · as ${connection.identityName} · ${lastSynced(connection)}`
+                    )
+                ),
+              open === null
+                ? null
+                : h.span
+                    .class("connection-count")
+                    .children(
+                      open === 1 ? "1 open Issue" : `${open} open Issues`
+                    ),
+              h.span.class("connection-chevron").attr("aria-hidden", "true")
+            )
+        );
+    };
+
+    const group = (provider: ProviderId) =>
+      h.section
+        .key(provider)
+        .class("page-section")
+        .attr("aria-labelledby", `connections-${provider}`)
+        .children(
+          h.div.class("page-section-header").children(
+            h.h2
+              .class("page-section-title")
+              .attr("id", `connections-${provider}`)
+              .children(providerNames[provider]),
+            h.a
+              .class("button")
+              .attrs({ href: connectHref(provider), rel: "external" })
+              .children(`Connect a ${accountNames[provider]}`)
+          ),
+          h.p
+            .class("muted page-section-hint")
+            .children(connectionHints[provider]),
+          AsyncResult.match(h.queries.connections, {
+            onInitial: () => h.p.class("muted").children("Loading…"),
+            onFailure: () => null,
+            onSuccess: ({ value }) => {
+              const own = value.filter(
+                (connection) => connection.provider === provider
+              );
+
+              return own.length === 0
+                ? h.p.class("muted").children("Nothing connected yet.")
+                : h.ul
+                    .class("connection-list")
+                    .attr(
+                      "aria-label",
+                      `${providerNames[provider]} Connections`
+                    )
+                    .children(own.map(row));
+            },
+          })
+        );
+
+    return h.main
       .class("view view-narrow")
       .attr("aria-labelledby", "view-title")
       .children(
-        h.header.class("view-header").children(
-          h.div
-            .class("view-heading")
-            .children(
-              h.h1
-                .class("view-title")
-                .attr("id", "view-title")
-                .children("Connections")
-            ),
-          h.div.class("connect-actions").children(
-            connectableProviders.map((provider, index) =>
-              h.a
-                .key(provider)
-                .class(index === 0 ? "button button-primary" : "button")
-                .attrs({ href: connectHref(provider), rel: "external" })
-                .children(`Connect a ${accountNames[provider]}`)
-            )
-          )
-        ),
+        h.header
+          .class("view-header")
+          .children(
+            h.div
+              .class("view-heading")
+              .children(
+                h.h1
+                  .class("view-title")
+                  .attr("id", "view-title")
+                  .children("Connections")
+              )
+          ),
         h.p
           .class("view-lede")
           .children(
-            "Each Linear workspace and each GitHub account or organization you connect is one Connection. Padukan lists the Issues assigned to you in all of them. Open one to sync, rename or disconnect it."
+            "Padukan lists the Issues assigned to you in every Connection. Open one to sync, rename or disconnect it."
           ),
         model.notice === null
           ? null
           : h.p.class("notice").attr("role", "status").children(model.notice),
-        AsyncResult.match(h.queries.connections, {
-          onInitial: () => h.p.class("muted view-note").children("Loading…"),
-          onFailure: () =>
-            h.p
+        AsyncResult.isFailure(h.queries.connections)
+          ? h.p
               .class("alert")
               .attr("role", "alert")
-              .children("Couldn't load your Connections. Reload to try again."),
-          onSuccess: ({ value }) =>
-            value.length === 0
-              ? h.div
-                  .class("empty")
-                  .children(
-                    h.h2.class("empty-title").children("Nothing connected yet"),
-                    h.p
-                      .class("muted")
-                      .children(
-                        "Connect a Linear workspace or a GitHub account to see the Issues assigned to you. Connect Linear again while signed in to another workspace to add that one too. On GitHub, every account where the Padukan app is installed becomes its own Connection."
-                      )
-                  )
-              : h.ul
-                  .class("connection-list")
-                  .attr("aria-label", "Connections")
-                  .children(
-                    value.map((connection) => {
-                      const open = openIssueCount(h.queries.issues, connection);
-
-                      return h.li
-                        .key(connection.id)
-                        .class("connection")
-                        .attr(
-                          "data-highlight",
-                          connection.id === h.props.connected ? "" : undefined
-                        )
-                        .children(
-                          h.a
-                            .class("connection-link")
-                            .attr(
-                              "href",
-                              AppRoute.Connection.href({
-                                params: { id: connection.id },
-                              })
-                            )
-                            .children(
-                              h.span
-                                .class("connection-main")
-                                .children(
-                                  h.span
-                                    .class("connection-name")
-                                    .children(
-                                      h.span
-                                        .class("connection-label")
-                                        .children(connection.label),
-                                      connection.status === "needs_reconnect"
-                                        ? h.span
-                                            .class("badge badge-warning")
-                                            .children("Needs reconnect")
-                                        : null
-                                    ),
-                                  h.span
-                                    .class("connection-meta")
-                                    .children(
-                                      `${providerNames[connection.provider]} · ${connection.displayName} · as ${connection.identityName} · ${lastSynced(connection)}`
-                                    )
-                                ),
-                              open === null
-                                ? null
-                                : h.span
-                                    .class("connection-count")
-                                    .children(
-                                      open === 1
-                                        ? "1 open Issue"
-                                        : `${open} open Issues`
-                                    ),
-                              h.span
-                                .class("connection-chevron")
-                                .attr("aria-hidden", "true")
-                            )
-                        );
-                    })
-                  ),
-        })
-      ),
+              .children("Couldn't load your Connections. Reload to try again.")
+          : null,
+        connectableProviders.map(group)
+      );
+  },
 });
 
 export const ConnectionsPage = ConnectionsPageNoDeps.pipe(

@@ -1971,8 +1971,7 @@ textarea.input {
 }
 
 .connection-rename,
-.connection-actions,
-.connect-actions {
+.connection-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2042,6 +2041,16 @@ textarea.input {
 
 .page-section-header + * {
   margin-top: 10px;
+}
+
+.page-section-hint {
+  margin: 0 0 10px;
+  font-size: var(--text-sm);
+}
+
+/* A section already sits inside the gutter. */
+.page-section .connection-list {
+  margin: 0;
 }
 
 .stat-list {

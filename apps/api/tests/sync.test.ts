@@ -57,6 +57,7 @@ const run = async (world: World) => {
   const provider: Provider = {
     id: "linear",
     capabilities: { comments: true, create: true, statusModel: "workflow" },
+    installUrl: Option.none(),
     authorizeUrl: unused,
     exchangeCode: unused,
     refresh: unused,

@@ -62,9 +62,13 @@ export const layer = HttpApiBuilder.group(
         },
         (E) =>
           E.pipe(
-            Effect.catchTag("ConnectFailed", ({ code }) =>
-              redirectWithError(code)
-            )
+            Effect.catchTags({
+              ConnectFailed: ({ code }) => redirectWithError(code),
+              // Install the app on an account first. Its Setup URL comes
+              // back to `authorize`, which finishes connecting.
+              NeedsInstall: ({ url }) =>
+                Effect.succeed(HttpServerResponse.redirect(url)),
+            })
           )
       ),
       list: Effect.fn("api.connections.list")(function* () {

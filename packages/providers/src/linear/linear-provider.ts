@@ -418,6 +418,7 @@ export const make = (options: LinearOptions) =>
     const provider: Provider = {
       id: "linear",
       capabilities: { comments: true, create: true, statusModel: "workflow" },
+      installUrl: Option.none(),
 
       authorizeUrl: ({ state, pkce }) =>
         Effect.sync(() => {
