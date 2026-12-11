@@ -4,18 +4,28 @@ import { Command, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
+import { ConnectionPage } from "#components/connection-page";
 import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
 import { IssueAction, IssueRequest, MyIssues } from "#components/my-issues";
 import { SyncDriver } from "#components/sync-driver";
-import { RestoreFocus } from "#domain/browser";
+import { RestoreFocus, SaveDisplay } from "#domain/browser";
+import {
+  Display,
+  Grouping,
+  groupingLabels,
+  Layout,
+  layoutLabels,
+  Ordering,
+  orderingLabels,
+} from "#domain/issue-view";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
 import type { Shortcut } from "#domain/shortcut";
 import { Backdrop } from "#kit/backdrop";
 import { FilterMenu } from "#kit/filter-menu";
 import type { FilterMenuItem } from "#kit/filter-menu";
 import { Keycaps } from "#kit/keycaps";
-import { AppRoute } from "#routes";
+import { AppRoute, MyIssuesRoute } from "#routes";
 
 const Overlay = Schema.Literals(["none", "palette", "help", "create"]);
 
@@ -34,6 +44,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ClickedSignOut: {},
   FailedSignOut: {},
   MovedFocus: {},
+  ChangedDisplay: { display: Display },
+  VisitedMyIssues: { route: MyIssuesRoute },
 });
 
 const HelpDialog = Html.ref("HelpDialog", "section");
@@ -51,6 +63,9 @@ const PaletteCommand = Schema.Literals([
   "status",
   "comment",
   "open",
+  "filter",
+  "search",
+  "clearFilters",
   "goToMyIssues",
   "goToConnections",
   "help",
@@ -88,6 +103,17 @@ const paletteCommands: readonly {
   },
   { value: "open", label: shortcuts.open.label, shortcut: shortcuts.open },
   {
+    value: "filter",
+    label: shortcuts.filter.label,
+    shortcut: shortcuts.filter,
+  },
+  {
+    value: "search",
+    label: shortcuts.search.label,
+    shortcut: shortcuts.search,
+  },
+  { value: "clearFilters", label: "Clear filters", shortcut: undefined },
+  {
     value: "goToMyIssues",
     label: shortcuts.goToMyIssues.label,
     shortcut: shortcuts.goToMyIssues,
@@ -101,12 +127,59 @@ const paletteCommands: readonly {
   { value: "signOut", label: "Sign out", shortcut: undefined },
 ];
 
-const paletteItems = (mod: typeof ModKey.Type): readonly FilterMenuItem[] =>
-  paletteCommands.map(({ value, label, shortcut }) =>
+/**
+ * Display picks in the palette, such as "Group by Priority". Their value
+ * is `layout:board`, `grouping:priority` or `ordering:updated`.
+ */
+const displayCommands: readonly FilterMenuItem[] = [
+  ...Layout.literals.map((layout) => ({
+    value: `layout:${layout}`,
+    label: `Show as ${layoutLabels[layout]}`,
+  })),
+  ...Grouping.literals.map((grouping) => ({
+    value: `grouping:${grouping}`,
+    label:
+      grouping === "none"
+        ? "Turn off grouping"
+        : `Group by ${groupingLabels[grouping]}`,
+  })),
+  ...Ordering.literals.map((ordering) => ({
+    value: `ordering:${ordering}`,
+    label: `Order by ${orderingLabels[ordering]}`,
+  })),
+];
+
+const isLayout = Schema.is(Layout);
+const isGrouping = Schema.is(Grouping);
+const isOrdering = Schema.is(Ordering);
+
+/** The Display a palette pick asks for, or `null` if it isn't one. */
+const displayPick = (value: string, display: Display): Display | null => {
+  const [kind, choice] = value.split(":");
+
+  if (kind === "layout" && isLayout(choice)) {
+    return { ...display, layout: choice };
+  }
+
+  if (kind === "grouping" && isGrouping(choice)) {
+    return { ...display, grouping: choice };
+  }
+
+  if (kind === "ordering" && isOrdering(choice)) {
+    return { ...display, ordering: choice };
+  }
+
+  return null;
+};
+
+const paletteItems = (mod: ModKey): readonly FilterMenuItem[] => [
+  ...paletteCommands.map(({ value, label, shortcut }) =>
     shortcut === undefined
       ? { value, label }
       : { value, label, kbd: formatKeys(shortcut.keys, mod) }
-  );
+  ),
+  ...displayCommands,
+];
 
 const isIssueAction = Schema.is(IssueAction);
 
@@ -141,6 +214,16 @@ const viewLink = <M>(
     .attrs({ href, "aria-current": current ? "page" : undefined })
     .children(h.span.children(label));
 
+/** My Issues as the User left it, minus a one-off sign-in error. */
+const withoutSignInError = (route: MyIssuesRoute): MyIssuesRoute => {
+  const { signInError: _shown, ...search } = route.search;
+
+  return { ...route, search };
+};
+
+const goToMyIssues = (route: MyIssuesRoute) =>
+  AppNavigation.MyIssues.push({ search: route.search }).pipe(Command.asNoop);
+
 const signOut = SignOut.make({}).pipe(
   Command.match({
     onSuccess: () => ShellMessage.PressedClose(),
@@ -155,8 +238,18 @@ const signOut = SignOut.make({}).pipe(
  */
 export const Shell = Html.component({
   name: "Shell",
-  props: Schema.Struct({ route: AppRoute, user: User, mod: ModKey }),
+  props: Schema.Struct({
+    route: AppRoute,
+    user: User,
+    mod: ModKey,
+    /** The Display this browser saved, which My Issues starts with. */
+    display: Display,
+  }),
   model: Schema.Struct({
+    /** How My Issues lays out its Issues. Saved in the browser on change. */
+    display: Display,
+    /** My Issues as last seen, so coming back keeps its filters. */
+    myIssues: MyIssuesRoute,
     overlay: Overlay,
     notice: Schema.NullOr(Schema.String),
     /** A success to confirm, such as a created Issue. */
@@ -168,7 +261,16 @@ export const Shell = Html.component({
   }),
   message: ShellMessage,
 }).make({
-  init: () => ({
+  onPropsChange: (props, previous) =>
+    props.route._tag === "MyIssues" && props.route !== previous.route
+      ? ShellMessage.VisitedMyIssues({ route: props.route })
+      : undefined,
+  init: ($) => ({
+    display: $.props.display,
+    myIssues:
+      $.props.route._tag === "MyIssues"
+        ? withoutSignInError($.props.route)
+        : AppRoute.MyIssues({}),
     overlay: "none" as const,
     notice: null,
     flash: null,
@@ -183,16 +285,11 @@ export const Shell = Html.component({
         overlay: "none",
         lastSourceId: sourceId,
         flash: `Created ${issue.key}: ${issue.title}`,
-      }).run(
-        AppNavigation.MyIssues.push({}).pipe(Command.asNoop),
-        restoreFocus
-      ),
+      }).run(goToMyIssues($.model.myIssues), restoreFocus),
     PressedOpenHelp: ($) => $.evolve({ overlay: "help" }).run(focusHelp),
     PressedClose: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PressedGoToMyIssues: ($) =>
-      $.evolve({ overlay: "none" }).run(
-        AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
-      ),
+      $.evolve({ overlay: "none" }).run(goToMyIssues($.model.myIssues)),
     PressedGoToConnections: ($) =>
       $.evolve({ overlay: "none" }).run(
         AppNavigation.Connections.push({}).pipe(Command.asNoop)
@@ -200,6 +297,13 @@ export const Shell = Html.component({
     ClosedPalette: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PickedPaletteCommand: ($, { value }) => {
       const closed = $.evolve({ overlay: "none" });
+      const display = displayPick(value, $.model.display);
+
+      if (display !== null) {
+        return closed
+          .evolve({ display })
+          .run(SaveDisplay.make({ display }), restoreFocus);
+      }
 
       if (!isPaletteCommand(value)) {
         return closed;
@@ -222,9 +326,7 @@ export const Shell = Html.component({
         }
 
         case "goToMyIssues": {
-          return closed.run(
-            AppNavigation.MyIssues.push({}).pipe(Command.asNoop)
-          );
+          return closed.run(goToMyIssues($.model.myIssues));
         }
 
         case "goToConnections": {
@@ -248,6 +350,10 @@ export const Shell = Html.component({
     },
     ClickedSignOut: ($) => $.run(signOut),
     MovedFocus: ($) => $.model,
+    ChangedDisplay: ($, { display }) =>
+      $.evolve({ display }).run(SaveDisplay.make({ display })),
+    VisitedMyIssues: ($, { route }) =>
+      $.evolve({ myIssues: withoutSignInError(route) }),
     FailedSignOut: ($) =>
       $.evolve({
         notice: "Signing out failed. Check your connection and try again.",
@@ -321,7 +427,7 @@ export const Shell = Html.component({
             .children(
               viewLink(
                 h,
-                AppRoute.MyIssues.href({}),
+                AppRoute.print(model.myIssues),
                 "My Issues",
                 h.props.route._tag === "MyIssues"
               ),
@@ -329,7 +435,8 @@ export const Shell = Html.component({
                 h,
                 AppRoute.Connections.href({}),
                 "Connections",
-                h.props.route._tag === "Connections"
+                h.props.route._tag === "Connections" ||
+                  h.props.route._tag === "Connection"
               )
             ),
           h.div.class("sidebar-footer").children(
@@ -374,12 +481,18 @@ export const Shell = Html.component({
                         .children(model.flash)
                 ),
           AppRoute.match(h.props.route, {
-            MyIssues: () =>
+            MyIssues: (route) =>
               MyIssues(h, {
                 props: {
                   active: model.overlay === "none",
                   mod: h.props.mod,
                   request: model.request,
+                  route,
+                  display: model.display,
+                },
+                onEmit: {
+                  ChangedDisplay: ({ display }) =>
+                    ShellMessage.ChangedDisplay({ display }),
                 },
               }),
             Connections: ({ search }) =>
@@ -388,6 +501,11 @@ export const Shell = Html.component({
                   connected: search.connected ?? null,
                   connectError: search.connectError ?? null,
                 },
+              }),
+            Connection: ({ params }) =>
+              ConnectionPage(h, {
+                key: params.id,
+                props: { id: params.id },
               }),
             NotFound: () =>
               h.main

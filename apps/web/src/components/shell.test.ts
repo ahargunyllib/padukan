@@ -7,6 +7,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { RestoreFocus } from "#domain/browser";
+import { defaultDisplay } from "#domain/issue-view";
 import { FilterMenu, FilterMenuEvents } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 
@@ -22,6 +23,7 @@ const props = {
     updatedAt: "2026-12-11T00:00:00.000Z",
   }),
   mod: "⌘" as const,
+  display: defaultDisplay,
 };
 
 // A Scene step throws when its expectation fails, so a scene that runs

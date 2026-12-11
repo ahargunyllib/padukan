@@ -11,10 +11,13 @@ import { ListSources } from "#api/queries/list-sources";
 import { providerNames } from "#domain/provider";
 import { ModKey, shortcuts } from "#domain/shortcut";
 import { Keycaps } from "#kit/keycaps";
+import { SelectField } from "#kit/select";
+import type { SelectOption } from "#kit/select";
 import { AppRoute } from "#routes";
 
 export const CreateIssueMessage = UiSchema.TaggedEnum({
   ChangedSource: { value: Schema.String },
+  ToggledSource: { open: Schema.Boolean },
   UpdatedTitle: { value: Schema.String },
   UpdatedDescription: { value: Schema.String },
   PressedSubmit: {},
@@ -57,17 +60,40 @@ export const chosenSource = (
   sources.find((source) => source.id === last) ??
   sources[0];
 
-const sourceLabel = (source: Source, connections: readonly Connection[]) => {
-  const connection = connections.find((c) => c.id === source.connectionId);
-
-  const team = Option.match(source.key, {
+const sourceName = (source: Source) =>
+  Option.match(source.key, {
     onNone: () => source.name,
     onSome: (key) => `${source.name} (${key})`,
   });
 
-  return connection === undefined
-    ? team
-    : `${connection.label} · ${providerNames[connection.provider]} · ${team}`;
+/**
+ * Every Source, under its Connection, in the order the Connections were
+ * made. The trigger shows the Connection too, as "Work · Engineering (ENG)".
+ */
+const sourceOptions = (
+  sources: readonly Source[],
+  connections: readonly Connection[]
+): readonly SelectOption[] => {
+  const rank = new Map(connections.map((c, index) => [c.id, index]));
+
+  return sources
+    .toSorted(
+      (x, y) =>
+        (rank.get(x.connectionId) ?? rank.size) -
+          (rank.get(y.connectionId) ?? rank.size) ||
+        x.name.localeCompare(y.name)
+    )
+    .map((source) => {
+      const connection = connections.find((c) => c.id === source.connectionId);
+
+      return connection === undefined
+        ? { value: source.id, label: sourceName(source) }
+        : {
+            value: source.id,
+            label: `${connection.label} · ${sourceName(source)}`,
+            group: `${connection.label} · ${providerNames[connection.provider]}`,
+          };
+    });
 };
 
 /**
@@ -82,6 +108,7 @@ export const CreateIssueDialogNoDeps = Html.component({
   }),
   model: Schema.Struct({
     sourceId: Schema.NullOr(Schema.String),
+    sourceOpen: Schema.Boolean,
     title: Schema.String,
     description: Schema.String,
     creating: Schema.Boolean,
@@ -97,13 +124,16 @@ export const CreateIssueDialogNoDeps = Html.component({
   init: ($) =>
     $.set({
       sourceId: null,
+      sourceOpen: false,
       title: "",
       description: "",
       creating: false,
       error: null,
     }).run(HtmlCommand.focus(TitleInput, () => Message.MovedFocus())),
   update: {
-    ChangedSource: ($, { value }) => $.evolve({ sourceId: value }),
+    ChangedSource: ($, { value }) =>
+      $.evolve({ sourceId: value, sourceOpen: false }),
+    ToggledSource: ($, { open }) => $.evolve({ sourceOpen: open }),
     UpdatedTitle: ($, { value }) => $.evolve({ title: value }),
     UpdatedDescription: ($, { value }) => $.evolve({ description: value }),
     PressedSubmit: ($) => {
@@ -181,22 +211,17 @@ export const CreateIssueDialogNoDeps = Html.component({
                 .children("Connect one first.")
             )
           : null,
-        h.label.class("field").children(
-          h.span.class("field-label").children("Where"),
-          h.select
-            .class("input")
-            .on("change", ({ value }) => Message.ChangedSource({ value }))
-            .children(
-              sources.map((option) =>
-                h.option
-                  .key(option.id)
-                  .attrs({
-                    value: option.id,
-                    selected: option.id === source?.id ? "" : undefined,
-                  })
-                  .children(sourceLabel(option, connections))
-              )
-            )
+        h.div.class("field").children(
+          SelectField(h, {
+            key: "source",
+            label: "Where",
+            open: model.sourceOpen,
+            value: source?.id ?? null,
+            options: sourceOptions(sources, connections),
+            placeholder: "Pick a Source",
+            onOpenChange: (open) => Message.ToggledSource({ open }),
+            onPick: (value) => Message.ChangedSource({ value }),
+          })
         ),
         h.label.class("field").children(
           h.span.class("field-label").children("Title"),

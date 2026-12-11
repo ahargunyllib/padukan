@@ -31,11 +31,18 @@ export const shortcuts = {
   goToMyIssues: { keys: ["g", "i"], label: "Go to My Issues" },
   goToConnections: { keys: ["g", "c"], label: "Go to Connections" },
   move: { keys: ["j", "/", "k"], label: "Move focus down or up" },
+  moveColumn: {
+    keys: ["h", "/", "l"],
+    label: "Move focus to the column on the left or right (Board)",
+  },
   detail: { keys: ["Enter"], label: "Open the detail panel" },
   changeStatus: { keys: ["s"], label: "Change Status" },
   comment: { keys: ["m"], label: "Write a Comment" },
   open: { keys: ["o"], label: "Open in Provider (new tab)" },
   undo: { keys: ["z"], label: "Undo or retry the last Status change" },
+  filter: { keys: ["f"], label: "Filter Issues" },
+  search: { keys: ["/"], label: "Search Issues by title or key" },
+  toggleLayout: { keys: ["v"], label: "Switch between List and Board" },
   close: { keys: ["Esc"], label: "Close the panel or menu" },
   send: { keys: ["mod", "Enter"], label: "Send a Comment or create the Issue" },
 } as const satisfies Record<string, Shortcut>;

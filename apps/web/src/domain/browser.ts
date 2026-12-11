@@ -1,5 +1,7 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { Command, Component } from "effect/ui";
+
+import { defaultDisplay, Display } from "./issue-view.ts";
 
 /** Opens a Provider page in a new tab. */
 export const OpenInNewTab = Command.make(
@@ -59,4 +61,42 @@ export const RestoreFocus = Command.make("web/RestoreFocus", { args: {} }, () =>
 
     return Component.noop;
   })
+);
+
+const DISPLAY_KEY = "padukan.display";
+
+const decodeDisplay = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Display)
+);
+
+/**
+ * The Display this browser used last. Storage can be missing or blocked
+ * (a private window, a test), so anything unreadable gives the default.
+ */
+export const loadDisplay = (storage: Storage | undefined): Display => {
+  try {
+    const saved = storage?.getItem(DISPLAY_KEY);
+
+    return saved === null || saved === undefined
+      ? defaultDisplay
+      : Option.getOrElse(decodeDisplay(saved), () => defaultDisplay);
+  } catch {
+    return defaultDisplay;
+  }
+};
+
+/** Remembers the Display in this browser, so My Issues opens the same way. */
+export const SaveDisplay = Command.make(
+  "web/SaveDisplay",
+  { args: { display: Display } },
+  ({ display }) =>
+    Effect.sync(() => {
+      try {
+        globalThis.localStorage.setItem(DISPLAY_KEY, JSON.stringify(display));
+      } catch {
+        // Blocked storage only costs the next visit its Display.
+      }
+
+      return Component.noop;
+    })
 );

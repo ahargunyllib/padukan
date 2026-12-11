@@ -14,28 +14,30 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `c`, `g i`, `g c`, `j`/`k`, `Enter`, `Esc`, `s`, `m`, `o`, `z`. The rest come with the milestones that add their Views.
+Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g c`, `j`/`k`, `h`/`l`, `Enter`, `Esc`, `s`, `m`, `o`, `z`. The rest come with the milestones that add their Views.
 
 ### Global
 
-| Keys  | Does                               |
-| ----- | ---------------------------------- |
-| `⌘K`  | Command palette                    |
-| `/`   | Search Issues                      |
-| `c`   | Create Issue                       |
-| `?`   | Shortcut help                      |
-| `g i` | Go to My Issues                    |
-| `g u` | Go to Unassigned                   |
-| `g t` | Go to Today                        |
-| `g s` | Go to Sources (follow or unfollow) |
-| `g c` | Go to Connections                  |
-| `f`   | Filter by Connection               |
+| Keys  | Does                                                              |
+| ----- | ----------------------------------------------------------------- |
+| `⌘K`  | Command palette                                                   |
+| `/`   | Search Issues                                                     |
+| `c`   | Create Issue                                                      |
+| `?`   | Shortcut help                                                     |
+| `g i` | Go to My Issues                                                   |
+| `g u` | Go to Unassigned                                                  |
+| `g t` | Go to Today                                                       |
+| `g s` | Go to Sources (follow or unfollow)                                |
+| `g c` | Go to Connections                                                 |
+| `f`   | Filter by Status Category, Status, Priority, Connection or Source |
+| `v`   | Switch between List and Board                                     |
 
 ### On the focused Issue
 
 | Keys                 | Does                                             |
 | -------------------- | ------------------------------------------------ |
 | `j` / `k`, `↓` / `↑` | Move focus                                       |
+| `h` / `l`, `←` / `→` | Move focus to the next column (Board only)       |
 | `Enter`              | Open the detail panel (description and Comments) |
 | `Esc`                | Close the panel or menu                          |
 | `s`                  | Change Status                                    |
@@ -52,6 +54,12 @@ Built so far: `⌘K`, `?`, `c`, `g i`, `g c`, `j`/`k`, `Enter`, `Esc`, `s`, `m`,
 | ----------- | --------------------------------------------------- |
 | `⌥↑` / `⌥↓` | Move the Issue up or down in the Day Plan           |
 | `⇧T`        | Carry over unfinished Issues from the last Day Plan |
+
+### Display and filters
+
+The command palette also holds every display choice: "Show as List", "Show as Board", "Group by …", "Turn off grouping", "Order by …", "Filter" and "Clear filters". The Group and Order pickers in the header open with `Enter` or `Space`, like a menu.
+
+In the filter menu, `Enter` turns a value on or off and keeps the menu open, so several values can be picked in a row. `Esc` closes it.
 
 ## Open questions
 

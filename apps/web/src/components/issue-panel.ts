@@ -2,12 +2,16 @@ import { Issue } from "@padukan/domain";
 import { DateTime, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
+import type { View } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 import { AddComment } from "#api/add-comment";
 import { IssueDetailQuery } from "#api/queries/issue-detail";
+import { priorityIcon } from "#components/issue-layouts";
+import { priorityLabel, priorityValue } from "#domain/issue-view";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
 import { Keycaps } from "#kit/keycaps";
+import { MarkdownText } from "#kit/markdown";
 
 export const IssuePanelMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
@@ -43,6 +47,26 @@ const commentKeys = HtmlKeyboard.shortcuts([
 
 const when = (at: DateTime.Utc) =>
   DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "short" });
+
+/** A due date as the Provider stores it (`YYYY-MM-DD`), in the reader's words. */
+const dueText = (day: string) => {
+  const date = new Date(`${day}T00:00:00`);
+
+  return Number.isNaN(date.getTime())
+    ? day
+    : date.toLocaleDateString(undefined, { dateStyle: "medium" });
+};
+
+/** One row of the panel's properties: a name and its value. */
+const property = <M>(
+  h: Html.H<M>,
+  name: string,
+  value: View.Content<M> | string
+) =>
+  h.div
+    .key(name)
+    .class("issue-property")
+    .children(h.dt.children(name), h.dd.children(value));
 
 /**
  * The detail panel: the focused Issue's description and Comments, read live
@@ -127,8 +151,7 @@ export const IssuePanelNoDeps = Html.component({
               .class("issue-panel-meta")
               .children(
                 h.span.class("issue-key").children(issue.key),
-                h.span.children(h.props.label),
-                h.span.children(issue.status.name)
+                h.span.children(issue.sourceName)
               ),
             h.button
               .class("button button-quiet")
@@ -145,6 +168,48 @@ export const IssuePanelNoDeps = Html.component({
             })
             .children(issue.title)
         ),
+        h.dl.class("issue-properties").children(
+          property(
+            h,
+            "Status",
+            h.span
+              .class("issue-property-status")
+              .attr("data-category", issue.status.category)
+              .children(
+                h.span.class("status-icon").attr("aria-hidden", "true"),
+                issue.status.name
+              )
+          ),
+          property(
+            h,
+            "Priority",
+            h.span
+              .class("priority")
+              .attr("data-priority", priorityValue(issue))
+              .children(
+                priorityIcon(h, issue),
+                priorityLabel(priorityValue(issue))
+              )
+          ),
+          Option.match(issue.dueOn, {
+            onNone: () => null,
+            onSome: (day) =>
+              property(
+                h,
+                "Due",
+                h.time.attr("datetime", day).children(dueText(day))
+              ),
+          }),
+          property(h, "Source", issue.sourceName),
+          property(h, "Connection", h.props.label),
+          property(
+            h,
+            "Updated",
+            h.time
+              .attr("datetime", DateTime.formatIso(issue.updatedAt))
+              .children(when(issue.updatedAt))
+          )
+        ),
         AsyncResult.match(h.queries.detail, {
           onInitial: () => h.p.class("muted").children("Loading…"),
           onFailure: () =>
@@ -155,7 +220,8 @@ export const IssuePanelNoDeps = Html.component({
           onSuccess: ({ value: detail }) => [
             Option.match(detail.description, {
               onNone: () => h.p.class("muted").children("No description."),
-              onSome: (text) => h.div.class("issue-description").children(text),
+              onSome: (text) =>
+                MarkdownText(h, text).class("issue-description"),
             }),
             h.h3
               .class("issue-panel-section")
@@ -185,7 +251,7 @@ export const IssuePanelNoDeps = Html.component({
                               )
                               .children(when(comment.createdAt))
                           ),
-                        h.div.class("comment-body").children(comment.body)
+                        MarkdownText(h, comment.body).class("comment-body")
                       )
                   )
                 ),

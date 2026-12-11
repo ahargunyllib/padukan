@@ -43,6 +43,7 @@
   --cat-backlog: oklch(62% 0.008 165);
   --cat-todo: oklch(52% 0.01 165);
   --cat-progress: oklch(62% 0.15 70);
+  --urgent: oklch(60% 0.18 40);
 
   /* One elevation system: a ring that stands in for a border, plus depth. */
   --shadow-raised:
@@ -114,6 +115,7 @@
     --cat-backlog: oklch(55% 0.006 165);
     --cat-todo: oklch(72% 0.008 165);
     --cat-progress: oklch(78% 0.14 80);
+    --urgent: oklch(70% 0.16 45);
 
     /* Shadows can't be seen on dark surfaces, so depth becomes a ring. */
     --shadow-raised: 0 0 0 1px oklch(100% 0 0 / 0.08);
@@ -359,10 +361,6 @@ textarea.input {
   padding: 8px 10px;
   line-height: 1.5;
   resize: vertical;
-}
-
-select.input {
-  padding-right: 6px;
 }
 
 .field {
@@ -682,9 +680,9 @@ select.input {
 
 .issue-row {
   display: grid;
-  grid-template-columns: 14px 64px minmax(0, 1fr) 96px 168px;
+  grid-template-columns: 14px 14px 64px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   height: var(--row-height);
   padding: 0 var(--gutter);
   cursor: pointer;
@@ -749,20 +747,143 @@ select.input {
 }
 
 .issue-status {
+  width: 96px;
   font-size: var(--text-sm);
 }
 
 .issue-connection {
+  max-width: 168px;
   font-size: var(--text-sm);
 }
 
-/* With the panel open the list is narrow: the panel names the Connection. */
-.issue-layout[data-panel="open"] .issue-row {
-  grid-template-columns: 14px 64px minmax(0, 1fr) 96px;
+.issue-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
 }
 
-.issue-layout[data-panel="open"] .issue-connection {
+.issue-meta .issue-connection {
+  width: 168px;
+}
+
+.issue-due {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* With the panel open the list is narrow: the panel names the Connection. */
+.issue-layout[data-panel="open"] .issue-row .issue-connection {
   display: none;
+}
+
+/*
+ * Priority as three bars, like a signal meter. Urgent is a filled square
+ * with an exclamation mark; no priority is three faint dashes.
+ */
+.priority-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1.5px;
+  width: 14px;
+  height: 14px;
+  padding-bottom: 1px;
+}
+
+.priority-icon > span {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.priority-icon > span:nth-child(1) {
+  height: 5px;
+}
+
+.priority-icon > span:nth-child(2) {
+  height: 8px;
+}
+
+.priority-icon > span:nth-child(3) {
+  height: 11px;
+}
+
+.priority-icon[data-priority="none"] {
+  align-items: center;
+  padding-bottom: 0;
+}
+
+.priority-icon[data-priority="none"] > span {
+  height: 1.5px;
+  background: var(--text-faint);
+}
+
+.priority-icon[data-priority="2"] > span,
+.priority-icon[data-priority="3"] > span:nth-child(-n + 2),
+.priority-icon[data-priority="4"] > span:nth-child(1) {
+  background: var(--text-muted);
+}
+
+.priority-icon[data-priority="1"] {
+  position: relative;
+  border-radius: 3px;
+  background: var(--urgent);
+}
+
+.priority-icon[data-priority="1"] > span {
+  display: none;
+}
+
+.priority-icon[data-priority="1"]::after {
+  content: "!";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.priority {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Show the rest of a long group, a page at a time. */
+.show-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--gutter) 0 calc(var(--gutter) + 48px);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .show-more:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
 }
 
 /* Holds the list's shape while it loads, so nothing jumps. */
@@ -779,6 +900,602 @@ select.input {
 
 .skeleton .status-icon {
   border-color: var(--line-strong);
+}
+
+/* Display: layout, grouping and ordering, at the right of the header */
+
+.display-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.segmented-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: calc(var(--control-height) - 4px);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.segmented-button[aria-pressed="true"] {
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .segmented-button[aria-pressed="false"]:hover {
+    color: var(--text);
+  }
+}
+
+/* Small drawn icons: three lines for a List, three columns for a Board. */
+.layout-icon {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 10px;
+  color: currentcolor;
+}
+
+.layout-icon-list {
+  background:
+    linear-gradient(currentcolor, currentcolor) 0 0 / 100% 2px no-repeat,
+    linear-gradient(currentcolor, currentcolor) 0 50% / 100% 2px no-repeat,
+    linear-gradient(currentcolor, currentcolor) 0 100% / 100% 2px no-repeat;
+}
+
+.layout-icon-board {
+  background:
+    linear-gradient(currentcolor, currentcolor) 0 0 / 3px 100% no-repeat,
+    linear-gradient(currentcolor, currentcolor) 50% 0 / 3px 70% no-repeat,
+    linear-gradient(currentcolor, currentcolor) 100% 0 / 3px 85% no-repeat;
+}
+
+/* Select: a trigger and a popup in the top layer, replacing <select> */
+
+.select {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.select-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.select-trigger:focus-visible {
+  border-color: var(--focus-ring);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus-ring) 25%, transparent);
+}
+
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-value[data-placeholder] {
+  color: var(--text-faint);
+}
+
+/* A chevron drawn with two borders, so it takes the text color. */
+.select-icon {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 3px 0;
+  border-right: 1.5px solid var(--text-faint);
+  border-bottom: 1.5px solid var(--text-faint);
+  transform: rotate(45deg);
+  transition: transform 150ms var(--ease-out);
+}
+
+.select-icon[data-popup-open] {
+  margin: 3px 3px 0 0;
+  transform: rotate(225deg);
+}
+
+/* Inline, as in a toolbar: "Group  Status Category ⌄". */
+.select[data-inline] .select-trigger {
+  width: auto;
+  height: var(--control-height);
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--text-sm);
+}
+
+.select-prefix {
+  color: var(--text-faint);
+}
+
+.select[data-inline] .select-value {
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .select-trigger:hover {
+    border-color: color-mix(in oklch, var(--line-strong) 60%, var(--text));
+  }
+
+  .select[data-inline] .select-trigger:hover {
+    border-color: transparent;
+    background: var(--bg-hover);
+  }
+}
+
+/* The browser styles a popover; the popup draws the surface instead. */
+.select-positioner {
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  z-index: var(--z-overlay);
+}
+
+.select-popup {
+  min-width: max(var(--anchor-width, 0px), 200px);
+  max-width: min(420px, var(--available-width, 420px));
+  max-height: min(360px, var(--available-height, 360px));
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-overlay);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 120ms ease,
+    transform 150ms var(--ease-out);
+}
+
+.select-popup[data-starting-style],
+.select-popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.select-popup:focus-visible {
+  outline: none;
+}
+
+.select-group + .select-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.select-group-label,
+.menu-group {
+  padding: 6px 10px 4px;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.select-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  outline: none;
+}
+
+.select-item[data-highlighted] {
+  background: var(--bg-selected);
+}
+
+.select-item-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A check mark drawn with two borders. */
+.select-check,
+.menu-check[data-checked]::after {
+  flex: none;
+  width: 5px;
+  height: 9px;
+  margin: 0 3px 3px 0;
+  border-right: 2px solid var(--accent-text);
+  border-bottom: 2px solid var(--accent-text);
+  transform: rotate(45deg);
+}
+
+.menu-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+.menu-check[data-checked] {
+  box-shadow: inset 0 0 0 1.5px var(--accent-text);
+}
+
+.menu-check[data-checked]::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin: 0 0 2px;
+  border-width: 0 1.5px 1.5px 0;
+}
+
+/* Toolbar: search and filters, under the header */
+
+.view-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--gutter) 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: min(280px, 100%);
+}
+
+.search-icon {
+  position: absolute;
+  left: 10px;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.search-icon::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 5px;
+  height: 1.5px;
+  background: var(--text-faint);
+  transform: rotate(45deg);
+}
+
+.search-input {
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 32px 0 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  transition: border-color 120ms ease;
+}
+
+.search-input::placeholder {
+  color: var(--text-faint);
+}
+
+.search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-input:focus-visible {
+  border-color: var(--focus-ring);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus-ring) 25%, transparent);
+}
+
+.search-kbd,
+.search-clear {
+  position: absolute;
+  right: 6px;
+}
+
+.search-input:focus-visible ~ .search-kbd {
+  display: none;
+}
+
+/* A cross drawn with two bars. */
+.search-clear,
+.filter-chip-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.search-clear::before,
+.filter-chip-remove::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 10px;
+  height: 1.5px;
+  background: currentcolor;
+  transform: rotate(45deg);
+}
+
+.search-clear::after,
+.filter-chip-remove::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 10px;
+  height: 1.5px;
+  background: currentcolor;
+  transform: rotate(-45deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .search-clear:hover,
+  .filter-chip-remove:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+}
+
+.toolbar-button {
+  height: var(--control-height);
+  padding: 0 8px;
+  font-size: var(--text-sm);
+}
+
+/* A funnel: three lines, each shorter than the one above. */
+.filter-icon {
+  width: 12px;
+  height: 10px;
+  background:
+    linear-gradient(currentcolor, currentcolor) 50% 0 / 100% 1.5px no-repeat,
+    linear-gradient(currentcolor, currentcolor) 50% 50% / 66% 1.5px no-repeat,
+    linear-gradient(currentcolor, currentcolor) 50% 100% / 30% 1.5px no-repeat;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 26px;
+  padding-right: 3px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+  font-size: var(--text-sm);
+}
+
+.filter-chip-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 9px;
+  border: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.filter-chip-field {
+  color: var(--text-muted);
+}
+
+.filter-chip-values {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Board: a column per group, a card per Issue */
+
+.board {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 60vh;
+  padding: 16px var(--gutter);
+  overflow-x: auto;
+  scroll-padding-inline: var(--gutter);
+}
+
+.board-column {
+  display: flex;
+  flex: 0 0 288px;
+  flex-direction: column;
+  max-width: 85vw;
+  border-radius: var(--radius-lg);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.board-column-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.board-column-title .group-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-column-title .count {
+  font-weight: var(--weight-regular);
+}
+
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0 6px 6px;
+  list-style: none;
+}
+
+.board-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+  cursor: pointer;
+  scroll-margin: 12px;
+  transition: box-shadow 120ms ease;
+}
+
+.board-card[aria-selected="true"] {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 1px 2px oklch(20% 0.01 165 / 0.08);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .board-card:hover {
+    box-shadow:
+      0 0 0 1px var(--line-strong),
+      0 2px 6px oklch(20% 0.01 165 / 0.08);
+  }
+
+  .board-card[aria-selected="true"]:hover {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 2px 6px oklch(20% 0.01 165 / 0.08);
+  }
+}
+
+.board-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-card-title {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.board-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.board-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.board-card-status .status-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.board-card .issue-connection {
+  max-width: 100%;
+}
+
+.board-empty {
+  padding: 18px 8px;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.board-column .show-more {
+  padding: 0 12px;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* A Board needs the width, so the panel lays over it instead. */
+.view[data-layout="board"] .issue-layout[data-panel="open"] {
+  display: block;
+}
+
+.view[data-layout="board"] .issue-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: min(520px, 100%);
+  box-shadow: var(--shadow-overlay);
 }
 
 /* Detail panel */
@@ -852,12 +1569,178 @@ select.input {
   }
 }
 
-.issue-description,
-.comment-body {
+/* Markdown from a Provider: a description or a Comment. */
+.markdown {
   max-width: 68ch;
   line-height: 1.55;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :where(p, ul, ol, blockquote, pre, table, hr) {
+  margin: 0 0 10px;
+}
+
+.markdown :where(h1, h2, h3, h4, h5, h6) {
+  margin: 18px 0 6px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+}
+
+.markdown h1 {
+  font-size: var(--text-xl);
+}
+
+.markdown h2 {
+  font-size: var(--text-lg);
+}
+
+.markdown :where(h3, h4, h5, h6) {
+  font-size: var(--text-md);
+}
+
+.markdown :where(ul, ol) {
+  padding-left: 22px;
+}
+
+.markdown li + li,
+.markdown li > :where(ul, ol) {
+  margin-top: 3px;
+}
+
+.markdown li > :where(ul, ol, p) {
+  margin-bottom: 0;
+}
+
+/* A task list item: its checkbox stands in for the bullet. */
+.markdown li:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: -20px;
+  list-style: none;
+}
+
+.markdown li > input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  transform: translateY(2px);
+  accent-color: var(--accent);
+}
+
+.markdown li:has(> input[type="checkbox"]) > p {
+  margin: 0;
+}
+
+.markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--text-muted);
+}
+
+.markdown code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.markdown pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line);
+  line-height: 1.5;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.markdown img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+}
+
+.markdown hr {
+  height: 1px;
+  border: 0;
+  background: var(--line);
+}
+
+.markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.markdown :where(th, td) {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+}
+
+.markdown th {
+  background: var(--bg-inset);
+  font-weight: var(--weight-semibold);
+}
+
+/* Properties: what the Provider says about the Issue. */
+.issue-properties {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.issue-property {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 26px;
+  font-size: var(--text-sm);
+}
+
+.issue-property dt {
+  color: var(--text-muted);
+}
+
+.issue-property dd {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issue-property-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .issue-panel-section {
@@ -928,24 +1811,38 @@ select.input {
 }
 
 .connection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  min-height: 64px;
-  padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
 
 .connection[data-highlight] {
   box-shadow: inset 2px 0 0 var(--accent);
-  padding-left: 12px;
 }
 
-/* Wide enough that on a phone the actions wrap below instead of squeezing it. */
+/* The whole row opens the Connection's page. */
+.connection-link {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+  padding: 12px 8px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+
+.connection[data-highlight] .connection-link {
+  padding-left: 14px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .connection-link:hover {
+    background: var(--bg-hover);
+  }
+}
+
 .connection-main {
   display: grid;
-  flex: 1 1 280px;
+  flex: 1;
   gap: 2px;
   min-width: 0;
 }
@@ -966,6 +1863,70 @@ select.input {
   font-size: var(--text-sm);
 }
 
+.connection-count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A chevron that says "opens a page". */
+.connection-chevron {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-top: 1.5px solid var(--text-faint);
+  border-right: 1.5px solid var(--text-faint);
+  transform: rotate(45deg);
+}
+
+/* One Connection's page */
+
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -6px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .breadcrumb:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+}
+
+.connection-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.connection-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 36px;
+}
+
+.connection-title {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: var(--text-xl);
+}
+
 .connection-rename,
 .connection-actions {
   display: flex;
@@ -984,9 +1945,157 @@ select.input {
   max-width: 320px;
 }
 
-.connection-confirm {
-  margin-right: 6px;
+.connection-page > .notice,
+.confirm {
+  margin: 0 var(--gutter) 16px;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+}
+
+.confirm p {
+  margin: 0;
+  color: var(--danger-text);
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.page-section {
+  margin: 0 var(--gutter) 28px;
+}
+
+.page-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.page-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.page-section-header .page-section-title {
+  margin-bottom: 0;
+}
+
+.page-section-header + * {
+  margin-top: 10px;
+}
+
+.stat-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stat {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+  color: inherit;
+  text-decoration: none;
+  transition: box-shadow 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .stat:hover {
+    box-shadow:
+      0 0 0 1px var(--line-strong),
+      0 2px 6px oklch(20% 0.01 165 / 0.08);
+  }
+}
+
+.stat-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.stat-value {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.facts {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.fact dt {
+  color: var(--text-muted);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.source-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .source-row:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.source-count {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .badge {
@@ -1242,12 +2351,24 @@ select.input {
     height: 44px;
   }
 
+  .select-trigger,
+  .select-item,
+  .search-input,
+  .segmented-button {
+    min-height: 44px;
+  }
+
+  .search-input {
+    font-size: 16px;
+  }
+
   .link-button {
     min-height: 44px;
   }
 
   /* Keycaps teach shortcuts; a phone has no keyboard to use them on. */
   .button kbd,
+  .search-kbd,
   .sidebar-button kbd,
   .menu-item kbd,
   .menu-number,
@@ -1309,23 +2430,49 @@ select.input {
 
   /* The title is what people scan; the panel names the rest. */
   .issue-row {
-    grid-template-columns: 14px minmax(0, 1fr);
+    grid-template-columns: 14px 14px minmax(0, 1fr);
   }
 
   .issue-row .issue-key,
-  .issue-row .issue-status,
-  .issue-row .issue-connection {
+  .issue-row .issue-meta {
     display: none;
+  }
+
+  .view-header {
+    align-items: flex-start;
+  }
+
+  .display-controls {
+    width: 100%;
+  }
+
+  .search {
+    width: 100%;
+  }
+
+  .search-kbd {
+    display: none;
+  }
+
+  .show-more {
+    padding-left: var(--gutter);
+  }
+
+  .fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 
   .issue-layout[data-panel="open"] {
     display: block;
   }
 
-  .issue-panel {
+  .issue-panel,
+  .view[data-layout="board"] .issue-panel {
     position: fixed;
     inset: 0;
     z-index: var(--z-overlay);
+    width: auto;
     border-left: 0;
   }
 
