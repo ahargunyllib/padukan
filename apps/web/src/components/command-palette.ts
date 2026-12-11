@@ -1,13 +1,15 @@
 import type { Source } from "@padukan/domain";
-import { Issue } from "@padukan/domain";
+import { Issue, SavedView } from "@padukan/domain";
 import { Effect, Function, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlKeyboard } from "effect/ui/html";
 
+import { ListSavedViews } from "#api/queries/list-saved-views";
 import { ListSources } from "#api/queries/list-sources";
 import { SearchIssues } from "#api/queries/search-issues";
 import { loadRecentIssues } from "#domain/recent-issues";
+import { savedViewBaseLabel } from "#domain/saved-view";
 import { FilterMenu, FilterMenuItem, filterItems } from "#kit/filter-menu";
 
 /** Typed text shorter than this finds commands only. */
@@ -26,6 +28,14 @@ export const SOURCE_PREFIX = "source:";
 
 /** The page the palette builds itself, from the User's Sources. */
 export const SOURCES_PAGE = "sources";
+
+/** A pick that opens a Saved View: `view:<id>`. */
+const SAVED_VIEW_PREFIX = "view:";
+
+/** A pick on the Delete Saved View page: `deleteView:<id>`. */
+const DELETE_VIEW_PREFIX = "deleteView:";
+
+const DELETE_VIEWS_PAGE = "deleteSavedView";
 
 /**
  * A page of the palette, opened by the command `page:<id>`, such as
@@ -84,6 +94,52 @@ export const sourcesPage = (sources: readonly Source[]): PalettePage => ({
       hint: source.followed ? "Followed" : undefined,
       group: "Go to",
     })),
+  selected: null,
+});
+
+/**
+ * Each Saved View under Go to, after the other pages, and "Delete Saved
+ * View…" after the General commands. With no Saved View, the commands as
+ * they are.
+ */
+export const withSavedViews = (
+  commands: readonly FilterMenuItem[],
+  views: readonly SavedView[],
+  sources: readonly Source[]
+): readonly FilterMenuItem[] => {
+  if (views.length === 0) {
+    return commands;
+  }
+
+  const goTo = commands.findLastIndex((command) => command.group === "Go to");
+  const at = goTo === -1 ? commands.length : goTo + 1;
+
+  return [
+    ...commands.slice(0, at),
+    ...views.map((view) => ({
+      value: `${SAVED_VIEW_PREFIX}${view.id}`,
+      label: `Go to ${view.name}`,
+      hint: savedViewBaseLabel(view, sources),
+      group: "Go to",
+    })),
+    ...commands.slice(at),
+    {
+      value: `${PAGE_PREFIX}${DELETE_VIEWS_PAGE}`,
+      label: "Delete Saved View…",
+      group: "General",
+    },
+  ];
+};
+
+/** The Delete Saved View page: one item per Saved View. */
+export const deleteViewsPage = (views: readonly SavedView[]): PalettePage => ({
+  id: DELETE_VIEWS_PAGE,
+  title: "Delete Saved View",
+  items: views.map((view) => ({
+    value: `${DELETE_VIEW_PREFIX}${view.id}`,
+    label: view.name,
+    group: "General",
+  })),
   selected: null,
 });
 
@@ -154,6 +210,10 @@ export const CommandPaletteEvents = UiSchema.TaggedEnum({
   Picked: { value: Schema.String },
   /** A found Issue. */
   PickedIssue: { issue: Issue },
+  /** A Saved View to open. */
+  PickedSavedView: { view: SavedView },
+  /** A Saved View to delete, from the Delete Saved View page. */
+  PickedDeleteSavedView: { view: SavedView },
   Closed: {},
 });
 
@@ -207,6 +267,7 @@ export const CommandPaletteNoDeps = Html.component({
       debounce: SEARCH_DEBOUNCE,
     },
     sources: { query: ListSources, args: () => ({}) },
+    views: { query: ListSavedViews, args: () => ({}) },
   },
 }).make({
   init: ($) =>
@@ -217,6 +278,24 @@ export const CommandPaletteNoDeps = Html.component({
     Picked: ($, { value }) => {
       if (value.startsWith(PAGE_PREFIX)) {
         return $.evolve({ page: value.slice(PAGE_PREFIX.length), filter: "" });
+      }
+
+      const views = AsyncResult.isSuccess($.queries.views)
+        ? $.queries.views.value
+        : [];
+
+      const view = views.find(
+        (candidate) =>
+          value === `${SAVED_VIEW_PREFIX}${candidate.id}` ||
+          value === `${DELETE_VIEW_PREFIX}${candidate.id}`
+      );
+
+      if (view !== undefined) {
+        return $.emit(
+          value.startsWith(SAVED_VIEW_PREFIX)
+            ? CommandPaletteEvents.PickedSavedView({ view })
+            : CommandPaletteEvents.PickedDeleteSavedView({ view })
+        );
       }
 
       if (!value.startsWith(ISSUE_PREFIX)) {
@@ -243,10 +322,19 @@ export const CommandPaletteNoDeps = Html.component({
   view: (h, model) => {
     const { matches, sources } = h.queries;
 
+    const sourceList = AsyncResult.isSuccess(sources) ? sources.value : [];
+
+    const views = AsyncResult.isSuccess(h.queries.views)
+      ? h.queries.views.value
+      : [];
+
     const pages = [
       ...h.props.pages,
-      sourcesPage(AsyncResult.isSuccess(sources) ? sources.value : []),
+      sourcesPage(sourceList),
+      deleteViewsPage(views),
     ];
+
+    const commands = withSavedViews(h.props.commands, views, sourceList);
 
     const page =
       model.page === null
@@ -298,7 +386,7 @@ export const CommandPaletteNoDeps = Html.component({
 
     const items = [
       ...recentItems(model.recent, model.filter),
-      ...topItems(h.props.commands, pages, model.filter),
+      ...topItems(commands, pages, model.filter),
       ...found,
     ];
 
@@ -333,5 +421,6 @@ export const CommandPaletteNoDeps = Html.component({
 
 export const CommandPalette = CommandPaletteNoDeps.pipe(
   Component.provide(SearchIssues.layer),
+  Component.provide(ListSavedViews.layer),
   Component.provide(ListSources.layer)
 );

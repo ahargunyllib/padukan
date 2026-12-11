@@ -9,6 +9,7 @@ import * as RequireAuth from "./modules/auth/http/require-auth";
 import * as ConnectionsHandler from "./modules/connections/http/handler";
 import * as DayPlansHandler from "./modules/day-plans/http/handler";
 import * as IssuesHandler from "./modules/issues/http/handler";
+import * as SavedViewsHandler from "./modules/saved-views/http/handler";
 import * as RequestValidation from "./request-validation";
 
 const SystemApiGroupHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
@@ -25,6 +26,7 @@ export const layer = HttpApiBuilder.layer(Api).pipe(
     IssuesHandler.layer,
     DayPlansHandler.layer,
     AccessTokensHandler.layer,
+    SavedViewsHandler.layer,
   ]),
   Layer.provide([RequireAuth.layer, RequestValidation.layer])
 );

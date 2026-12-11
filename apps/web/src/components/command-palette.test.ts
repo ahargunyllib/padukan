@@ -1,5 +1,11 @@
-import type { Issue, Source } from "@padukan/domain";
-import { ConnectionId, IssueId, SourceId } from "@padukan/domain";
+import type { Issue, SavedView, Source } from "@padukan/domain";
+import {
+  ConnectionId,
+  IssueId,
+  SavedViewId,
+  SavedViewName,
+  SourceId,
+} from "@padukan/domain";
 import { Cause, DateTime, Effect, Option } from "effect";
 import type { Scope } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -13,6 +19,7 @@ import {
   CommandPaletteEvents,
   CommandPaletteMessage,
   CommandPaletteNoDeps,
+  deleteViewsPage,
   issueItem,
   LoadRecent,
   recentItems,
@@ -20,6 +27,7 @@ import {
   sourcesEmptyText,
   sourcesPage,
   topItems,
+  withSavedViews,
 } from "./command-palette.ts";
 import type { PalettePage } from "./command-palette.ts";
 
@@ -116,6 +124,44 @@ describe(recentItems, () => {
   });
 });
 
+const urgent: SavedView = {
+  id: SavedViewId.make("00000000-0000-4000-8000-000000000301"),
+  name: SavedViewName.make("Urgent"),
+  base: "mine",
+  sourceId: Option.none(),
+  filters: {
+    read: [],
+    category: [],
+    status: [],
+    priority: ["urgent"],
+    connection: [],
+    source: [],
+  },
+  search: "",
+};
+
+describe(withSavedViews, () => {
+  const goTo = [
+    { value: "goToToday", label: "Go to Today", group: "Go to" },
+    { value: "help", label: "Keyboard shortcuts", group: "General" },
+  ];
+
+  it("lists each Saved View after the other Go to commands, and offers to delete one", () => {
+    expect(
+      withSavedViews(goTo, [urgent], []).map((item) => [item.label, item.hint])
+    ).toStrictEqual([
+      ["Go to Today", undefined],
+      ["Go to Urgent", "My Issues"],
+      ["Keyboard shortcuts", undefined],
+      ["Delete Saved View…", undefined],
+    ]);
+    expect(withSavedViews(goTo, [], [])).toBe(goTo);
+    expect(
+      deleteViewsPage([urgent]).items.map((item) => item.label)
+    ).toStrictEqual(["Urgent"]);
+  });
+});
+
 describe(sourcesPage, () => {
   it("lists Followed Sources first", () => {
     expect(
@@ -152,6 +198,7 @@ describe(CommandPaletteNoDeps, () => {
             CommandPaletteMessage.LoadedRecent({ issues: [] })
           )
             .loaded("sources", [])
+            .loaded("views", [])
             .childEmit(
               FilterMenu,
               "palette",
@@ -186,6 +233,7 @@ describe(CommandPaletteNoDeps, () => {
             CommandPaletteMessage.LoadedRecent({ issues: [] })
           )
             .loaded("sources", [])
+            .loaded("views", [])
             .childEmit(
               FilterMenu,
               "palette",
@@ -219,12 +267,49 @@ describe(CommandPaletteNoDeps, () => {
             CommandPaletteMessage.LoadedRecent({ issues: [bank] })
           )
             .loaded("sources", [])
+            .loaded("views", [])
             .childEmit(
               FilterMenu,
               "palette",
               FilterMenuEvents.Picked({ value: `issue:${bank.id}` })
             )
             .emitted(CommandPaletteEvents.PickedIssue({ issue: bank }));
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("opens a Saved View and deletes one from its page", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(CommandPaletteNoDeps, props);
+
+          s.resolve(
+            LoadRecent,
+            CommandPaletteMessage.LoadedRecent({ issues: [] })
+          )
+            .loaded("sources", [])
+            .loaded("views", [urgent])
+            .childEmit(
+              FilterMenu,
+              "palette",
+              FilterMenuEvents.Picked({ value: `view:${urgent.id}` })
+            )
+            .emitted(CommandPaletteEvents.PickedSavedView({ view: urgent }))
+            .childEmit(
+              FilterMenu,
+              "palette",
+              FilterMenuEvents.Picked({ value: "page:deleteSavedView" })
+            )
+            .childEmit(
+              FilterMenu,
+              "palette-deleteSavedView",
+              FilterMenuEvents.Picked({ value: `deleteView:${urgent.id}` })
+            )
+            .emitted(
+              CommandPaletteEvents.PickedDeleteSavedView({ view: urgent })
+            );
         })
       )
     ).not.toThrow();

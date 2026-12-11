@@ -105,9 +105,9 @@ Rest the mouse on an Issue for a moment to see a preview card: its whole title, 
 `⌘K` opens the palette from anywhere, even from a text field. It lists its commands in groups:
 
 - **Focused Issue**: the Actions on the focused Issue or the Selection. They show only in an Issues View, and "Move up", "Move down", "Carry over", "Plan every Issue due today or overdue" and "Wrap up the day" only in Today.
-- **View**: filter, search, clear filters, "Show as List", "Show as Board", "Group by…", "Order by…", collapse the focused Issue's group and "Expand all groups". They show only in a View that filters, which is every Issues View but Today.
-- **Go to**: every page, with its `g` shortcut, and "Go to Source…".
-- **General**: create an Issue, shortcut help and sign out.
+- **View**: filter, search, clear filters, "Save View…", "Show as Board", "Group by…", "Order by…", collapse the focused Issue's group and "Expand all groups". They show only in a View that filters, which is every Issues View but Today.
+- **Go to**: every page, with its `g` shortcut, "Go to Source…" and "Go to <name>" for each Saved View.
+- **General**: create an Issue, "Delete Saved View…", shortcut help and sign out.
 
 A command that ends in "…" opens a page of choices in the palette: "Group by…" lists the groupings and opens on the current one, "Order by…" lists the orderings, and "Go to Source…" lists every Source, Followed Sources first. The page's name shows above the input. `Backspace` in the empty input goes back to the commands, and `Esc` closes the palette. Typing in the commands also finds what the pages hold, so "group prio" finds "Group by Priority" without opening the page.
 
@@ -126,3 +126,5 @@ The command palette also holds every display choice: "Show as List", "Show as Bo
 In a grouped List, each group's title is a button: click it, or `Tab` to it and press `Enter`, to collapse the group or open it again. `-` collapses the focused Issue's group. A collapsed group still shows its count, and `j`/`k` pass over its Issues, so focus moves to the next group and the group's Issues leave the Selection. Collapsed groups are part of the Display. A Board keeps every column open.
 
 In the filter menu, `Enter` turns a value on or off and keeps the menu open, so several values can be picked in a row. `Esc` closes it.
+
+"Save View", beside "Clear filters", or "Save View…" in the palette, names the filtered or searched View and keeps it as a Saved View. The dialog opens on the name, which `Enter` saves. Saved Views show in the sidebar under "Saved Views", where × deletes one, and in the palette. My Issues, Unassigned and a Source's View can be saved, once they have a Filter or a search.

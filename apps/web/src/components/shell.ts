@@ -1,4 +1,4 @@
-import { Issue, PlanDate, SourceId, User } from "@padukan/domain";
+import { Issue, PlanDate, SavedView, SourceId, User } from "@padukan/domain";
 import { Effect, Option, Schema, Stream } from "effect";
 import {
   Command,
@@ -11,6 +11,7 @@ import {
 } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
+import { DeleteSavedView } from "#api/saved-views";
 import { SignOut } from "#api/sign-out";
 import { AccessTokensPage } from "#components/access-tokens-page";
 import {
@@ -25,6 +26,7 @@ import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
 import { FollowedSourcesNav } from "#components/followed-sources-nav";
 import { IssueReveal, IssueRequest, IssuesView } from "#components/issues-view";
+import { SavedViewsNav } from "#components/saved-views-nav";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
 import { UnreadCount } from "#components/unread-count";
@@ -44,6 +46,7 @@ import {
   Ordering,
   orderingLabels,
 } from "#domain/issue-view";
+import { savedViewRoute } from "#domain/saved-view";
 import {
   formatKeys,
   ModKey,
@@ -93,6 +96,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   CreatedIssue: { issue: Issue, sourceId: Schema.String },
   PickedPaletteCommand: { value: Schema.String },
   PickedPaletteIssue: { issue: Issue },
+  PickedSavedView: { view: SavedView },
+  PickedDeleteSavedView: { view: SavedView },
+  DeletedSavedView: { name: Schema.String },
+  FailedDeleteSavedView: { name: Schema.String },
   ClosedPalette: {},
   ClickedSignOut: {},
   FailedSignOut: {},
@@ -143,6 +150,7 @@ const PaletteCommand = Schema.Literals([
   "carryOver",
   "planDue",
   "wrapUp",
+  "saveView",
   "filter",
   "search",
   "clearFilters",
@@ -221,6 +229,13 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
   {
     value: "clearFilters",
     label: "Clear filters",
+    shortcut: undefined,
+    group: VIEW_GROUP,
+    scope: "filtered",
+  },
+  {
+    value: "saveView",
+    label: "Save View…",
     shortcut: undefined,
     group: VIEW_GROUP,
     scope: "filtered",
@@ -513,6 +528,44 @@ const goToSnoozed = AppNavigation.Snoozed.push({}).pipe(Command.asNoop);
 
 const goToNeedsReply = AppNavigation.NeedsReply.push({}).pipe(Command.asNoop);
 
+/** Opens a Saved View: its built-in View with its Filter and search. */
+const goToSavedView = (view: SavedView) => {
+  const route = savedViewRoute(view);
+
+  switch (route._tag) {
+    case "MyIssues": {
+      return AppNavigation.MyIssues.push({ search: route.search }).pipe(
+        Command.asNoop
+      );
+    }
+
+    case "Unassigned": {
+      return AppNavigation.Unassigned.push({ search: route.search }).pipe(
+        Command.asNoop
+      );
+    }
+
+    case "Source": {
+      return AppNavigation.Source.push({
+        params: route.params,
+        search: route.search,
+      }).pipe(Command.asNoop);
+    }
+
+    default: {
+      return route satisfies never;
+    }
+  }
+};
+
+const deleteSavedView = (view: SavedView) =>
+  DeleteSavedView.make({ params: { id: view.id } }).pipe(
+    Command.match({
+      onSuccess: () => ShellMessage.DeletedSavedView({ name: view.name }),
+      onFailure: () => ShellMessage.FailedDeleteSavedView({ name: view.name }),
+    })
+  );
+
 const goToMcp = AppNavigation.AccessTokens.push({}).pipe(Command.asNoop);
 
 /** How often to check whether the date has changed, so Today rolls over. */
@@ -751,6 +804,16 @@ export const Shell = Html.component({
         }).pipe(Command.asNoop)
       );
     },
+    PickedSavedView: ($, { view }) =>
+      $.evolve({ overlay: "none" }).run(goToSavedView(view)),
+    PickedDeleteSavedView: ($, { view }) =>
+      $.evolve({ overlay: "none" }).run(deleteSavedView(view), restoreFocus),
+    DeletedSavedView: ($, { name }) =>
+      $.evolve({ flash: `Deleted the Saved View ${name}.` }),
+    FailedDeleteSavedView: ($, { name }) =>
+      $.evolve({
+        notice: `Couldn’t delete the Saved View ${name}. Check your connection and try again.`,
+      }),
     ClickedSignOut: ($) => $.run(signOut),
     MovedFocus: ($) => $.model,
     ChangedDisplay: ($, { display }) =>
@@ -953,6 +1016,11 @@ export const Shell = Html.component({
                     shortcut: shortcuts.goToSnoozed,
                   })
                 ),
+              SavedViewsNav(h, {
+                props: {
+                  current: isIssuesRoute(h.props.route) ? h.props.route : null,
+                },
+              }),
               FollowedSourcesNav(h, {
                 props: {
                   current:
@@ -1098,6 +1166,10 @@ export const Shell = Html.component({
                   ShellMessage.PickedPaletteCommand({ value }),
                 PickedIssue: ({ issue }) =>
                   ShellMessage.PickedPaletteIssue({ issue }),
+                PickedSavedView: ({ view }) =>
+                  ShellMessage.PickedSavedView({ view }),
+                PickedDeleteSavedView: ({ view }) =>
+                  ShellMessage.PickedDeleteSavedView({ view }),
                 Closed: () => ShellMessage.ClosedPalette(),
               },
             })

@@ -64,7 +64,7 @@ My Issues becomes something I can clear each morning, not only a list. Everythin
 ## M7: Know what to start
 
 - ~~**Due soon in Today.** A section for Issues due today or overdue, offered when I build the Day Plan. Sync already reads the due date.~~ Done: the Due group under Today's plan, with `t` and `⇧D`.
-- **Saved Views.** Save a filtered View under a name. It shows in the sidebar and the palette. Filters already live in the URL.
+- ~~**Saved Views.** Save a filtered View under a name. It shows in the sidebar and the palette. Filters already live in the URL.~~ Done: "Save View" keeps a View's Filter and search per User, in the sidebar and the palette ([ADR 0015](./adr/0015-saved-views.md)).
 - **Blocked and sub-issue badges.** Show "blocked by" and sub-issue progress, read-only, from Linear relations and GitHub dependencies and sub-issues. The pull reads more fields for this, so check its cost against the rate limits and the 10 ms CPU limit.
 - **Smaller improvements:**
   - ~~Natural-language dates, such as "tomorrow 9am", wherever a date is typed, starting with snooze.~~ Done: Snooze and Remind me read days, spans and dates in plain words, and read past a time of day.

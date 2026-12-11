@@ -6,6 +6,7 @@ import { Html, HtmlHead } from "effect/ui/html";
 
 import { ApiClient } from "./api/api-client.ts";
 import { GetSession } from "./api/queries/get-session.ts";
+import { DeleteSavedView } from "./api/saved-views.ts";
 import { SignOut } from "./api/sign-out.ts";
 import { Shell } from "./components/shell.ts";
 import { Display } from "./domain/issue-view.ts";
@@ -108,5 +109,6 @@ export const AppNoDeps = Html.component({
 export const App = AppNoDeps.pipe(
   Component.provide(GetSession.layer),
   Component.provide(SignOut.layer),
+  Component.provide(DeleteSavedView.layer),
   Component.provide(ApiClient.layer)
 );
