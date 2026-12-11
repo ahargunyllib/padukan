@@ -12,6 +12,7 @@ import { assigneeLabels, priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
 import { RememberIssue } from "#domain/recent-issues";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
+import { staleText } from "#domain/stale";
 import type { HintEvents } from "#kit/hover";
 import {
   hoverCooled,
@@ -433,6 +434,10 @@ export const IssuePanelNoDeps = Html.component({
                 "Due",
                 h.time.attr("datetime", day).children(dueText(day))
               ),
+          }),
+          Option.match(staleText(issue), {
+            onNone: () => null,
+            onSome: (text) => property(h, "Stale", text),
           }),
           property(h, "Source", issue.sourceName),
           property(h, "Connection", h.props.label),

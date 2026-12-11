@@ -60,6 +60,7 @@ const issue = (
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
   unread: false,
   snooze: Option.none(),
+  staleSince: Option.none(),
 });
 
 const [one, two, three, four] = [
@@ -351,6 +352,31 @@ describe("Wrapping up the day", () => {
             .resolve(HtmlCommand.ScrollIntoView, { found: true })
             .expect(Locator.text("Moved 1 Issue to Saturday."))
             .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("A stale Issue", () => {
+  it("shows Stale on its row", () => {
+    const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+    const stale = {
+      ...one,
+      staleSince: Option.some(DateTime.makeUnsafe(Date.UTC(2026, 10, 20))),
+    };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [stale, three])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .expect(row(/ENG-1/u))
+            .toHaveText(/Stale: Same Status since/u);
         })
       )
     ).not.toThrow();

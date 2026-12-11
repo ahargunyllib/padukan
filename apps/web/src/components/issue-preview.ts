@@ -8,6 +8,7 @@ import { IssueDetailQuery } from "#api/queries/issue-detail";
 import { priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
 import { shortcuts } from "#domain/shortcut";
+import { staleText } from "#domain/stale";
 import { Keycaps } from "#kit/keycaps";
 import { MarkdownText } from "#kit/markdown";
 
@@ -91,6 +92,10 @@ export const IssuePreviewNoDeps = Html.component({
         Option.match(issue.dueOn, {
           onNone: () => null,
           onSome: (day) => h.span.children(dueText(day)),
+        }),
+        Option.match(staleText(issue), {
+          onNone: () => null,
+          onSome: (text) => h.span.children(text),
         }),
         h.props.planned ? h.span.class("issue-planned").children("Today") : null
       ),

@@ -13,6 +13,7 @@ import {
   priorityValue,
   shownCount,
 } from "#domain/issue-view";
+import { staleText } from "#domain/stale";
 
 /** The focused row or card, which takes DOM focus and scrolls into view. */
 export const FocusedIssue = Html.ref("FocusedIssue", "div");
@@ -172,6 +173,30 @@ const dueChip = <M>(h: Html.H<M>, issue: Issue) =>
     onNone: () => null,
     onSome: (day) =>
       h.time.class("issue-due").attr("datetime", day).children(shortDate(day)),
+  });
+
+/**
+ * A chip's short text, which a screen reader skips for the words beside it:
+ * a plain span can't carry an accessible name.
+ */
+const shownAs = <M>(h: Html.H<M>, text: string) =>
+  h.span.attr("aria-hidden", "true").children(text);
+
+/**
+ * Marks a Todo or In Progress Issue whose Status hasn't changed for 14 days
+ * (ADR 0016). Its tooltip and a screen reader say since when.
+ */
+const staleChip = <M>(h: Html.H<M>, issue: Issue) =>
+  Option.match(staleText(issue), {
+    onNone: () => null,
+    onSome: (text) =>
+      h.span
+        .class("issue-stale")
+        .attr("title", text)
+        .children(
+          shownAs(h, "Stale"),
+          h.span.class("visually-hidden").children(`Stale: ${text}`)
+        ),
   });
 
 /** Who owns an Issue, in a word or two. */
@@ -378,6 +403,7 @@ const issueList = <M>(
               .children(
                 plannedChip(h, props, issue),
                 snoozedChip(h, props, issue),
+                staleChip(h, issue),
                 assigneeChip(h, props, issue),
                 dueChip(h, issue),
                 showStatus
@@ -516,6 +542,7 @@ export const IssueBoardView = <M>(h: Html.H<M>, props: IssueLayoutProps<M>) =>
                                 .children(statusRing(h), issue.status.name),
                               plannedChip(h, props, issue),
                               snoozedChip(h, props, issue),
+                              staleChip(h, issue),
                               assigneeChip(h, props, issue),
                               dueChip(h, issue),
                               h.span

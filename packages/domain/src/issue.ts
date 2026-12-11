@@ -76,6 +76,11 @@ export const Issue = Schema.Struct({
   unread: Schema.Boolean,
   /** Its Snooze while one is active. Padukan's own data, like `unread`. */
   snooze: Schema.OptionFromNullOr(Snooze),
+  /**
+   * When its Status last changed, while it is stale: Todo or In Progress
+   * with the same Status for 14 days (ADR 0016). Padukan's own data.
+   */
+  staleSince: Schema.OptionFromNullOr(Timestamp),
 });
 
 export type Issue = typeof Issue.Type;

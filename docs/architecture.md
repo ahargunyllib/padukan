@@ -181,6 +181,7 @@ issue
   last_comment_at (nullable), last_comment_mine (bool)   ← the newest Comment's time and author, never its text
   snoozed (bool), snoozed_until (nullable)      ← a Snooze, Padukan's own (ADR 0013)
   mentioned (bool)                              ← it mentioned the Identity once, so it stays in scope (ADR 0014)
+  status_changed_at (nullable)                  ← when sync saw its Status change, for stale (ADR 0016)
   UNIQUE (connection_id, external_id)
   INDEX (assigned_to_me, status_category), INDEX (source_id, status_category)
 

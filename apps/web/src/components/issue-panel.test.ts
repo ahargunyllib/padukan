@@ -31,6 +31,7 @@ const issue: Issue = {
   updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
   unread: false,
   snooze: Option.none(),
+  staleSince: Option.none(),
 };
 
 const props = {

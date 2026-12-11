@@ -74,6 +74,8 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Mention**: An **Issue** whose description or **Comments** name the **Identity** with `@`, as its **Provider** reports it. A mentioned **Issue** is in scope for sync from then on, even outside the **Identity**'s **Issues** and **Followed Sources**. _Avoid_: Tag, ping, notification
 
+**Stale**: A Todo or In Progress **Issue** whose **Status** hasn't changed for 14 days. Sync records when it sees a **Status** change. Padukan's own data, never written to a **Provider**. _Avoid_: Old, idle, stuck
+
 **Needs reply**: The **View** of open **Issues** waiting on the **User**'s **Comment**: those with a **Mention**, and those assigned to the **Identity** whose newest **Comment** someone else wrote. An **Issue** leaves it when the **User**'s **Comment** is the newest, when it is Done or Canceled, or while it is snoozed. _Avoid_: Inbox, waiting on me, to answer
 
 **Selection**: The **Issues** of a **View** the user picked to act on together, with `x`, `⇧X` (a whole group), `⇧J`/`⇧K`, a checkbox or a click with ⇧ or ⌘. Changing **Status** or the assignee, adding to or taking out of **Today**, marking read or unread, **Snooze** and **Remind me** act on the whole **Selection**; everything else acts on the focused **Issue**. It belongs to one **View** and clears with `Esc`. _Avoid_: Bulk, batch, multi-select, checked
