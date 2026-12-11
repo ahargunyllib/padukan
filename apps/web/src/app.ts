@@ -1,3 +1,4 @@
+import { PlanDate } from "@padukan/domain";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Head, Router, UiSchema } from "effect/ui";
@@ -25,6 +26,7 @@ export const AppNoDeps = Html.component({
     route: AppRoute,
     mod: Schema.Literals(["⌘", "Ctrl"]),
     display: Display,
+    today: PlanDate,
   }),
   model: Schema.Struct({ route: AppRoute }),
   message: AppMessage,
@@ -85,6 +87,7 @@ export const AppNoDeps = Html.component({
             user: value.user,
             mod: h.props.mod,
             display: h.props.display,
+            today: h.props.today,
           },
         }),
     }),

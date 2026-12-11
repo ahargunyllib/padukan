@@ -90,8 +90,8 @@ HTTP handlers (HttpApiBuilder)
   → ActionsApi.setStatus | comment | create
     → ProviderRegistry.get(provider).<action>
     → IssueRepo.upsert (write-through result)
-  → DayPlanApi.*
-    → DayPlanRepo
+  → DayPlansApi.get | set
+    → DayPlans Store (day_plan_entry joined to issue)
 ```
 
 Tests:
@@ -182,6 +182,7 @@ day_plan_entry
 - Tokens live in `credential`, not `connection`. One Jira grant covers several sites, and one GitHub user token covers several installations. Each site or installation is its own Connection, but they share one rotating refresh token. If that token were copied into each Connection row, the first refresh would invalidate all the other copies. A Linear Credential backs exactly one Connection.
 - Native Issues live in `issue`, under a Connection with `provider = "native"` and no Credential.
 - The UI reads `assigned_to_me` (set at sync time from `identity_external_id`), so My Issues needs no join.
+- A Day Plan's `plan_date` is the date in the browser's timezone; the Worker never guesses a timezone. Saving a plan replaces its rows in one D1 `batch`, at most 50 Issues, one statement per row. Disconnecting a Connection deletes its Issues, and `ON DELETE CASCADE` takes them out of every Day Plan.
 
 ## Sync (v1: pull only)
 
@@ -209,6 +210,8 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 | `POST /api/issues/:id/status` | Change Status, then store the result |
 | `POST /api/issues/:id/comments` | Add a Comment |
 | `POST /api/issues` | Create an Issue in a Source, assigned to the Identity |
+| `GET /api/day-plans/:date` | One date's Day Plan, in order, with the unfinished Issues of the last Day Plan before it, from D1 |
+| `PUT /api/day-plans/:date` | Replace one date's Day Plan with these Issues, in this order |
 
 ### Token refresh without races
 

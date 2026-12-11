@@ -2,6 +2,7 @@ import { Api } from "@padukan/api";
 import { UiHttpApi } from "effect/ui";
 
 import { ApiClient } from "./api-client.ts";
+import { GetDayPlan } from "./queries/get-day-plan.ts";
 import { ListConnections } from "./queries/list-connections.ts";
 import { ListIssues } from "./queries/list-issues.ts";
 
@@ -13,7 +14,7 @@ export class SyncConnection extends UiHttpApi.CommandService<SyncConnection>()(
     client: ApiClient,
     group: "issues",
     endpoint: "sync",
-    invalidates: () => [ListIssues],
+    invalidates: () => [ListIssues, GetDayPlan],
   }
 ) {}
 
@@ -29,6 +30,6 @@ export class SyncConnectionNow extends UiHttpApi.CommandService<SyncConnectionNo
     client: ApiClient,
     group: "issues",
     endpoint: "sync",
-    invalidates: () => [ListIssues, ListConnections],
+    invalidates: () => [ListIssues, GetDayPlan, ListConnections],
   }
 ) {}

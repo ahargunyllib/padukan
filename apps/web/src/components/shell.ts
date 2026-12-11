@@ -1,6 +1,6 @@
-import { Issue, User } from "@padukan/domain";
-import { Schema } from "effect";
-import { Command, Router, UiSchema } from "effect/ui";
+import { Issue, PlanDate, User } from "@padukan/domain";
+import { Effect, Schema, Stream } from "effect";
+import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
@@ -12,6 +12,7 @@ import { IssueAction, IssueRequest, IssuesView } from "#components/issues-view";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
 import { RestoreFocus, SaveDisplay } from "#domain/browser";
+import { localPlanDate } from "#domain/day-plan";
 import {
   Display,
   Grouping,
@@ -40,6 +41,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedClose: {},
   PressedGoToMyIssues: {},
   PressedGoToUnassigned: {},
+  PressedGoToToday: {},
   PressedGoToSources: {},
   PressedGoToConnections: {},
   PressedCreate: {},
@@ -51,6 +53,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   MovedFocus: {},
   ChangedDisplay: { display: Display },
   VisitedMyIssues: { route: MyIssuesRoute },
+  TickedClock: { today: PlanDate },
 });
 
 const HelpDialog = Html.ref("HelpDialog", "section");
@@ -68,11 +71,16 @@ const PaletteCommand = Schema.Literals([
   "status",
   "comment",
   "open",
+  "plan",
+  "moveUp",
+  "moveDown",
+  "carryOver",
   "filter",
   "search",
   "clearFilters",
   "goToMyIssues",
   "goToUnassigned",
+  "goToToday",
   "goToSources",
   "goToConnections",
   "help",
@@ -109,6 +117,22 @@ const paletteCommands: readonly {
     shortcut: shortcuts.detail,
   },
   { value: "open", label: shortcuts.open.label, shortcut: shortcuts.open },
+  { value: "plan", label: shortcuts.plan.label, shortcut: shortcuts.plan },
+  {
+    value: "moveUp",
+    label: shortcuts.moveUp.label,
+    shortcut: shortcuts.moveUp,
+  },
+  {
+    value: "moveDown",
+    label: shortcuts.moveDown.label,
+    shortcut: shortcuts.moveDown,
+  },
+  {
+    value: "carryOver",
+    label: shortcuts.carryOver.label,
+    shortcut: shortcuts.carryOver,
+  },
   {
     value: "filter",
     label: shortcuts.filter.label,
@@ -129,6 +153,11 @@ const paletteCommands: readonly {
     value: "goToUnassigned",
     label: shortcuts.goToUnassigned.label,
     shortcut: shortcuts.goToUnassigned,
+  },
+  {
+    value: "goToToday",
+    label: shortcuts.goToToday.label,
+    shortcut: shortcuts.goToToday,
   },
   {
     value: "goToSources",
@@ -245,6 +274,11 @@ const goToUnassigned = AppNavigation.Unassigned.push({}).pipe(Command.asNoop);
 
 const goToSources = AppNavigation.Sources.push({}).pipe(Command.asNoop);
 
+const goToToday = AppNavigation.Today.push({}).pipe(Command.asNoop);
+
+/** How often to check whether the date has changed, so Today rolls over. */
+const CLOCK_EVERY = "1 minute";
+
 const isIssuesRoute = Schema.is(IssuesRoute);
 
 /** One Issues View per route, so each starts with its own focus and pages. */
@@ -271,6 +305,8 @@ export const Shell = Html.component({
     mod: ModKey,
     /** The Display this browser saved, which My Issues starts with. */
     display: Display,
+    /** Today's date in the browser's timezone when the app opened. */
+    today: PlanDate,
   }),
   model: Schema.Struct({
     /** How My Issues lays out its Issues. Saved in the browser on change. */
@@ -285,6 +321,8 @@ export const Shell = Html.component({
     lastSourceId: Schema.NullOr(Schema.String),
     /** The last palette pick that acts on the focused Issue. */
     request: Schema.NullOr(IssueRequest),
+    /** Today's date, which names today's Day Plan. Moves at midnight. */
+    today: PlanDate,
   }),
   message: ShellMessage,
 }).make({
@@ -303,6 +341,7 @@ export const Shell = Html.component({
     flash: null,
     lastSourceId: null,
     request: null,
+    today: $.props.today,
   }),
   update: {
     PressedOpenPalette: ($) => $.evolve({ overlay: "palette", flash: null }),
@@ -319,6 +358,7 @@ export const Shell = Html.component({
       $.evolve({ overlay: "none" }).run(goToMyIssues($.model.myIssues)),
     PressedGoToUnassigned: ($) =>
       $.evolve({ overlay: "none" }).run(goToUnassigned),
+    PressedGoToToday: ($) => $.evolve({ overlay: "none" }).run(goToToday),
     PressedGoToSources: ($) => $.evolve({ overlay: "none" }).run(goToSources),
     PressedGoToConnections: ($) =>
       $.evolve({ overlay: "none" }).run(
@@ -363,6 +403,10 @@ export const Shell = Html.component({
           return closed.run(goToUnassigned);
         }
 
+        case "goToToday": {
+          return closed.run(goToToday);
+        }
+
         case "goToSources": {
           return closed.run(goToSources);
         }
@@ -392,12 +436,22 @@ export const Shell = Html.component({
       $.evolve({ display }).run(SaveDisplay.make({ display })),
     VisitedMyIssues: ($, { route }) =>
       $.evolve({ myIssues: withoutSignInError(route) }),
+    TickedClock: ($, { today }) =>
+      today === $.model.today ? $.model : $.evolve({ today }),
     FailedSignOut: ($) =>
       $.evolve({
         notice: "Signing out failed. Check your connection and try again.",
       }),
   },
   subscriptions: ({ model }) => [
+    Subscription.make(
+      "clock",
+      Stream.tick(CLOCK_EVERY).pipe(
+        Stream.drop(1),
+        Stream.mapEffect(() => Effect.sync(() => localPlanDate(new Date()))),
+        Stream.map((today) => ShellMessage.TickedClock({ today }))
+      )
+    ),
     HtmlSubscription.keySequences([
       // The palette opens from anywhere, even from a text field.
       {
@@ -418,6 +472,10 @@ export const Shell = Html.component({
             {
               keys: ["g", "u"] as const,
               message: ShellMessage.PressedGoToUnassigned(),
+            },
+            {
+              keys: ["g", "t"] as const,
+              message: ShellMessage.PressedGoToToday(),
             },
             {
               keys: ["g", "s"] as const,
@@ -449,6 +507,7 @@ export const Shell = Html.component({
           request: model.request,
           route,
           display: model.display,
+          today: model.today,
         },
         onEmit: {
           ChangedDisplay: ({ display }) =>
@@ -492,6 +551,12 @@ export const Shell = Html.component({
                 AppRoute.print(model.myIssues),
                 "My Issues",
                 h.props.route._tag === "MyIssues"
+              ),
+              viewLink(
+                h,
+                AppRoute.Today.href({}),
+                "Today",
+                h.props.route._tag === "Today"
               ),
               viewLink(
                 h,
@@ -566,6 +631,7 @@ export const Shell = Html.component({
             MyIssues: (route) => issuesView(route),
             Unassigned: (route) => issuesView(route),
             Source: (route) => issuesView(route),
+            Today: (route) => issuesView(route),
             Sources: () =>
               SourcesPage(h, {
                 props: {

@@ -14,7 +14,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Shortcut map (v1)
 
-Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g s`, `g c`, `j`/`k`, `h`/`l`, `Enter`, `Esc`, `s`, `m`, `o`, `z`, and `Space` on the Sources page. The rest come with the milestones that add their Views.
+Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g t`, `g s`, `g c`, `j`/`k`, `h`/`l`, `Enter`, `Esc`, `s`, `m`, `t`, `o`, `z`, `Space` on the Sources page, and `⌥↑`/`⌥↓` and `⇧T` in Today. `⌘C` and `r` are not built yet.
 
 ### Global
 
@@ -62,6 +62,8 @@ Built so far: `⌘K`, `?`, `/`, `c`, `f`, `v`, `g i`, `g u`, `g s`, `g c`, `j`/`
 | ----------- | --------------------------------------------------- |
 | `⌥↑` / `⌥↓` | Move the Issue up or down in the Day Plan           |
 | `⇧T`        | Carry over unfinished Issues from the last Day Plan |
+
+Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothing there. Away from a Mac, `⌥` is `Alt`.
 
 ### Display and filters
 

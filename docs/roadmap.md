@@ -36,8 +36,8 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 ## M4: Today (Day Plan)
 
-- Today View: add with `t`, reorder with `⌥↑`/`⌥↓`, carry over unfinished Issues with `⇧T`.
-- Live Status shown on planned Issues.
+- ~~Today View: add with `t`, reorder with `⌥↑`/`⌥↓`, carry over unfinished Issues with `⇧T`.~~ Done: `g t`. `t` works in every View, and a planned Issue is marked "Today" there.
+- ~~Live Status shown on planned Issues.~~ Done: Today reads each Issue's synced Status, and a Status change shows at once.
 - **Exit:** I start each day by building a Day Plan in Padukan.
 
 ## M5: Native tracker

@@ -1,4 +1,4 @@
-import { User } from "@padukan/domain";
+import { PlanDate, User } from "@padukan/domain";
 import { Effect, Schema } from "effect";
 import type { Scope } from "effect";
 import { Component } from "effect/ui";
@@ -24,6 +24,7 @@ const props = {
   }),
   mod: "⌘" as const,
   display: defaultDisplay,
+  today: PlanDate.make("2026-12-11"),
 };
 
 // A Scene step throws when its expectation fails, so a scene that runs
