@@ -242,7 +242,7 @@ const toIssue = (node: typeof IssueNode.Type): ProviderIssue => ({
   sourceExternalId: node.team.id,
   key: node.identifier,
   title: node.title,
-  url: node.url,
+  url: Option.some(node.url),
   status: toStatus(node.state),
   assigneeExternalId: Option.fromNullishOr(node.assignee?.id),
   // Linear's 0 means "No priority".

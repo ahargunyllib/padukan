@@ -12,6 +12,8 @@ import type { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
+import * as Native from "../native/native-provider";
+
 /** A value CI may pass as "" when it is unset. */
 const optionalString = (name: string) =>
   Config.String(name).pipe(
@@ -133,6 +135,7 @@ export const registryLayer = (options: ProvidersOptions) =>
       const providers: readonly Provider[] = [
         yield* Linear.LinearProvider,
         yield* GitHub.GitHubProvider,
+        yield* Native.NativeProvider,
       ];
 
       return ProviderRegistry.of({
@@ -145,7 +148,9 @@ export const registryLayer = (options: ProvidersOptions) =>
         },
       });
     })
-  ).pipe(Layer.provide([linearLayer(options), githubLayer(options)]));
+  ).pipe(
+    Layer.provide([linearLayer(options), githubLayer(options), Native.layer])
+  );
 
 const consentRoute = (
   path: HttpRouter.PathInput,

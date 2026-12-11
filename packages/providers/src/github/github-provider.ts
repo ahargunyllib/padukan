@@ -408,7 +408,7 @@ const fromNode = (
   sourceExternalId: node.repository.id,
   key: `${node.repository.name}#${node.number}`,
   title: node.title,
-  url: node.url,
+  url: Option.some(node.url),
   status: statusOf(node.state, node.stateReason),
   assigneeExternalId: assigneeOf(
     node.assignees.nodes.map((assignee) => assignee.id),
@@ -430,7 +430,7 @@ const fromRest = (
   sourceExternalId: repository.node_id,
   key: `${repository.name}#${item.number}`,
   title: item.title,
-  url: item.html_url,
+  url: Option.some(item.html_url),
   status: statusOf(item.state, item.state_reason),
   assigneeExternalId: assigneeOf(
     (item.assignees ?? []).map((assignee) => assignee.node_id),

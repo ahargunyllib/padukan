@@ -5,9 +5,17 @@ import { Timestamp, Uuidv4 } from "./common";
 // Provider
 
 /** The trackers Padukan can talk to. Grows one milestone at a time. */
-export const ProviderId = Schema.Literals(["linear", "github"]);
+export const ProviderId = Schema.Literals(["linear", "github", "native"]);
 
 export type ProviderId = typeof ProviderId.Type;
+
+/**
+ * The Providers a User connects by signing in to them. The Native
+ * Connection is made for every User, so nobody connects it.
+ */
+export const ConnectableProviderId = Schema.Literals(["linear", "github"]);
+
+export type ConnectableProviderId = typeof ConnectableProviderId.Type;
 
 // Connection
 

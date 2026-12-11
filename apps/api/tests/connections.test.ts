@@ -94,6 +94,7 @@ const memoryStore = (initial: Store.CredentialRow) => {
       id === row.connectionId
         ? Effect.succeed(row)
         : Effect.fail(ConnectionNotFound.make()),
+    withoutCredential: () => Effect.fail(ConnectionNotFound.make()),
     swapTokens: ({ tokenVersion, tokens }) =>
       Effect.sync(() => {
         if (row.tokenVersion !== tokenVersion) {

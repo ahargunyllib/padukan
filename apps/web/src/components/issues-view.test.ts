@@ -41,7 +41,7 @@ const issue = (
   sourceName: "Engineering",
   key: `ENG-${n}`,
   title: `Issue ${n}`,
-  url: "https://linear.app",
+  url: Option.some("https://linear.app"),
   status: { externalId: category, name: category, category, position: 1 },
   assignee: "identity",
   priority: Option.none(),
@@ -529,6 +529,35 @@ describe("Changing the assignee", () => {
               assignee: "identity",
             })
             .expect(Locator.text("Assigned 2 Issues to you."))
+            .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("A Native Issue", () => {
+  const native: Issue = { ...issue(5), key: "P-1", url: Option.none() };
+
+  it("has no page outside Padukan, so o says so instead of opening a tab", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(todayRoute));
+          s.loaded("plan", {
+            date: today,
+            issueIds: [native.id],
+            issues: [native],
+            leftover: Option.none(),
+          })
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "o" })
+            .expect(
+              Locator.text(
+                "P-1 lives only in Padukan, so there's no other page to open."
+              )
+            )
             .toExist();
         })
       )

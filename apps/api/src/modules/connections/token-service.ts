@@ -10,7 +10,15 @@ import type {
   TokenSet,
 } from "@padukan/providers";
 import { ProviderRegistry } from "@padukan/providers";
-import { Context, DateTime, Duration, Effect, Layer, Option } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
 
 import * as Store from "./store";
 import * as TokenCipher from "./token-cipher";
@@ -35,7 +43,8 @@ export interface TokenServiceShape {
   /**
    * Runs `use` with a working access token for the Connection, refreshing
    * it first when it is about to expire. When the Provider refuses the
-   * Credential, the Connection is marked "needs reconnect".
+   * Credential, the Connection is marked "needs reconnect". A Connection
+   * without a Credential (Native) runs `use` with an empty token.
    */
   readonly withFreshToken: <A, E>(
     connectionId: ConnectionId,
@@ -145,7 +154,26 @@ export const make = Effect.gen(function* () {
     seal,
     withFreshToken: (connectionId, use) =>
       Effect.gen(function* () {
-        const row = yield* store.credential({ connectionId });
+        const found = yield* store.credential({ connectionId }).pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("ConnectionNotFound", () => Effect.succeedNone)
+        );
+
+        if (Option.isNone(found)) {
+          const own = yield* store.withoutCredential({ connectionId });
+          const provider = yield* registry.get(own.provider).pipe(Effect.orDie);
+
+          return yield* use({
+            provider,
+            connection: {
+              accessToken: Redacted.make(""),
+              externalAccountId: own.externalAccountId,
+              identityExternalId: own.identityExternalId,
+            },
+          });
+        }
+
+        const row = found.value;
 
         if (row.status === "needs_reconnect") {
           return yield* new ProviderAuthExpired();

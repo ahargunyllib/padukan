@@ -1,6 +1,7 @@
 import { Config, Layer } from "effect";
 
 import * as OAuthState from "../auth/oauth-state";
+import * as NativeConnection from "../native/native-connection";
 import * as Connect from "./connect";
 import * as Providers from "./providers";
 import * as Store from "./store";
@@ -15,7 +16,10 @@ export const config = Config.all({
 
 export type ConnectionsOptions = Config.Success<typeof config>;
 
-/** Connect, Store and TokenService, ready for the HTTP handlers and sync. */
+/**
+ * Connect, Store, TokenService and the Native Connection, ready for the HTTP
+ * handlers, sign-in and sync.
+ */
 export const layerWithOptions = (o: ConnectionsOptions) => {
   const base = Layer.mergeAll(
     Store.layer,
@@ -25,8 +29,10 @@ export const layerWithOptions = (o: ConnectionsOptions) => {
 
   const tokens = TokenService.layer.pipe(Layer.provideMerge(base));
 
-  return Connect.layer.pipe(
-    Layer.provide(OAuthState.layerWithOptions(o.oauthState)),
-    Layer.provideMerge(tokens)
-  );
+  return Layer.mergeAll(
+    Connect.layer.pipe(
+      Layer.provide(OAuthState.layerWithOptions(o.oauthState))
+    ),
+    NativeConnection.layer
+  ).pipe(Layer.provideMerge(tokens));
 };

@@ -167,6 +167,10 @@ Checked against GitHub's docs and changelog on 2026-12-11.
 
 ## Native (M5)
 
-- There is one Native Connection per user. It is created automatically and has no tokens.
-- v1 has one Source ("Personal") and Issues with a title, optional notes and Todo/Done.
-- It implements the same Provider interface, backed by D1 ([ADR 0003](./adr/0003-native-tracker-is-a-provider.md)).
+- There is one Native Connection per User. It has no Credential: its external account id and its Identity are the User's id. Sign-in makes it for a new User, and migration `0006` made it for the Users before M5. It can't be disconnected.
+- v1 has one Source, the "Personal" list (external id `personal`, key `P`), followed from the start. Its Issues have a title, optional notes and Todo/Done, keyed `P-1`, `P-2`, … per User.
+- It implements the same Provider interface, backed by D1 ([ADR 0003](./adr/0003-native-tracker-is-a-provider.md)). The Native Provider owns `native_issue` and `native_comment`, as Linear owns its issues; sync copies them into `issue` like any other Provider's. The code is in `apps/api/src/modules/native/`, next to the other repositories.
+- Statuses: Todo (Todo category) and Done (Done category). The first pull skips Done Issues.
+- Assignee: the Identity or nobody. An unassigned Native Issue leaves My Issues and shows in Unassigned, because the list is followed.
+- A Native Issue has no URL, so "Open in Provider" is off for it.
+- Sign-in methods (`authorizeUrl`, `exchangeCode`, `refresh`, `discover`, `identity`) are never called: the connect routes accept only Linear and GitHub.

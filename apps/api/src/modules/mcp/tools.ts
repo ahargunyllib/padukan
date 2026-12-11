@@ -73,7 +73,7 @@ const IssueActionError = Schema.Union([
 
 const ListConnections = Tool.make("list_connections", {
   description:
-    "Lists the User's Connections: one per account in a Provider, such as a Linear workspace or a GitHub account. Each has a label, its Provider, who the User is in it, and when it last synced.",
+    "Lists the User's Connections: one per account in a Provider, such as a Linear workspace or a GitHub account, plus the User's own Native tracker (provider 'native'). Each has a label, its Provider, who the User is in it, and when it last synced.",
   success: Schema.Struct({ connections: Schema.Array(Connection) }),
   dependencies: [McpUser],
 })
@@ -96,7 +96,7 @@ const SyncConnection = Tool.make("sync_connection", {
 
 const ListSources = Tool.make("list_sources", {
   description:
-    "Lists every Source: a Linear team or a GitHub repository, in one Connection. A Followed Source's open Issues show in the Unassigned View. A new Issue is created in a Source.",
+    "Lists every Source: a Linear team, a GitHub repository or the Native 'Personal' list, in one Connection. Create a personal to-do in the Native list. A Followed Source's open Issues show in the Unassigned View. A new Issue is created in a Source.",
   success: Schema.Struct({ sources: Schema.Array(Source) }),
   dependencies: [McpUser],
 })

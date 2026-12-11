@@ -1,9 +1,9 @@
 import {
+  ConnectableProviderId,
   Connection,
   ConnectionId,
   ConnectionLabel,
   ConnectionNotFound,
-  ProviderId,
 } from "@padukan/domain";
 import { Schema } from "effect";
 import { HttpStatus } from "effect/http";
@@ -39,7 +39,7 @@ export type ConnectErrorCode = typeof ConnectErrorCode.Type;
 export class ConnectionsApiGroup extends HttpApiGroup.make("connections")
   .add(
     HttpApiEndpoint.get("authorize", "/connections/:provider/authorize", {
-      params: { provider: ProviderId },
+      params: { provider: ConnectableProviderId },
       success: HttpApiSchema.Empty(HttpStatus.fromLiteral("Found")),
     }).middleware(RequireAuth)
   )
@@ -47,13 +47,13 @@ export class ConnectionsApiGroup extends HttpApiGroup.make("connections")
     // Opens the Provider's page for installing its app on another account.
     // A Provider without one connects instead.
     HttpApiEndpoint.get("install", "/connections/:provider/install", {
-      params: { provider: ProviderId },
+      params: { provider: ConnectableProviderId },
       success: HttpApiSchema.Empty(HttpStatus.fromLiteral("Found")),
     }).middleware(RequireAuth)
   )
   .add(
     HttpApiEndpoint.get("callback", "/connections/:provider/callback", {
-      params: { provider: ProviderId },
+      params: { provider: ConnectableProviderId },
       query: Schema.Struct({
         code: Schema.NonEmptyString.pipe(Schema.optionalKey),
         state: Schema.NonEmptyString.pipe(Schema.optionalKey),
