@@ -24,6 +24,11 @@ export const layer = HttpApiBuilder.group(
           sourceId: Option.fromUndefinedOr(query.source),
         });
       }),
+      search: Effect.fn("api.issues.search")(function* ({ query }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* store.search({ userId: user.id, text: query.q });
+      }),
       sync: Effect.fn("api.issues.sync")(function* ({ params }) {
         const { user } = yield* CurrentUser;
 

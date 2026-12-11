@@ -1,17 +1,24 @@
-import { PlanDate, User } from "@padukan/domain";
-import { Effect, Schema } from "effect";
+import type { Issue } from "@padukan/domain";
+import {
+  ConnectionId,
+  IssueId,
+  PlanDate,
+  SourceId,
+  User,
+} from "@padukan/domain";
+import { DateTime, Effect, Option, Schema } from "effect";
 import type { Scope } from "effect";
 import { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { RestoreFocus } from "#domain/browser";
+import { OpenInNewTab, RestoreFocus } from "#domain/browser";
 import { defaultDisplay } from "#domain/issue-view";
-import { FilterMenu, FilterMenuEvents } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 
-import { RevealCurrentView, Shell } from "./shell.ts";
+import { CommandPalette, CommandPaletteEvents } from "./command-palette.ts";
+import { paletteItems, RevealCurrentView, Shell } from "./shell.ts";
 
 const props = {
   route: AppRoute.MyIssues({ params: {}, search: {} }),
@@ -49,9 +56,9 @@ describe(Shell, () => {
           s.fireDocument("keydown", { key: "k", meta: true })
             .expectDefaultPrevented()
             .childEmit(
-              FilterMenu,
+              CommandPalette,
               "palette",
-              FilterMenuEvents.Picked({ value: "help" })
+              CommandPaletteEvents.Picked({ value: "help" })
             )
             // Help focuses itself as it opens; a Scene settles that by hand.
             .resolve(HtmlCommand.Focus, { found: true })
@@ -74,7 +81,48 @@ describe(Shell, () => {
           const s = yield* shell;
           s.fireDocument("keydown", { key: "k", ctrl: true, editable: true })
             .expectDefaultPrevented()
-            .childEmit(FilterMenu, "palette", FilterMenuEvents.Closed())
+            .childEmit(CommandPalette, "palette", CommandPaletteEvents.Closed())
+            .resolve(RestoreFocus, Component.noop);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("opens a Done Issue found in the palette in its Provider", () => {
+    const done: Issue = {
+      id: IssueId.make("00000000-0000-4000-8000-000000000012"),
+      connectionId: ConnectionId.make("00000000-0000-4000-8000-000000000101"),
+      sourceId: SourceId.make("00000000-0000-4000-8000-000000000201"),
+      sourceName: "Engineering",
+      key: "ENG-12",
+      title: "Call the bank",
+      url: Option.some("https://linear.app/x/issue/ENG-12"),
+      status: {
+        externalId: "done",
+        name: "Done",
+        category: "done",
+        position: 3,
+      },
+      assignee: "identity",
+      priority: Option.none(),
+      dueOn: Option.none(),
+      updatedAt: DateTime.makeUnsafe(Date.UTC(2026, 11, 10)),
+    };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* shell;
+          s.fireDocument("keydown", { key: "k", meta: true })
+            .childEmit(
+              CommandPalette,
+              "palette",
+              CommandPaletteEvents.PickedIssue({ issue: done })
+            )
+            .expectHas(
+              OpenInNewTab.make({ url: "https://linear.app/x/issue/ENG-12" })
+            )
+            .resolve(OpenInNewTab, Component.noop)
             .resolve(RestoreFocus, Component.noop);
         })
       )
@@ -93,5 +141,38 @@ describe(Shell, () => {
         })
       )
     ).not.toThrow();
+  });
+});
+
+type PaletteRoute = Parameters<typeof paletteItems>[1];
+
+/** The palette's groups on `route`, in order. */
+const groupsOn = (route: PaletteRoute) => [
+  ...new Set(paletteItems("⌘", route).map((item) => item.group)),
+];
+
+const valuesOn = (route: PaletteRoute) =>
+  paletteItems("⌘", route).map((item) => item.value);
+
+describe(paletteItems, () => {
+  it("offers Actions on an Issue and display picks only in an Issues View", () => {
+    expect(groupsOn(props.route)).toStrictEqual([
+      "Focused Issue",
+      "View",
+      "Go to",
+      "General",
+    ]);
+    expect(
+      groupsOn(AppRoute.Connections({ params: {}, search: {} }))
+    ).toStrictEqual(["Go to", "General"]);
+  });
+
+  it("offers the Day Plan's own Actions in Today, which doesn't filter", () => {
+    const today = AppRoute.Today({ params: {}, search: {} });
+
+    expect(valuesOn(today)).toContain("carryOver");
+    expect(valuesOn(today)).toContain("page:sources");
+    expect(valuesOn(today)).not.toContain("filter");
+    expect(valuesOn(props.route)).not.toContain("carryOver");
   });
 });

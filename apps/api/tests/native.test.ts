@@ -163,7 +163,23 @@ const setup = () => {
       )
     );
 
-  return { ...database, run, value, nativeOf, ensureBoth, create, mine };
+  const search = async (text: string, userId: UserId = me) =>
+    await value(
+      Effect.flatMap(Effect.service(IssueStore.Store), (store) =>
+        store.search({ userId, text })
+      )
+    );
+
+  return {
+    ...database,
+    run,
+    value,
+    nativeOf,
+    ensureBoth,
+    create,
+    mine,
+    search,
+  };
 };
 
 describe("the Native Connection", () => {
@@ -376,6 +392,53 @@ describe("Native Issues", () => {
     expect(failureTag(exit)).toBe("IssueNotFound");
   });
 
+  it("keep a change made in the same instant as the one before", async () => {
+    const { ensureBoth, create, nativeOf, sqlite, value, mine } = setup();
+    await ensureBoth();
+    const issue = await create("Buy milk");
+
+    const [row] = sqlite
+      .prepare("SELECT external_id, source_id FROM issue WHERE id = ?")
+      .all(issue.id);
+
+    // Unassigned with the same `updatedAt`, as two quick changes in
+    // GitHub's whole seconds can be.
+    const written = await value(
+      Effect.flatMap(Effect.service(IssueStore.Store), (store) =>
+        store.upsertChanged({
+          connectionId: ConnectionId.make(
+            String(nativeOf(me).connection[0]?.id)
+          ),
+          identityExternalId: me,
+          sources: new Map([
+            [
+              "personal",
+              { id: SourceId.make(String(row?.source_id)), followed: true },
+            ],
+          ]),
+          issues: [
+            {
+              externalId: String(row?.external_id),
+              sourceExternalId: "personal",
+              key: issue.key,
+              title: issue.title,
+              url: Option.none(),
+              status: issue.status,
+              assigneeExternalId: Option.none(),
+              priority: Option.none(),
+              dueOn: Option.none(),
+              updatedAt: issue.updatedAt,
+              gone: false,
+            },
+          ],
+        })
+      )
+    );
+
+    expect(written).toBe(1);
+    await expect(mine()).resolves.toStrictEqual([]);
+  });
+
   it("sync like any other Provider's, skipping finished ones the first time", async () => {
     const { ensureBoth, sqlite, nativeOf, mine, value } = setup();
     await ensureBoth();
@@ -408,5 +471,74 @@ describe("Native Issues", () => {
     const listed = await mine();
 
     expect(listed.map((issue) => issue.title)).toStrictEqual(["Open"]);
+  });
+});
+
+/** Three Native Issues of mine, and a search over them that gives titles. */
+const seeded = async () => {
+  const { ensureBoth, create, search } = setup();
+  await ensureBoth();
+
+  await create("Buy milk");
+  const bank = await create("Call the bank");
+  await create("Pay 100% of rent_due");
+
+  const titles = async (text: string, userId: UserId = me) => {
+    const found = await search(text, userId);
+
+    return found.map((issue) => issue.title);
+  };
+
+  return { bank, titles };
+};
+
+describe("Issue search", () => {
+  it("finds open Issues by every word of a title, or by key", async () => {
+    const { bank, titles } = await seeded();
+
+    await expect(titles("milk")).resolves.toStrictEqual(["Buy milk"]);
+    await expect(titles("BANK  call")).resolves.toStrictEqual([
+      "Call the bank",
+    ]);
+    await expect(titles(bank.key.toLowerCase())).resolves.toStrictEqual([
+      "Call the bank",
+    ]);
+    await expect(titles("milk bank")).resolves.toStrictEqual([]);
+  });
+
+  it("matches % and _ as themselves, and only the User's Issues", async () => {
+    const { titles } = await seeded();
+
+    await expect(titles("100%")).resolves.toStrictEqual([
+      "Pay 100% of rent_due",
+    ]);
+    await expect(titles("t_d")).resolves.toStrictEqual([
+      "Pay 100% of rent_due",
+    ]);
+    await expect(titles("   ")).resolves.toStrictEqual([]);
+    await expect(titles("milk", someoneElse)).resolves.toStrictEqual([]);
+  });
+
+  it("finds Done Issues too, after the open ones", async () => {
+    const { ensureBoth, create, search, value } = setup();
+    await ensureBoth();
+
+    const milk = await create("Buy milk");
+    await create("Pay the milkman");
+
+    await value(
+      Effect.flatMap(Effect.service(Actions.Actions), (actions) =>
+        actions.setStatus({ userId: me, id: milk.id, status: Native.DONE })
+      )
+    );
+
+    const found = await search("milk");
+
+    expect(
+      found.map((issue) => [issue.title, issue.status.name])
+    ).toStrictEqual([
+      ["Pay the milkman", "Todo"],
+      ["Buy milk", "Done"],
+    ]);
   });
 });

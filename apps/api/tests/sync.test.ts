@@ -88,6 +88,7 @@ const run = async (world: World) => {
 
   const issueStore: IssueStore.StoreShape = {
     list: unused,
+    search: unused,
     follow: unused,
     issueRef: unused,
     byExternalId: unused,

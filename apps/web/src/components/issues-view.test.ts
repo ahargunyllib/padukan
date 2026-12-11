@@ -10,7 +10,7 @@ import {
 } from "@padukan/domain";
 import { DateTime, Effect, Option } from "effect";
 import type { Scope } from "effect";
-import { Command, Component } from "effect/ui";
+import { Command, Component, Router } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Menu } from "effect/ui/kit";
@@ -70,6 +70,7 @@ const props = (route: IssuesRoute) => ({
   active: true,
   mod: "⌘" as const,
   request: null,
+  reveal: null,
   route,
   display: defaultDisplay,
   today,
@@ -827,6 +828,98 @@ describe("Collapsing a group", () => {
                 display: { ...display, collapsed: [] },
               })
             );
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("An Issue picked in the palette's search", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+  // The panel is a child component, which a Scene doesn't draw; its
+  // layout says whether it is open.
+  const panelOpen = Locator.attr("data-panel", "open");
+
+  it("opens in the View that holds it, focused with its details", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .props((current) => ({
+              ...current,
+              reveal: { issueId: four.id, sourceId: four.sourceId, seq: 1 },
+            }))
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(row(/ENG-4/u))
+            .toHaveAttribute("aria-selected", "true")
+            .expect(panelOpen)
+            .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("opens the collapsed group that hides it", () => {
+    const collapsed = { ...defaultDisplay, collapsed: ["todo"] };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, {
+            ...props(mine),
+            display: collapsed,
+          });
+
+          s.loaded("issues", [one, three, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .props((current) => ({
+              ...current,
+              reveal: { issueId: four.id, sourceId: four.sourceId, seq: 1 },
+            }))
+            .emitted(
+              IssuesViewEvents.ChangedDisplay({
+                display: { ...collapsed, collapsed: [] },
+              })
+            )
+            .props((current) => ({
+              ...current,
+              display: { ...collapsed, collapsed: [] },
+            }))
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(row(/ENG-4/u))
+            .toHaveAttribute("aria-selected", "true");
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("opens from a Source View's link once its Issues load", () => {
+    const source = AppRoute.Source({
+      params: { id: four.sourceId },
+      search: { issue: four.id },
+    });
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(source));
+          // The View takes the param out of the URL, so it opens only once.
+          s.resolve(Router.PatchSearch, "navigated")
+            .loaded("issues", [one, three, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(row(/ENG-4/u))
+            .toHaveAttribute("aria-selected", "true")
+            .expect(panelOpen)
+            .toExist();
         })
       )
     ).not.toThrow();
