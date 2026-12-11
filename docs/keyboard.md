@@ -86,7 +86,7 @@ While a Selection exists, `s`, `a`, `t`, `u`, `b` and `⇧B` act on all of it, a
 
 Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothing there. Away from a Mac, `⌥` is `Alt`.
 
-The Snooze and Remind me menus take a typed date as well as their choices: "fri", "next week", "in 3 days", "2w", "dec 20" or "2026-12-20". A date Snooze ends at the start of that date where you are.
+The Snooze and Remind me menus take a date typed in plain words as well as their choices: a day ("tomorrow", "fri", "next tue", "tue next week", "end of week"), a span ("in 3 days", "2w", "a month", "next month") or a date ("dec 20", "the 20th", "end of month", "2026-12-20"). A time of day, as in "tomorrow 9am", is read past, because a date Snooze ends at the start of that date where you are.
 
 ### With the pointer
 
