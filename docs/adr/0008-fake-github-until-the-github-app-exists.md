@@ -11,6 +11,8 @@ Unlike `LINEAR_PROVIDER`, `GITHUB_PROVIDER` may be unset, and then means `fake`.
 
 **Revisit when:** the GitHub App exists. Production then switches to `github`, and `fake` stays for local work and tests.
 
+**Update 2026-12-11:** the GitHub App exists as `padukan-inbox`. Production switches to `github` once `GH_APP_CLIENT_ID`, `GH_APP_CLIENT_SECRET` and `GH_APP_PROVIDER=github` are set in the `production` environment.
+
 ## Considered Options
 
 - **Create the GitHub App first.** Only the owner can create it, and the code can be built and tested without it.
