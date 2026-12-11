@@ -43,8 +43,13 @@ import {
   Ordering,
   orderingLabels,
 } from "#domain/issue-view";
-import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
-import type { Shortcut } from "#domain/shortcut";
+import {
+  formatKeys,
+  ModKey,
+  shortcutGroups,
+  shortcuts,
+} from "#domain/shortcut";
+import type { Shortcut, ShortcutGroup } from "#domain/shortcut";
 import { isOpenCategory } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
 import type { FilterMenuItem } from "#kit/filter-menu";
@@ -159,51 +164,45 @@ interface PaletteCommandEntry {
   readonly value: PaletteCommand;
   readonly label: string;
   readonly shortcut: Shortcut | undefined;
-  readonly group: string;
+  readonly group: ShortcutGroup;
   readonly scope: PaletteScope;
 }
 
+/** A command with a shortcut sits in the shortcut's group, as in help. */
 const fromShortcut = (
   value: PaletteCommand,
   shortcut: Shortcut,
-  group: string,
   scope: PaletteScope
 ): PaletteCommandEntry => ({
   value,
   label: shortcut.label,
   shortcut,
-  group,
+  group: shortcut.group,
   scope,
 });
 
-const ISSUE_GROUP = "Focused Issue";
-const VIEW_GROUP = "View";
-const GO_TO_GROUP = "Go to";
-const GENERAL_GROUP = "General";
+const VIEW_GROUP: ShortcutGroup = "View";
+const GO_TO_GROUP: ShortcutGroup = "Go to";
+const GENERAL_GROUP: ShortcutGroup = "General";
 
 /** The palette's commands in the order they show, grouped as Linear's are. */
 const paletteCommands: readonly PaletteCommandEntry[] = [
-  fromShortcut("detail", shortcuts.detail, ISSUE_GROUP, "issues"),
-  fromShortcut("status", shortcuts.changeStatus, ISSUE_GROUP, "issues"),
-  fromShortcut("assign", shortcuts.assign, ISSUE_GROUP, "issues"),
-  fromShortcut("comment", shortcuts.comment, ISSUE_GROUP, "issues"),
-  fromShortcut("plan", shortcuts.plan, ISSUE_GROUP, "issues"),
-  fromShortcut("open", shortcuts.open, ISSUE_GROUP, "issues"),
-  fromShortcut("copyLink", shortcuts.copyLink, ISSUE_GROUP, "issues"),
-  fromShortcut("refresh", shortcuts.refresh, ISSUE_GROUP, "issues"),
-  fromShortcut("select", shortcuts.select, ISSUE_GROUP, "issues"),
-  fromShortcut("selectGroup", shortcuts.selectGroup, ISSUE_GROUP, "issues"),
-  fromShortcut(
-    "clearSelection",
-    shortcuts.clearSelection,
-    ISSUE_GROUP,
-    "issues"
-  ),
-  fromShortcut("moveUp", shortcuts.moveUp, ISSUE_GROUP, "today"),
-  fromShortcut("moveDown", shortcuts.moveDown, ISSUE_GROUP, "today"),
-  fromShortcut("carryOver", shortcuts.carryOver, ISSUE_GROUP, "today"),
-  fromShortcut("filter", shortcuts.filter, VIEW_GROUP, "filtered"),
-  fromShortcut("search", shortcuts.search, VIEW_GROUP, "filtered"),
+  fromShortcut("detail", shortcuts.detail, "issues"),
+  fromShortcut("status", shortcuts.changeStatus, "issues"),
+  fromShortcut("assign", shortcuts.assign, "issues"),
+  fromShortcut("comment", shortcuts.comment, "issues"),
+  fromShortcut("plan", shortcuts.plan, "issues"),
+  fromShortcut("open", shortcuts.open, "issues"),
+  fromShortcut("copyLink", shortcuts.copyLink, "issues"),
+  fromShortcut("refresh", shortcuts.refresh, "issues"),
+  fromShortcut("select", shortcuts.select, "issues"),
+  fromShortcut("selectGroup", shortcuts.selectGroup, "issues"),
+  fromShortcut("clearSelection", shortcuts.clearSelection, "issues"),
+  fromShortcut("moveUp", shortcuts.moveUp, "today"),
+  fromShortcut("moveDown", shortcuts.moveDown, "today"),
+  fromShortcut("carryOver", shortcuts.carryOver, "today"),
+  fromShortcut("filter", shortcuts.filter, "filtered"),
+  fromShortcut("search", shortcuts.search, "filtered"),
   {
     value: "clearFilters",
     label: "Clear filters",
@@ -211,12 +210,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
     group: VIEW_GROUP,
     scope: "filtered",
   },
-  fromShortcut(
-    "collapseGroup",
-    shortcuts.collapseGroup,
-    VIEW_GROUP,
-    "filtered"
-  ),
+  fromShortcut("collapseGroup", shortcuts.collapseGroup, "filtered"),
   {
     value: "expandGroups",
     label: "Expand all groups",
@@ -224,24 +218,14 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
     group: VIEW_GROUP,
     scope: "filtered",
   },
-  fromShortcut("goToMyIssues", shortcuts.goToMyIssues, GO_TO_GROUP, "always"),
-  fromShortcut("goToToday", shortcuts.goToToday, GO_TO_GROUP, "always"),
-  fromShortcut(
-    "goToUnassigned",
-    shortcuts.goToUnassigned,
-    GO_TO_GROUP,
-    "always"
-  ),
-  fromShortcut("goToSources", shortcuts.goToSources, GO_TO_GROUP, "always"),
-  fromShortcut(
-    "goToConnections",
-    shortcuts.goToConnections,
-    GO_TO_GROUP,
-    "always"
-  ),
-  fromShortcut("goToMcp", shortcuts.goToMcp, GO_TO_GROUP, "always"),
-  fromShortcut("createIssue", shortcuts.create, GENERAL_GROUP, "always"),
-  fromShortcut("help", shortcuts.help, GENERAL_GROUP, "always"),
+  fromShortcut("goToMyIssues", shortcuts.goToMyIssues, "always"),
+  fromShortcut("goToToday", shortcuts.goToToday, "always"),
+  fromShortcut("goToUnassigned", shortcuts.goToUnassigned, "always"),
+  fromShortcut("goToSources", shortcuts.goToSources, "always"),
+  fromShortcut("goToConnections", shortcuts.goToConnections, "always"),
+  fromShortcut("goToMcp", shortcuts.goToMcp, "always"),
+  fromShortcut("createIssue", shortcuts.create, "always"),
+  fromShortcut("help", shortcuts.help, "always"),
   {
     value: "signOut",
     label: "Sign out",
@@ -451,6 +435,17 @@ const sidebarButton = <M>(
       h.span.children(options.label),
       Keycaps(h, options.shortcut.keys, options.mod)
     );
+
+/** Keyboard help: every shortcut, under the palette's groups. */
+const helpGroups = shortcutGroups.map((group) => ({
+  group,
+  shortcuts: Object.values<Shortcut>(shortcuts).filter(
+    (shortcut) => shortcut.group === group
+  ),
+}));
+
+const helpGroupId = (group: ShortcutGroup) =>
+  `help-${group.toLowerCase().replaceAll(" ", "-")}`;
 
 /** A link to a View. Hovering it shows its `g` shortcut. */
 const viewLink = (
@@ -859,7 +854,7 @@ export const Shell = Html.component({
           h.div.class("sidebar-actions").children(
             sidebarButton(h, {
               className: "sidebar-button sidebar-button-new",
-              label: "New Issue",
+              label: "Create Issue",
               shortcut: shortcuts.create,
               mod: h.props.mod,
               message: ShellMessage.PressedCreate(),
@@ -898,7 +893,21 @@ export const Shell = Html.component({
                     label: "Unassigned",
                     current: h.props.route._tag === "Unassigned",
                     shortcut: shortcuts.goToUnassigned,
-                  }),
+                  })
+                ),
+              FollowedSourcesNav(h, {
+                props: {
+                  current:
+                    h.props.route._tag === "Source"
+                      ? h.props.route.params.id
+                      : null,
+                },
+              }),
+              // The pages that set Padukan up, apart from the Issue Views.
+              h.nav
+                .class("views sidebar-settings")
+                .attr("aria-label", "Settings")
+                .children(
                   viewLink(h, {
                     href: AppRoute.Sources.href({}),
                     label: "Sources",
@@ -919,21 +928,13 @@ export const Shell = Html.component({
                     current: h.props.route._tag === "AccessTokens",
                     shortcut: shortcuts.goToMcp,
                   })
-                ),
-              FollowedSourcesNav(h, {
-                props: {
-                  current:
-                    h.props.route._tag === "Source"
-                      ? h.props.route.params.id
-                      : null,
-                },
-              })
+                )
             ),
           h.div.class("sidebar-footer").children(
             SyncDriver(h, {}),
             sidebarButton(h, {
               className: "sidebar-button sidebar-button-shortcuts",
-              label: "Shortcuts",
+              label: shortcuts.help.label,
               shortcut: shortcuts.help,
               mod: h.props.mod,
               message: ShellMessage.PressedOpenHelp(),
@@ -1081,20 +1082,41 @@ export const Shell = Html.component({
                       .on("click", ShellMessage.PressedClose())
                       .children("Close", h.kbd.children("Esc"))
                   ),
-                h.ul
-                  .class("help-list")
-                  .children(
-                    Object.values(shortcuts).map((shortcut) =>
-                      h.li
-                        .key(shortcut.label)
+                helpGroups.map(({ group, shortcuts: own }) =>
+                  h.section
+                    .key(group)
+                    .class("help-group")
+                    .attr("aria-labelledby", helpGroupId(group))
+                    .children(
+                      h.h3
+                        .class("help-group-title")
+                        .attr("id", helpGroupId(group))
+                        .children(group),
+                      h.ul
+                        .class("help-list")
                         .children(
-                          h.span.children(shortcut.label),
-                          h.span
-                            .class("help-keys")
-                            .children(Keycaps(h, shortcut.keys, h.props.mod))
+                          own.map((shortcut) =>
+                            h.li
+                              .key(shortcut.label)
+                              .children(
+                                h.span.children(
+                                  shortcut.label,
+                                  shortcut.where === undefined
+                                    ? null
+                                    : h.span
+                                        .class("help-where")
+                                        .children(shortcut.where)
+                                ),
+                                h.span
+                                  .class("help-keys")
+                                  .children(
+                                    Keycaps(h, shortcut.keys, h.props.mod)
+                                  )
+                              )
+                          )
                         )
                     )
-                  )
+                )
               )
           )
         : null,

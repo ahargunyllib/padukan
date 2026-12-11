@@ -8,9 +8,9 @@ import { Html } from "effect/ui/html";
 import { ListConnections } from "#api/queries/list-connections";
 import { ListIssues, myIssuesArgs } from "#api/queries/list-issues";
 import {
-  accountNames,
   connectionHints,
   connectHref,
+  connectLabels,
   installHref,
   installLabels,
   isConnectable,
@@ -166,7 +166,7 @@ export const ConnectionsPageNoDeps = Html.component({
                   h.a
                     .class("button")
                     .attrs({ href: connectHref(provider), rel: "external" })
-                    .children(`Connect a ${accountNames[provider]}`)
+                    .children(connectLabels[provider])
                 )
               : null
           ),

@@ -9,10 +9,14 @@ export const providerNames: Record<ProviderId, string> = {
   native: "Padukan",
 };
 
-/** What one Connection is in each Provider, for "Connect a …" buttons. */
-export const accountNames: Record<ConnectableProviderId, string> = {
-  linear: "Linear workspace",
-  github: "GitHub account",
+/**
+ * The button that signs in to each Provider. Linear connects the workspace
+ * the User is signed in to. GitHub connects every account the Padukan app is
+ * installed on.
+ */
+export const connectLabels: Record<ConnectableProviderId, string> = {
+  linear: "Connect a Linear workspace",
+  github: "Connect GitHub",
 };
 
 /**
@@ -38,14 +42,15 @@ export const connectionHints: Record<ProviderId, string> = {
 /**
  * The button for a Provider whose app is installed on each account, such as
  * GitHub. Connecting again only reconnects the accounts the app is already
- * on, so adding one starts at the install page.
+ * on, so adding one starts at the install page. It says what it does:
+ * install the app somewhere new.
  */
 export const installLabels: Record<
   ConnectableProviderId,
   Option.Option<string>
 > = {
   linear: Option.none(),
-  github: Option.some("Add an account or organization"),
+  github: Option.some("Install on another account"),
 };
 
 /** Every Provider, in the order the Connections page lists them. */

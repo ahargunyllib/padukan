@@ -222,7 +222,7 @@ export const CreateIssueDialogNoDeps = Html.component({
         h.div.class("field").children(
           SelectField(h, {
             key: "source",
-            label: "Where",
+            label: "Source",
             open: model.sourceOpen,
             value: source?.id ?? null,
             options: sourceOptions(sources, connections),

@@ -8,6 +8,7 @@ import {
   PlanDate,
   SourceId,
   Status,
+  StatusCategory,
 } from "@padukan/domain";
 import { Function, Option, Predicate, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -64,7 +65,12 @@ import {
   plannedIssues,
   togglePlanned,
 } from "#domain/day-plan";
-import type { FilterField, IssueFilters, IssueGroup } from "#domain/issue-view";
+import type {
+  FilterField,
+  FilterOption,
+  IssueFilters,
+  IssueGroup,
+} from "#domain/issue-view";
 import {
   collapses,
   connectionLabel,
@@ -80,6 +86,7 @@ import {
   Grouping,
   groupingLabels,
   hasFilters,
+  keyWidthStyle,
   Layout,
   layoutLabels,
   moveHorizontally,
@@ -100,6 +107,7 @@ import type { Shortcut } from "#domain/shortcut";
 import { ModKey, shortcuts } from "#domain/shortcut";
 import { isOpenCategory, sharedStatusKey } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
+import type { FilterMenuIcon } from "#kit/filter-menu";
 import { FilterMenu } from "#kit/filter-menu";
 import type { HintEvents, Hint as HintType } from "#kit/hover";
 import {
@@ -874,6 +882,9 @@ const currentStatusKey = (targets: readonly Issue[]): string | null => {
 const issueCount = (count: number) =>
   count === 1 ? "1 Issue" : `${count} Issues`;
 
+const openIssuesAre = (count: number) =>
+  count === 1 ? "1 open Issue is" : `${count} open Issues are`;
+
 const scroll = HtmlCommand.scrollIntoView(
   FocusedIssue,
   () => Message.ScrolledToFocus(),
@@ -1525,6 +1536,43 @@ const IssueMenuArea = <M>(
 };
 
 /** The tooltip and the Issue preview the pointer rests on, if any. */
+const isStatusCategory = Schema.is(StatusCategory);
+
+/** The ring or bars a filter value shows, drawn as in the Issue rows. */
+const filterIcon = (
+  option: FilterOption,
+  issues: readonly Issue[]
+): FilterMenuIcon | undefined => {
+  switch (option.field) {
+    case "category": {
+      return isStatusCategory(option.value)
+        ? { _tag: "Status", category: option.value }
+        : undefined;
+    }
+
+    case "status": {
+      const category = issues.find(
+        (issue) => issue.status.name === option.value
+      )?.status.category;
+
+      return category === undefined ? undefined : { _tag: "Status", category };
+    }
+
+    case "priority": {
+      return { _tag: "Priority", priority: option.value };
+    }
+
+    case "connection":
+    case "source": {
+      return undefined;
+    }
+
+    default: {
+      return option.field satisfies never;
+    }
+  }
+};
+
 const hoverLayer = (
   h: Html.H<typeof IssuesViewMessage.Type>,
   options: {
@@ -1579,6 +1627,8 @@ const hoverLayer = (
               issue,
               label: options.labelOf(issue),
               planned: options.planned(issue),
+              // Its keys act on the focused Issue, so only that one lists them.
+              focused: issue.id === options.focused?.id,
             },
           })
         ),
@@ -1597,7 +1647,6 @@ const skeleton = <M>(h: Html.H<M>) =>
         .class("issue-group-title skeleton")
         .attr("aria-hidden", "true")
         .children(
-          h.span.class("issue-check"),
           h.span.class("status-icon"),
           h.span.class("skeleton-bar").attr("style", "width: 72px")
         ),
@@ -1607,7 +1656,6 @@ const skeleton = <M>(h: Html.H<M>) =>
           .class("issue-row skeleton")
           .attr("aria-hidden", "true")
           .children(
-            h.span.class("issue-check"),
             h.span,
             h.span.class("status-icon"),
             h.span.class("skeleton-bar").attr("style", "width: 44px"),
@@ -1975,15 +2023,17 @@ const selectionBar = <M>(
     readonly onRequest: (action: IssueAction) => M;
   }
 ) => {
+  // Short labels keep the bar on one row; the accessible name says it all.
   const button = (
     label: string,
+    name: string,
     action: IssueAction,
     keys: readonly string[]
   ) =>
     h.button
       .key(action)
       .class("button button-quiet")
-      .attr("type", "button")
+      .attrs({ type: "button", "aria-label": name })
       .on("click", options.onRequest(action))
       .children(label, Keycaps(h, keys, options.mod));
 
@@ -1993,14 +2043,37 @@ const selectionBar = <M>(
     .children(
       // `announcements` says the count; this span only shows it.
       h.span.class("selection-count").children(`${options.count} selected`),
-      button("Change Status", "status", shortcuts.changeStatus.keys),
-      button("Change assignee", "assign", shortcuts.assign.keys),
       button(
-        options.allPlanned ? "Remove from Today" : "Add to Today",
-        "plan",
-        shortcuts.plan.keys
+        "Status",
+        "Change Status of the selected Issues",
+        "status",
+        shortcuts.changeStatus.keys
       ),
-      button("Clear", "clearSelection", shortcuts.clearSelection.keys)
+      button(
+        "Assignee",
+        "Change the assignee of the selected Issues",
+        "assign",
+        shortcuts.assign.keys
+      ),
+      options.allPlanned
+        ? button(
+            "Remove from Today",
+            "Remove the selected Issues from Today",
+            "plan",
+            shortcuts.plan.keys
+          )
+        : button(
+            "Today",
+            "Add the selected Issues to Today",
+            "plan",
+            shortcuts.plan.keys
+          ),
+      button(
+        "Clear",
+        "Clear the Selection",
+        "clearSelection",
+        shortcuts.clearSelection.keys
+      )
     );
 };
 
@@ -2115,25 +2188,29 @@ const leftoverOffer = <M>(
             `${count} left over from ${planDateLabel(plan.leftover.value.date)}.`
           ),
         h.button
-          .class("button button-quiet")
+          // The leftovers box's main action, so it isn't quiet.
+          .class("button")
           .attr("type", "button")
           .on("click", onCarryOver)
           .children("Carry over", Keycaps(h, shortcuts.carryOver.keys, mod))
       ),
-      h.ul.class("leftover-list").children(
-        issues.map((issue) =>
-          h.li
-            .key(issue.id)
-            .class("leftover-item")
-            .attr("data-category", issue.status.category)
-            .children(
-              h.span.class("status-icon").attr("aria-hidden", "true"),
-              h.span.class("issue-key").children(issue.key),
-              h.span.class("issue-title").children(issue.title),
-              h.span.class("issue-connection").children(labelOf(issue))
-            )
+      h.ul
+        .class("leftover-list")
+        .attr("style", keyWidthStyle(issues))
+        .children(
+          issues.map((issue) =>
+            h.li
+              .key(issue.id)
+              .class("leftover-item")
+              .attr("data-category", issue.status.category)
+              .children(
+                h.span.class("status-icon").attr("aria-hidden", "true"),
+                h.span.class("issue-key").children(issue.key),
+                h.span.class("issue-title").children(issue.title),
+                h.span.class("issue-connection").children(labelOf(issue))
+              )
+          )
         )
-      )
     );
 };
 
@@ -2220,7 +2297,7 @@ const emptyView = <M>(
       "Padukan lists Issues from every Connection. Add a Connection to Linear or GitHub to start.",
       {
         href: AppRoute.Connections.href({}),
-        label: "See Connections",
+        label: "Add a Connection",
       }
     );
   }
@@ -3614,7 +3691,7 @@ export const IssuesViewNoDeps = Html.component({
                 h.p
                   .class("muted")
                   .children(
-                    `${openCount} open Issues are in this View. Change the filters or the search to see them.`
+                    `${openIssuesAre(openCount)} in this View. Change the filters or the search to see them.`
                   ),
                 h.button
                   .class("button")
@@ -3662,6 +3739,10 @@ export const IssuesViewNoDeps = Html.component({
           .children(
             h.div
               .class("issue-column")
+              .attr(
+                "style",
+                keyWidthStyle(data.drawn.flatMap((group) => group.issues))
+              )
               .children(
                 header,
                 ...viewNotes(h, source, model.notice),
@@ -3744,6 +3825,7 @@ export const IssuesViewNoDeps = Html.component({
                     label: option.label,
                     group: filterFieldLabels[option.field],
                     hint: String(option.count),
+                    icon: filterIcon(option, data.all),
                   })),
                   selected: null,
                   checked: filterFields.flatMap((field) =>

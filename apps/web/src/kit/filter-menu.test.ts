@@ -2,6 +2,7 @@ import { Effect, Predicate } from "effect";
 import type { Scope } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FilterMenu, FilterMenuEvents, filterItems } from "./filter-menu.ts";
@@ -24,6 +25,10 @@ const props = {
 
 const input = HtmlLocator.role("combobox", { name: "Change Status" });
 const option = (name: string) => HtmlLocator.role("option", { name });
+
+/** An element with the class inside the option with the name. */
+const inside = (name: string, className: string) =>
+  Locator.inside(option(name), Locator.className(className));
 
 // A Scene step throws when its expectation fails, so a scene that runs
 // without throwing passed.
@@ -195,6 +200,58 @@ describe(FilterMenu, () => {
           s.check(({ pending }) => {
             expect(focusing(pending)).toStrictEqual(["FilterMenuInput"]);
           }).resolve(HtmlCommand.Focus, { found: true });
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("draws each item's icon in a box every item shares", () => {
+    const withIcons: readonly FilterMenuItem[] = [
+      {
+        value: "progress",
+        label: "In Progress",
+        icon: { _tag: "Status", category: "in_progress" },
+      },
+      {
+        value: "urgent",
+        label: "Urgent",
+        icon: { _tag: "Priority", priority: "1" },
+      },
+      { value: "work", label: "Work" },
+    ];
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(FilterMenu, {
+            ...props,
+            items: withIcons,
+          });
+
+          s.resolve(HtmlCommand.Focus, { found: true })
+            // The icon stays out of the option's name.
+            .expect(inside("In Progress", "menu-icon"))
+            .toHaveAttribute("data-category", "in_progress")
+            .expect(inside("In Progress", "status-icon"))
+            .toExist()
+            .expect(inside("Urgent", "priority-icon"))
+            .toHaveAttribute("data-priority", "1")
+            // An item without one keeps an empty box, so labels line up.
+            .expect(inside("Work", "menu-icon"))
+            .toExist()
+            .expect(inside("Work", "status-icon"))
+            .toBeAbsent();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("draws no icon box when no item has an icon", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* open;
+          s.expect(inside("Todo", "menu-icon")).toBeAbsent();
         })
       )
     ).not.toThrow();

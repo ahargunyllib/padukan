@@ -14,7 +14,7 @@ import {
   StatusOptionsOfMany,
 } from "#api/queries/status-options";
 import type { IssueStatuses, SharedStatus } from "#domain/status";
-import { categoryLabels, sharedStatuses } from "#domain/status";
+import { sharedStatuses } from "#domain/status";
 import { FilterMenu } from "#kit/filter-menu";
 
 export const StatusMenuMessage = UiSchema.TaggedEnum({
@@ -152,17 +152,12 @@ export const StatusMenuNoDeps = Html.component({
             placeholder: many
               ? `Move ${h.props.issueIds.length} Issues to…`
               : "Change Status to…",
-            // The category only adds something when the Provider's name
-            // differs from it, such as "In Review" under In Progress.
-            items: shared.map((status) =>
-              status.name === categoryLabels[status.category]
-                ? { value: status.key, label: status.name }
-                : {
-                    value: status.key,
-                    label: status.name,
-                    hint: categoryLabels[status.category],
-                  }
-            ),
+            // The ring shows the category, as in the Issue rows.
+            items: shared.map((status) => ({
+              value: status.key,
+              label: status.name,
+              icon: { _tag: "Status", category: status.category },
+            })),
             selected: h.props.current,
             emptyText: "No Status matches.",
           },

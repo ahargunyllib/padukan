@@ -130,6 +130,31 @@ const property = <M>(
     .class("issue-property")
     .children(h.dt.children(name), h.dd.children(value));
 
+/**
+ * A property the panel can change, such as Status: its value is the button,
+ * as in Linear. A click sends what the key does; the tooltip names the key.
+ */
+const propertyButton = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly anchor: string;
+    readonly name: string;
+    readonly value: string;
+    readonly action: string;
+    readonly keys: readonly string[];
+    readonly onClick: M;
+  },
+  events: HintEvents<M>
+) =>
+  withHint(
+    h.button.class("issue-property-button").attrs({
+      type: "button",
+      "aria-label": `${options.name}: ${options.value}. ${options.action}`,
+    }),
+    hint(options.anchor, options.action, options.keys),
+    events
+  ).on("click", options.onClick);
+
 /** A button for one of the panel's Actions, with its key beside it. */
 const actionButton = <M>(
   h: Html.H<M>,
@@ -147,9 +172,9 @@ const actionButton = <M>(
 /**
  * The detail panel: the focused Issue's description and Comments, read live
  * from its Provider, and a box to write a Comment. Its buttons add the Issue
- * to today's Day Plan, change its Status or assignee and open it in its
- * Provider, for whoever reaches for the pointer instead of `t`, `s`, `a`
- * and `o`.
+ * to today's Day Plan and open it in its Provider; its Status and assignee
+ * are buttons that change them. They serve whoever reaches for the pointer
+ * instead of `t`, `o`, `s` and `a`.
  */
 export const IssuePanelNoDeps = Html.component({
   name: "IssuePanel",
@@ -264,12 +289,10 @@ export const IssuePanelNoDeps = Html.component({
       .attrs({ "aria-label": `${issue.key} details`, tabindex: "-1" })
       .children(
         h.header.class("issue-panel-header").children(
+          // The Source is a property below, beside its Connection.
           h.p
             .class("issue-panel-meta")
-            .children(
-              h.span.class("issue-key").children(issue.key),
-              h.span.children(issue.sourceName)
-            ),
+            .children(h.span.class("issue-key").children(issue.key)),
           withHint(
             h.button
               .class("button button-quiet")
@@ -312,20 +335,6 @@ export const IssuePanelNoDeps = Html.component({
               h.props.mod,
               Message.ClickedAction({ action: "plan" })
             ),
-            actionButton(
-              h,
-              "Change Status",
-              shortcuts.changeStatus.keys,
-              h.props.mod,
-              Message.ClickedAction({ action: "status" })
-            ),
-            actionButton(
-              h,
-              "Change assignee",
-              shortcuts.assign.keys,
-              h.props.mod,
-              Message.ClickedAction({ action: "assign" })
-            ),
             Option.isSome(issue.url)
               ? actionButton(
                   h,
@@ -340,12 +349,22 @@ export const IssuePanelNoDeps = Html.component({
           property(
             h,
             "Status",
-            h.span
-              .class("issue-property-status")
+            propertyButton(
+              h,
+              {
+                anchor: "hint-panel-status",
+                name: "Status",
+                value: issue.status.name,
+                action: "Change Status",
+                keys: shortcuts.changeStatus.keys,
+                onClick: Message.ClickedAction({ action: "status" }),
+              },
+              hintEvents
+            )
               .attr("data-category", issue.status.category)
               .children(
                 h.span.class("status-icon").attr("aria-hidden", "true"),
-                issue.status.name
+                h.span.class("issue-property-value").children(issue.status.name)
               )
           ),
           property(
@@ -359,7 +378,28 @@ export const IssuePanelNoDeps = Html.component({
                 priorityLabel(priorityValue(issue))
               )
           ),
-          property(h, "Assignee", assigneeLabels[issue.assignee]),
+          property(
+            h,
+            "Assignee",
+            propertyButton(
+              h,
+              {
+                anchor: "hint-panel-assignee",
+                name: "Assignee",
+                value: assigneeLabels[issue.assignee],
+                action: "Change assignee",
+                keys: shortcuts.assign.keys,
+                onClick: Message.ClickedAction({ action: "assign" }),
+              },
+              hintEvents
+            )
+              .attr("data-empty", issue.assignee === "nobody" ? "" : undefined)
+              .children(
+                h.span
+                  .class("issue-property-value")
+                  .children(assigneeLabels[issue.assignee])
+              )
+          ),
           Option.match(issue.dueOn, {
             onNone: () => null,
             onSome: (day) =>

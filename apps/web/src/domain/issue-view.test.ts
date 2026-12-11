@@ -17,6 +17,7 @@ import {
   focusAfterLeaving,
   groupIssues,
   groupSelection,
+  keyWidthStyle,
   moveHorizontally,
   moveVertically,
   noFilters,
@@ -345,6 +346,18 @@ describe(shownCount, () => {
     expect(shownCount(120, 2, -1)).toBe(PAGE_SIZE * 2);
     expect(shownCount(120, 1, 70)).toBe(71);
     expect(shownCount(10, 1, -1)).toBe(10);
+  });
+});
+
+describe(keyWidthStyle, () => {
+  it("fits the longest key", () => {
+    expect(
+      keyWidthStyle([
+        issue(1, work, "todo", 1),
+        issue(2, work, "todo", 1, { key: "padukan-web#142" }),
+      ])
+    ).toBe("--key-width: 15ch");
+    expect(keyWidthStyle([])).toBe("--key-width: 0ch");
   });
 });
 

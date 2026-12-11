@@ -23,7 +23,7 @@ Every key below is built.
 | `⌘K`  | Command palette                                                   |
 | `/`   | Search Issues                                                     |
 | `c`   | Create Issue                                                      |
-| `?`   | Shortcut help                                                     |
+| `?`   | Keyboard shortcuts                                                |
 | `g i` | Go to My Issues                                                   |
 | `g u` | Go to Unassigned                                                  |
 | `g t` | Go to Today                                                       |

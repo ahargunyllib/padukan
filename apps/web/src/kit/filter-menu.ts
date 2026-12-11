@@ -1,16 +1,31 @@
+import { StatusCategory } from "@padukan/domain";
 import { Predicate, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 /**
- * One option in a {@link FilterMenu}. `prefix` is quiet text before the
- * label, such as an Issue's key; `hint` is quiet text at the end of the
- * row, such as a Status Category; `kbd` is a shortcut drawn as a keycap, as
- * in the command palette. Typing matches the prefix, label and group.
+ * A picture before an item's label, drawn as the Issue rows draw it: a
+ * Status Category's ring, or a priority's bars (`"1"` to `"4"`, or
+ * `"none"`). Props are data, so the menu draws it from this.
+ */
+export const FilterMenuIcon = Schema.TaggedUnion({
+  Status: { category: StatusCategory },
+  Priority: { priority: Schema.String },
+});
+
+export type FilterMenuIcon = typeof FilterMenuIcon.Type;
+
+/**
+ * One option in a {@link FilterMenu}. `icon` is a picture before the label,
+ * such as a Status's ring; `prefix` is quiet text before the label, such as
+ * an Issue's key; `hint` is quiet text at the end of the row, such as a
+ * count; `kbd` is a shortcut drawn as a keycap, as in the command palette.
+ * Typing matches the prefix, label and group.
  */
 export const FilterMenuItem = Schema.Struct({
   value: Schema.String,
   label: Schema.String,
+  icon: Schema.optional(FilterMenuIcon),
   prefix: Schema.optional(Schema.String),
   hint: Schema.optional(Schema.String),
   kbd: Schema.optional(Schema.String),
@@ -76,6 +91,32 @@ export const filterItems = (
 };
 
 const optionId = (index: number) => `filter-menu-option-${index}`;
+
+/**
+ * An item's icon in a fixed box. Once one item has an icon every item gets
+ * the box, so the labels line up. The label names the item, so the icon is
+ * hidden from screen readers.
+ */
+const iconBox = <M>(h: Html.H<M>, icon: FilterMenuIcon | undefined) => {
+  const box = h.span.class("menu-icon").attr("aria-hidden", "true");
+
+  if (icon === undefined) {
+    return box;
+  }
+
+  return FilterMenuIcon.match(icon, {
+    // The ring takes its look from the category around it, as in a row.
+    Status: ({ category }) =>
+      box.attr("data-category", category).children(h.span.class("status-icon")),
+    Priority: ({ priority }) =>
+      box.children(
+        h.span
+          .class("priority-icon")
+          .attr("data-priority", priority)
+          .children(h.span, h.span, h.span)
+      ),
+  });
+};
 
 const clamp = (index: number, length: number) =>
   length === 0 ? 0 : Math.min(Math.max(index, 0), length - 1);
@@ -198,6 +239,7 @@ export const FilterMenu = Html.component({
     const highlighted = clamp(model.highlighted, visible.length);
 
     const keys = menuKeys(model.filter === "");
+    const hasIcons = h.props.items.some((item) => item.icon !== undefined);
 
     return h.div
       .ref(MenuDialog)
@@ -285,6 +327,7 @@ export const FilterMenu = Html.component({
                             .class("menu-check")
                             .attr("aria-hidden", "true")
                             .attr("data-checked", checked ? "" : undefined),
+                      hasIcons ? iconBox(h, item.icon) : null,
                       item.prefix === undefined
                         ? null
                         : h.span.class("menu-prefix").children(item.prefix),

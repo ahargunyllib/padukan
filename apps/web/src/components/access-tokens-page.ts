@@ -255,6 +255,15 @@ export const AccessTokensPageNoDeps = Html.component({
                     // aria-disabled, not disabled: a disabled button drops
                     // focus to the page while the revoke runs.
                     h.button
+                      .ref(CancelRevokeButton)
+                      .class("button button-quiet")
+                      .attrs({
+                        type: "button",
+                        "aria-disabled": revoking ? "true" : undefined,
+                      })
+                      .on("click", Message.PressedCancel())
+                      .children("Cancel"),
+                    h.button
                       .class("button button-danger")
                       .attrs({
                         type: "button",
@@ -262,16 +271,7 @@ export const AccessTokensPageNoDeps = Html.component({
                         "aria-disabled": revoking ? "true" : undefined,
                       })
                       .on("click", Message.ConfirmedRevoke())
-                      .children(revoking ? "Revoking…" : "Revoke"),
-                    h.button
-                      .ref(CancelRevokeButton)
-                      .class("button")
-                      .attrs({
-                        type: "button",
-                        "aria-disabled": revoking ? "true" : undefined,
-                      })
-                      .on("click", Message.PressedCancel())
-                      .children("Cancel")
+                      .children(revoking ? "Revoking…" : "Revoke")
                   )
                 )
             : h.button
@@ -381,7 +381,14 @@ export const AccessTokensPageNoDeps = Html.component({
               .children(
                 "Add this URL to your client as a Streamable HTTP server, with the header Authorization: Bearer and your token. Padukan speaks the stateless MCP revision 2026-07-28."
               ),
-            h.pre.class("code").children(h.code.children(mcpUrl()))
+            h.div.class("code-copy").children(
+              h.pre.class("code").children(h.code.children(mcpUrl())),
+              h.button
+                .class("button")
+                .attrs({ type: "button", "aria-label": "Copy server URL" })
+                .on("click", Message.ClickedCopy({ text: mcpUrl() }))
+                .children("Copy")
+            )
           ),
         h.section
           .class("page-section")
@@ -426,8 +433,13 @@ export const AccessTokensPageNoDeps = Html.component({
                     .on("input", ({ value: draft }) =>
                       Message.UpdatedDraft({ draft })
                     ),
+                  // The page's main Action, until a new token takes over.
                   h.button
-                    .class("button")
+                    .class(
+                      model.created === null
+                        ? "button button-primary"
+                        : "button"
+                    )
                     .attrs({
                       type: "submit",
                       "aria-busy": model.creating ? "true" : undefined,

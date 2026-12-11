@@ -169,6 +169,14 @@ const renameForm = (
         .value(draft)
         .on("input", ({ value }) => Message.UpdatedDraft({ draft: value }))
         .on("keydown", cancelKeys, { preventDefault: true }),
+      h.button
+        .class("button button-quiet")
+        .attrs({
+          type: "button",
+          "aria-disabled": model.renaming ? "true" : undefined,
+        })
+        .on("click", Message.PressedCancel())
+        .children("Cancel"),
       // aria-disabled, not disabled, so focus stays on the button.
       h.button
         .class("button button-primary")
@@ -178,14 +186,6 @@ const renameForm = (
           "aria-disabled": model.renaming ? "true" : undefined,
         })
         .children(model.renaming ? "Saving…" : "Save"),
-      h.button
-        .class("button")
-        .attrs({
-          type: "button",
-          "aria-disabled": model.renaming ? "true" : undefined,
-        })
-        .on("click", Message.PressedCancel())
-        .children("Cancel"),
       model.renameError === null
         ? null
         : h.p
@@ -212,6 +212,15 @@ const disconnectConfirm = (
       h.div.class("confirm-actions").children(
         // aria-disabled, not disabled, so focus stays on the button.
         h.button
+          .ref(KeepButton)
+          .class("button button-quiet")
+          .attrs({
+            type: "button",
+            "aria-disabled": model.disconnecting ? "true" : undefined,
+          })
+          .on("click", Message.PressedCancel())
+          .children("Keep"),
+        h.button
           .class("button button-danger")
           .attrs({
             type: "button",
@@ -219,16 +228,7 @@ const disconnectConfirm = (
             "aria-disabled": model.disconnecting ? "true" : undefined,
           })
           .on("click", Message.ConfirmedDisconnect())
-          .children(model.disconnecting ? "Disconnecting…" : "Disconnect"),
-        h.button
-          .ref(KeepButton)
-          .class("button")
-          .attrs({
-            type: "button",
-            "aria-disabled": model.disconnecting ? "true" : undefined,
-          })
-          .on("click", Message.PressedCancel())
-          .children("Keep")
+          .children(model.disconnecting ? "Disconnecting…" : "Disconnect")
       )
     );
 
@@ -476,7 +476,7 @@ export const ConnectionPageNoDeps = Html.component({
             h.a
               .class("button")
               .attr("href", AppRoute.Connections.href({}))
-              .children("See your Connections")
+              .children("Go to Connections")
           ),
       ]);
     }
@@ -547,16 +547,39 @@ export const ConnectionPageNoDeps = Html.component({
             .attr("type", "button")
             .on("click", Message.ClickedRename())
             .children("Rename")
-        : null,
-      Option.isSome(connectable)
-        ? h.button
-            .ref(DisconnectButton)
-            .class("button button-quiet")
-            .attr("type", "button")
-            .on("click", Message.ClickedDisconnect())
-            .children("Disconnect")
         : null
     );
+
+    // At the end of the page, away from the everyday Actions. The confirm
+    // takes the button's place.
+    const disconnect = Option.isSome(connectable)
+      ? h.section
+          .class("page-section")
+          .attr("aria-labelledby", "disconnect-title")
+          .children(
+            h.h2
+              .class("page-section-title")
+              .attr("id", "disconnect-title")
+              .children("Disconnect"),
+            model.confirming
+              ? disconnectConfirm(h, model, connection)
+              : h.div
+                  .class("connection-disconnect")
+                  .children(
+                    h.p
+                      .class("muted")
+                      .children(
+                        `Its Issues leave Padukan. Nothing changes in ${provider}, and you can connect it again later.`
+                      ),
+                    h.button
+                      .ref(DisconnectButton)
+                      .class("button")
+                      .attr("type", "button")
+                      .on("click", Message.ClickedDisconnect())
+                      .children("Disconnect")
+                  )
+          )
+      : null;
 
     return page([
       h.header
@@ -566,7 +589,6 @@ export const ConnectionPageNoDeps = Html.component({
           h.div.class("connection-heading").children(title, actions)
         ),
       h.p.class("view-lede").children(ledeOf(connection)),
-      model.confirming ? disconnectConfirm(h, model, connection) : null,
       ...liveRegions(h, model),
       h.section
         .class("page-section")
@@ -725,6 +747,7 @@ export const ConnectionPageNoDeps = Html.component({
                     ),
           })
         ),
+      disconnect,
     ]);
   },
 });

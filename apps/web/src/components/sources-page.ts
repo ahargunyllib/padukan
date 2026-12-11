@@ -258,10 +258,7 @@ export const SourcesPageNoDeps = Html.component({
                                 : h.span
                                     .class("issue-key")
                                     .children(sourceKey(source))
-                            ),
-                          h.span
-                            .class("source-count")
-                            .children(source.followed ? "Followed" : "")
+                            )
                         );
 
                       return source.id === focused

@@ -47,7 +47,7 @@ const grouping: PalettePage = {
 
 const commands = [
   { value: "page:grouping", label: "Group by…", group: "View" },
-  { value: "help", label: "Shortcut help", group: "General" },
+  { value: "help", label: "Keyboard shortcuts", group: "General" },
 ];
 
 const props = { commands, pages: [grouping] };
