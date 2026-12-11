@@ -13,7 +13,7 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 ## M1: Linear, end to end
 
-- ~~Linear OAuth with PKCE and refresh-token rotation (compare-and-swap). Several workspaces, each one a Connection with a label.~~ Done, against the fake Linear until the OAuth app exists ([ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md)).
+- ~~Linear OAuth with PKCE and refresh-token rotation (compare-and-swap). Several workspaces, each one a Connection with a label.~~ Done. Built against a fake Linear ([ADR 0007](./adr/0007-fake-linear-until-the-oauth-app-exists.md)); production uses the real Linear since 2026-12-11.
 - ~~Identity saved when a Connection is created.~~ Done.
 - ~~Sync on focus plus a 60 s poll, incremental by `updatedAt`.~~ Done.
 - ~~My Issues view, grouped by Status Category and labelled by Connection.~~ Done.
