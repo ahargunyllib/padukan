@@ -44,12 +44,15 @@ export const SignIn = <M>(
             .class("alert")
             .attr("role", "alert")
             .children(errorText[options.error]),
+      // `rel="external"` makes the click a full page load, so the Worker
+      // answers `/auth/google`. Without it the router catches the click and
+      // shows the app's "Page not found".
       h.a
         .class("button button-primary button-large")
-        .attr(
-          "href",
-          `/auth/google?${new URLSearchParams({ returnTo: options.returnTo }).toString()}`
-        )
+        .attrs({
+          href: `/auth/google?${new URLSearchParams({ returnTo: options.returnTo }).toString()}`,
+          rel: "external",
+        })
         .children("Sign in with Google"),
       h.p.class("sign-in-foot").children("Padukan is invite-only for now.")
     )

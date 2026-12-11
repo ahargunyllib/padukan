@@ -298,6 +298,33 @@ kbd {
   padding: 0 16px;
 }
 
+/* A link leaving the app for the Worker, such as sign-in, while it redirects. */
+a.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+a.button[aria-busy="true"]::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: button-spin 700ms linear infinite;
+}
+
+@keyframes button-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a.button[aria-busy="true"]::before {
+    animation-duration: 2s;
+  }
+}
+
 .link-button {
   display: inline-flex;
   align-items: center;
