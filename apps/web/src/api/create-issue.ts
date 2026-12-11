@@ -2,7 +2,7 @@ import { Api } from "@padukan/api";
 import { UiHttpApi } from "effect/ui";
 
 import { ApiClient } from "./api-client.ts";
-import { ListMyIssues } from "./queries/list-my-issues.ts";
+import { ListIssues } from "./queries/list-issues.ts";
 
 /** Creates an Issue in a Source, assigned to the Connection's Identity. */
 export class CreateIssue extends UiHttpApi.CommandService<CreateIssue>()(
@@ -12,6 +12,6 @@ export class CreateIssue extends UiHttpApi.CommandService<CreateIssue>()(
     client: ApiClient,
     group: "issues",
     endpoint: "create",
-    invalidates: () => [ListMyIssues],
+    invalidates: () => [ListIssues],
   }
 ) {}

@@ -1,5 +1,5 @@
 import { Api, CurrentUser } from "@padukan/api";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import * as Actions from "../actions";
@@ -15,10 +15,14 @@ export const layer = HttpApiBuilder.group(
     const actions = yield* Actions.Actions;
 
     return handlers.handleAll({
-      mine: Effect.fn("api.issues.mine")(function* () {
+      list: Effect.fn("api.issues.list")(function* ({ query }) {
         const { user } = yield* CurrentUser;
 
-        return yield* store.mine({ userId: user.id });
+        return yield* store.list({
+          userId: user.id,
+          view: query.view,
+          sourceId: Option.fromUndefinedOr(query.source),
+        });
       }),
       sync: Effect.fn("api.issues.sync")(function* ({ params }) {
         const { user } = yield* CurrentUser;
@@ -29,6 +33,18 @@ export const layer = HttpApiBuilder.group(
         const { user } = yield* CurrentUser;
 
         return yield* store.listSources({ userId: user.id });
+      }),
+      followSource: Effect.fn("api.issues.followSource")(function* ({
+        params,
+        payload,
+      }) {
+        const { user } = yield* CurrentUser;
+
+        return yield* store.follow({
+          userId: user.id,
+          id: params.id,
+          followed: payload.followed,
+        });
       }),
       statuses: Effect.fn("api.issues.statuses")(function* ({ params }) {
         const { user } = yield* CurrentUser;

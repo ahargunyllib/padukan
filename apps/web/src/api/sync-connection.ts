@@ -3,7 +3,7 @@ import { UiHttpApi } from "effect/ui";
 
 import { ApiClient } from "./api-client.ts";
 import { ListConnections } from "./queries/list-connections.ts";
-import { ListMyIssues } from "./queries/list-my-issues.ts";
+import { ListIssues } from "./queries/list-issues.ts";
 
 /** Pulls one Connection from its Provider. The Worker skips it if it is fresh. */
 export class SyncConnection extends UiHttpApi.CommandService<SyncConnection>()(
@@ -13,7 +13,7 @@ export class SyncConnection extends UiHttpApi.CommandService<SyncConnection>()(
     client: ApiClient,
     group: "issues",
     endpoint: "sync",
-    invalidates: () => [ListMyIssues],
+    invalidates: () => [ListIssues],
   }
 ) {}
 
@@ -29,6 +29,6 @@ export class SyncConnectionNow extends UiHttpApi.CommandService<SyncConnectionNo
     client: ApiClient,
     group: "issues",
     endpoint: "sync",
-    invalidates: () => [ListMyIssues, ListConnections],
+    invalidates: () => [ListIssues, ListConnections],
   }
 ) {}

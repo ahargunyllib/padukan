@@ -1,10 +1,20 @@
 import { ConnectErrorCode, SignInErrorCode } from "@padukan/api";
-import { ConnectionId } from "@padukan/domain";
+import { ConnectionId, SourceId } from "@padukan/domain";
 import { Schema } from "effect";
 import { Route } from "effect/ui";
 
 /** One filter in the URL: repeat the key for each value, as `?source=a&source=b`. */
 const FilterValues = Schema.optional(Schema.Array(Schema.String));
+
+/** The search and filters every Issues View keeps in its URL. */
+const issueSearch = {
+  q: Schema.optional(Schema.String),
+  category: FilterValues,
+  status: FilterValues,
+  priority: FilterValues,
+  connection: FilterValues,
+  source: FilterValues,
+};
 
 // Paths the Worker answers itself (`/auth/*`, `/api/*`, `/health`, the
 // Connection OAuth callbacks) never reach the app. Every other path loads it.
@@ -12,13 +22,14 @@ export const AppRoute = Route.union({
   MyIssues: Route.make("/", {
     search: {
       signInError: Schema.optional(SignInErrorCode),
-      q: Schema.optional(Schema.String),
-      category: FilterValues,
-      status: FilterValues,
-      priority: FilterValues,
-      connection: FilterValues,
-      source: FilterValues,
+      ...issueSearch,
     },
+  }),
+  Unassigned: Route.make("/unassigned", { search: issueSearch }),
+  Sources: Route.make("/sources"),
+  Source: Route.make("/sources/:id", {
+    params: { id: SourceId },
+    search: issueSearch,
   }),
   Connections: Route.make("/connections", {
     search: {
@@ -38,3 +49,17 @@ export type AppRoute = typeof AppRoute.Type;
 export const MyIssuesRoute = AppRoute.cases.MyIssues;
 
 export type MyIssuesRoute = typeof MyIssuesRoute.Type;
+
+/** The Unassigned route value, with its filters. */
+export const UnassignedRoute = AppRoute.cases.Unassigned;
+
+export type UnassignedRoute = typeof UnassignedRoute.Type;
+
+/** A route that lists Issues: My Issues, Unassigned or one Source. */
+export const IssuesRoute = Schema.Union([
+  AppRoute.cases.MyIssues,
+  AppRoute.cases.Unassigned,
+  AppRoute.cases.Source,
+]);
+
+export type IssuesRoute = typeof IssuesRoute.Type;

@@ -65,13 +65,17 @@ export interface ProviderIssue {
 }
 
 /**
- * One page of an incremental pull: Issues assigned to the Identity, plus the
- * `tracked` ones (so a reassigned Issue comes back once and leaves scope),
- * updated after `since`. Pages are oldest first, so `since` can advance to
- * the last Issue of any page.
+ * One page of an incremental pull, updated after `since`: Issues assigned to
+ * the Identity, every Issue in the `followed` Sources, and the `tracked`
+ * ones (so an Issue that was reassigned or moved comes back once and leaves
+ * scope). Pages are oldest first, so `since` can advance to the last Issue
+ * of any page. Without `since`, the pull skips finished Issues.
  */
 export interface PullRequest {
   readonly since: Option.Option<DateTime.Utc>;
+  /** External ids of the Followed Sources. */
+  readonly followed: readonly string[];
+  /** External ids of Issues Padukan holds as open and in scope. */
   readonly tracked: readonly string[];
   readonly page: Option.Option<string>;
 }

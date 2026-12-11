@@ -29,6 +29,11 @@ export const shortcuts = {
   help: { keys: ["?"], label: "Shortcut help" },
   create: { keys: ["c"], label: "Create Issue" },
   goToMyIssues: { keys: ["g", "i"], label: "Go to My Issues" },
+  goToUnassigned: { keys: ["g", "u"], label: "Go to Unassigned" },
+  goToSources: {
+    keys: ["g", "s"],
+    label: "Go to Sources (follow or unfollow)",
+  },
   goToConnections: { keys: ["g", "c"], label: "Go to Connections" },
   move: { keys: ["j", "/", "k"], label: "Move focus down or up" },
   moveColumn: {

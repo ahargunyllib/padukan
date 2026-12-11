@@ -24,6 +24,14 @@ export const Status = Schema.Struct({
 
 export type Status = typeof Status.Type;
 
+/**
+ * Who an Issue is assigned to, seen from the Connection's Identity. Padukan
+ * keeps no other person's name.
+ */
+export const Assignee = Schema.Literals(["identity", "someone", "nobody"]);
+
+export type Assignee = typeof Assignee.Type;
+
 export const IssueId = Uuidv4.pipe(Schema.brand("IssueId"));
 
 export type IssueId = typeof IssueId.Type;
@@ -38,6 +46,7 @@ export const Issue = Schema.Struct({
   title: Schema.String,
   url: Schema.String,
   status: Status,
+  assignee: Assignee,
   priority: Schema.OptionFromNullOr(Schema.Finite),
   dueOn: Schema.OptionFromNullOr(Schema.String),
   updatedAt: Timestamp,

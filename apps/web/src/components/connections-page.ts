@@ -6,7 +6,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { ListConnections } from "#api/queries/list-connections";
-import { ListMyIssues } from "#api/queries/list-my-issues";
+import { ListIssues, myIssuesArgs } from "#api/queries/list-issues";
 import { providerNames } from "#domain/provider";
 import { isOpenCategory } from "#domain/status";
 import { AppRoute } from "#routes";
@@ -71,7 +71,7 @@ export const ConnectionsPageNoDeps = Html.component({
   message: ConnectionsPageMessage,
   queries: {
     connections: { query: ListConnections, args: () => ({}) },
-    issues: { query: ListMyIssues, args: () => ({}) },
+    issues: { query: ListIssues, args: () => myIssuesArgs },
   },
 }).make({
   init: ($) => ({ notice: initialNotice($.props) }),
@@ -193,5 +193,5 @@ export const ConnectionsPageNoDeps = Html.component({
 
 export const ConnectionsPage = ConnectionsPageNoDeps.pipe(
   Component.provide(ListConnections.layer),
-  Component.provide(ListMyIssues.layer)
+  Component.provide(ListIssues.layer)
 );

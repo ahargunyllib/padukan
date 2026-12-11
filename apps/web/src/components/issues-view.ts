@@ -1,6 +1,7 @@
-import type { Connection, Issue } from "@padukan/domain";
+import type { ListIssuesQuery } from "@padukan/api";
+import type { Connection, Issue, Source } from "@padukan/domain";
 import { IssueId, Status } from "@padukan/domain";
-import { Schema, Stream } from "effect";
+import { Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import {
@@ -10,9 +11,12 @@ import {
   HtmlSubscription,
 } from "effect/ui/html";
 
+import { FollowSource } from "#api/follow-source";
 import { ListConnections } from "#api/queries/list-connections";
-import { ListMyIssues } from "#api/queries/list-my-issues";
+import { ListIssues } from "#api/queries/list-issues";
+import { ListSources } from "#api/queries/list-sources";
 import { SetStatus } from "#api/set-status";
+import { SyncConnection } from "#api/sync-connection";
 import {
   FocusedIssue,
   IssueBoardView,
@@ -51,7 +55,7 @@ import { Backdrop } from "#kit/backdrop";
 import { FilterMenu } from "#kit/filter-menu";
 import { Keycaps } from "#kit/keycaps";
 import { SelectField } from "#kit/select";
-import { AppRoute, MyIssuesRoute } from "#routes";
+import { AppRoute, IssuesRoute } from "#routes";
 
 /** An Action on the focused Issue, or on the View, from a key or the palette. */
 export const IssueAction = Schema.Literals([
@@ -66,7 +70,7 @@ export const IssueAction = Schema.Literals([
 
 export type IssueAction = typeof IssueAction.Type;
 
-/** A palette pick for My Issues. `seq` changes on every pick, so a repeat counts. */
+/** A palette pick for an Issues View. `seq` changes on every pick, so a repeat counts. */
 export const IssueRequest = Schema.Struct({
   action: IssueAction,
   seq: Schema.Int,
@@ -93,7 +97,7 @@ const Menu = Schema.Literals(["none", "status", "filter"]);
 /** The display Select that is open, if any. */
 const OpenSelect = Schema.Literals(["none", "grouping", "ordering"]);
 
-export const MyIssuesMessage = UiSchema.TaggedEnum({
+export const IssuesViewMessage = UiSchema.TaggedEnum({
   PressedNext: {},
   PressedPrevious: {},
   PressedLeft: {},
@@ -124,11 +128,14 @@ export const MyIssuesMessage = UiSchema.TaggedEnum({
   PickedGrouping: { grouping: Grouping },
   PickedOrdering: { ordering: Ordering },
   PressedShowMore: { group: Schema.String },
+  ClickedFollow: { followed: Schema.Boolean },
+  Followed: { followed: Schema.Boolean },
+  FailedFollow: {},
 });
 
-const Message = MyIssuesMessage;
+const Message = IssuesViewMessage;
 
-export const MyIssuesEvents = UiSchema.TaggedEnum({
+export const IssuesViewEvents = UiSchema.TaggedEnum({
   ChangedDisplay: { display: Display },
 });
 
@@ -136,7 +143,7 @@ const SearchInput = Html.ref("IssueSearch", "input");
 
 // Filters live in the URL, so a filtered View can be bookmarked or linked.
 
-const filtersOf = (route: MyIssuesRoute, text: string): IssueFilters => ({
+const filtersOf = (route: IssuesRoute, text: string): IssueFilters => ({
   text,
   values: {
     category: route.search.category ?? [],
@@ -150,7 +157,7 @@ const filtersOf = (route: MyIssuesRoute, text: string): IssueFilters => ({
 const orUndefined = (values: readonly string[]) =>
   values.length === 0 ? undefined : values;
 
-const writeFilters = (route: MyIssuesRoute, filters: IssueFilters) =>
+const writeFilters = (route: IssuesRoute, filters: IssueFilters) =>
   Router.patchSearch(AppRoute, route, {
     category: orUndefined(filters.values.category),
     status: orUndefined(filters.values.status),
@@ -173,6 +180,67 @@ const splitFilterValue = (
     : { field, value: value.slice(at + 1) };
 };
 
+/** What the Worker lists for a route. */
+const listArgs = (route: IssuesRoute) => {
+  switch (route._tag) {
+    case "MyIssues": {
+      return { query: { view: "mine" } satisfies ListIssuesQuery };
+    }
+
+    case "Unassigned": {
+      return { query: { view: "unassigned" } satisfies ListIssuesQuery };
+    }
+
+    case "Source": {
+      return {
+        query: {
+          view: "source",
+          source: route.params.id,
+        } satisfies ListIssuesQuery,
+      };
+    }
+
+    default: {
+      return route satisfies never;
+    }
+  }
+};
+
+/** The Source a Source View shows, once Sources have loaded. */
+const viewedSource = (
+  route: IssuesRoute,
+  sources: AsyncResult.AsyncResult<readonly Source[], unknown>
+): Source | undefined =>
+  route._tag === "Source" && AsyncResult.isSuccess(sources)
+    ? sources.value.find((source) => source.id === route.params.id)
+    : undefined;
+
+const sourceTitle = (source: Source) =>
+  Option.match(source.key, {
+    onNone: () => source.name,
+    onSome: (key) => `${source.name} (${key})`,
+  });
+
+const viewTitle = (route: IssuesRoute, source: Source | undefined) => {
+  switch (route._tag) {
+    case "MyIssues": {
+      return "My Issues";
+    }
+
+    case "Unassigned": {
+      return "Unassigned";
+    }
+
+    case "Source": {
+      return source === undefined ? "Source" : sourceTitle(source);
+    }
+
+    default: {
+      return route satisfies never;
+    }
+  }
+};
+
 interface ViewData {
   readonly all: readonly Issue[];
   readonly connections: readonly Connection[];
@@ -185,7 +253,7 @@ interface ViewData {
 const viewData = (
   issues: AsyncResult.AsyncResult<readonly Issue[], unknown>,
   connectionsResult: AsyncResult.AsyncResult<readonly Connection[], unknown>,
-  route: MyIssuesRoute,
+  route: IssuesRoute,
   query: string,
   display: Display
 ): ViewData => {
@@ -319,21 +387,147 @@ const orderingOptions = Ordering.literals.map((value) => ({
 const isGrouping = Schema.is(Grouping);
 const isOrdering = Schema.is(Ordering);
 
+const followedIn = (
+  sources: AsyncResult.AsyncResult<readonly Source[], unknown>
+) =>
+  AsyncResult.isSuccess(sources)
+    ? sources.value.filter((source) => source.followed).length
+    : 0;
+
+/** Follow or Unfollow, in a Source View's header. */
+const followButton = <M>(
+  h: Html.H<M>,
+  source: Source | undefined,
+  following: boolean,
+  onToggle: (followed: boolean) => M
+) =>
+  source === undefined
+    ? null
+    : h.button
+        .class("button button-quiet follow-button")
+        .attrs({
+          type: "button",
+          "aria-busy": following ? "true" : undefined,
+        })
+        .on("click", onToggle(!source.followed))
+        .children(source.followed ? "Unfollow" : "Follow");
+
+/** Above the toolbar: why a Source View is short, and a failed follow. */
+const viewNotes = <M>(
+  h: Html.H<M>,
+  source: Source | undefined,
+  notice: string | null
+) => [
+  source !== undefined && !source.followed
+    ? h.p
+        .class("view-banner")
+        .children(
+          `You don't follow ${source.name}, so only its Issues assigned to you show here. Follow it to see everyone's.`
+        )
+    : null,
+  notice === null
+    ? null
+    : h.p.class("alert view-note").attr("role", "alert").children(notice),
+];
+
+/** What an Issues View says when it has no Issues and no filters. */
+const emptyView = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly route: IssuesRoute;
+    readonly source: Source | undefined;
+    readonly connections: number;
+    readonly followed: number;
+  }
+) => {
+  const empty = (
+    title: string,
+    text: string,
+    link?: { readonly href: string; readonly label: string }
+  ) =>
+    h.div
+      .class("empty")
+      .children(
+        h.h2.class("empty-title").children(title),
+        h.p.class("muted").children(text),
+        link === undefined
+          ? null
+          : h.a
+              .class("button button-primary")
+              .attr("href", link.href)
+              .children(link.label)
+      );
+
+  if (options.connections === 0) {
+    return empty(
+      "Connect a workspace",
+      "Padukan lists Issues from every Connection. Connect a Linear workspace to start.",
+      {
+        href: AppRoute.Connections.href({}),
+        label: "Connect a Linear workspace",
+      }
+    );
+  }
+
+  switch (options.route._tag) {
+    case "MyIssues": {
+      return empty(
+        "Nothing open is assigned to you",
+        "New Issues show up here within a minute of being assigned to you."
+      );
+    }
+
+    case "Unassigned": {
+      return options.followed === 0
+        ? empty(
+            "Follow a Source to see its unassigned Issues",
+            "Unassigned lists open Issues that nobody owns yet, in the Sources you follow.",
+            { href: AppRoute.Sources.href({}), label: "Choose Sources" }
+          )
+        : empty(
+            "Nothing is waiting for an owner",
+            "Open Issues that nobody owns in your Followed Sources show up here."
+          );
+    }
+
+    case "Source": {
+      return options.source === undefined
+        ? empty(
+            "This Source isn't here",
+            "Its Connection may have been disconnected.",
+            { href: AppRoute.Sources.href({}), label: "See your Sources" }
+          )
+        : empty(
+            "Nothing open in this Source",
+            options.source.followed
+              ? "A Source you just followed fills in over the next minute."
+              : "None of its open Issues are assigned to you."
+          );
+    }
+
+    default: {
+      return options.route satisfies never;
+    }
+  }
+};
+
 /**
- * My Issues: open Issues assigned to the User in every Connection, as a
- * List or a Board, grouped, ordered and filtered. There is always exactly
- * one focused Issue. `j`/`k` move it (and `h`/`l` across a Board's
+ * An Issues View: My Issues (open Issues assigned to the User in every
+ * Connection), Unassigned (open Issues nobody owns in the Followed Sources)
+ * or one Source (its open Issues, whoever owns them). Each shows as a List
+ * or a Board, grouped, ordered and filtered. There is always exactly one
+ * focused Issue. `j`/`k` move it (and `h`/`l` across a Board's
  * columns), `Enter` opens the detail panel, `s` changes Status, `m` writes
  * a Comment, `o` opens the Issue in its Provider, `f` filters, `/`
  * searches and `v` switches between List and Board.
  */
-export const MyIssuesNoDeps = Html.component({
-  name: "MyIssues",
+export const IssuesViewNoDeps = Html.component({
+  name: "IssuesView",
   props: Schema.Struct({
     active: Schema.Boolean,
     mod: ModKey,
     request: Schema.NullOr(IssueRequest),
-    route: MyIssuesRoute,
+    route: IssuesRoute,
     display: Display,
   }),
   model: Schema.Struct({
@@ -348,12 +542,16 @@ export const MyIssuesNoDeps = Html.component({
     query: Schema.String,
     /** Pages shown per group, past the first. */
     pages: Schema.Record(Schema.String, Schema.Int),
+    /** A follow or unfollow is on its way. */
+    following: Schema.Boolean,
+    notice: Schema.NullOr(Schema.String),
   }),
-  message: MyIssuesMessage,
-  events: MyIssuesEvents,
+  message: IssuesViewMessage,
+  events: IssuesViewEvents,
   queries: {
-    issues: { query: ListMyIssues, args: () => ({}) },
+    issues: { query: ListIssues, args: ($) => listArgs($.props.route) },
     connections: { query: ListConnections, args: () => ({}) },
+    sources: { query: ListSources, args: () => ({}) },
   },
 }).make({
   init: () => ({
@@ -365,6 +563,8 @@ export const MyIssuesNoDeps = Html.component({
     toast: null,
     query: "",
     pages: {},
+    following: false,
+    notice: null,
   }),
   onPropsChange: (props, previous) =>
     props.request !== null && props.request.seq !== previous.request?.seq
@@ -444,7 +644,7 @@ export const MyIssuesNoDeps = Html.component({
     PressedEscape: ($) => $.evolve({ panel: false, compose: 0 }),
     PressedToggleLayout: ($) =>
       $.emit(
-        MyIssuesEvents.ChangedDisplay({
+        IssuesViewEvents.ChangedDisplay({
           display: {
             ...$.props.display,
             layout: $.props.display.layout === "list" ? "board" : "list",
@@ -635,26 +835,69 @@ export const MyIssuesNoDeps = Html.component({
     PatchedSearch: ($) => $.model,
     PickedLayout: ($, { layout }) =>
       $.emit(
-        MyIssuesEvents.ChangedDisplay({
+        IssuesViewEvents.ChangedDisplay({
           display: { ...$.props.display, layout },
         })
       ),
     ToggledSelect: ($, { select }) => $.evolve({ select }),
     PickedGrouping: ($, { grouping }) =>
       $.evolve({ select: "none" }).emit(
-        MyIssuesEvents.ChangedDisplay({
+        IssuesViewEvents.ChangedDisplay({
           display: { ...$.props.display, grouping },
         })
       ),
     PickedOrdering: ($, { ordering }) =>
       $.evolve({ select: "none" }).emit(
-        MyIssuesEvents.ChangedDisplay({
+        IssuesViewEvents.ChangedDisplay({
           display: { ...$.props.display, ordering },
         })
       ),
     PressedShowMore: ($, { group }) =>
       $.evolve({
         pages: (pages) => ({ ...pages, [group]: (pages[group] ?? 1) + 1 }),
+      }),
+    // Following clears the Connection's sync cursor, so a sync right away
+    // starts filling in the Source's Issues.
+    ClickedFollow: ($, { followed }) => {
+      const source = viewedSource($.props.route, $.queries.sources);
+
+      if (source === undefined || $.model.following) {
+        return $.model;
+      }
+
+      return $.evolve({ following: true, notice: null }).run(
+        FollowSource.make({
+          params: { id: source.id },
+          payload: { followed },
+        }).pipe(
+          Command.match({
+            onSuccess: () => Message.Followed({ followed }),
+            onFailure: () => Message.FailedFollow(),
+          })
+        )
+      );
+    },
+    Followed: ($, { followed }) => {
+      const source = viewedSource($.props.route, $.queries.sources);
+      const done = $.evolve({ following: false });
+
+      return followed && source !== undefined
+        ? done.run(
+            SyncConnection.make({
+              params: { id: source.connectionId },
+            }).pipe(
+              Command.match({
+                onSuccess: () => Message.MovedFocus(),
+                onFailure: () => Message.MovedFocus(),
+              })
+            )
+          )
+        : done;
+    },
+    FailedFollow: ($) =>
+      $.evolve({
+        following: false,
+        notice: "Changing whether you follow this Source failed. Try again.",
       }),
   },
   subscriptions: ({ props, model }) => [
@@ -729,29 +972,33 @@ export const MyIssuesNoDeps = Html.component({
     const labelOf = (issue: Issue) => labels.get(issue.connectionId) ?? "";
     const focused = focusedIssue(data, model.focused);
     const filtered = hasFilters(data.filters);
+    const source = viewedSource(route, h.queries.sources);
+
+    const followedCount = followedIn(h.queries.sources);
 
     const openCount = data.all.filter((issue) =>
       isOpenCategory(issue.status.category)
     ).length;
 
     const header = h.header.class("view-header").children(
-      h.div
-        .class("view-heading")
-        .children(
-          h.h1
-            .class("view-title")
-            .attr("id", "view-title")
-            .children("My Issues"),
-          AsyncResult.isSuccess(h.queries.issues)
-            ? h.span
-                .class("view-count")
-                .children(
-                  filtered
-                    ? `${data.rows.length} of ${openCount}`
-                    : String(openCount)
-                )
-            : null
-        ),
+      h.div.class("view-heading").children(
+        h.h1
+          .class("view-title")
+          .attr("id", "view-title")
+          .children(viewTitle(route, source)),
+        AsyncResult.isSuccess(h.queries.issues)
+          ? h.span
+              .class("view-count")
+              .children(
+                filtered
+                  ? `${data.rows.length} of ${openCount}`
+                  : String(openCount)
+              )
+          : null,
+        followButton(h, source, model.following, (followed) =>
+          Message.ClickedFollow({ followed })
+        )
+      ),
       h.div
         .class("display-controls")
         .attr("role", "group")
@@ -900,6 +1147,7 @@ export const MyIssuesNoDeps = Html.component({
     const layoutProps = {
       groups: data.groups,
       grouping: display.grouping,
+      showAssignee: route._tag === "Source",
       focused: focused?.id ?? null,
       pages: model.pages,
       connectionLabel: labelOf,
@@ -926,7 +1174,7 @@ export const MyIssuesNoDeps = Html.component({
                 h.p
                   .class("muted")
                   .children(
-                    `${openCount} open Issues are assigned to you. Change the filters or the search to see them.`
+                    `${openCount} open Issues are in this View. Change the filters or the search to see them.`
                   ),
                 h.button
                   .class("button")
@@ -936,33 +1184,12 @@ export const MyIssuesNoDeps = Html.component({
               );
           }
 
-          return data.connections.length === 0
-            ? h.div
-                .class("empty")
-                .children(
-                  h.h2.class("empty-title").children("Connect a workspace"),
-                  h.p
-                    .class("muted")
-                    .children(
-                      "Padukan lists the Issues assigned to you in every Connection. Connect a Linear workspace to start."
-                    ),
-                  h.a
-                    .class("button button-primary")
-                    .attr("href", AppRoute.Connections.href({}))
-                    .children("Connect a Linear workspace")
-                )
-            : h.div
-                .class("empty")
-                .children(
-                  h.h2
-                    .class("empty-title")
-                    .children("Nothing open is assigned to you"),
-                  h.p
-                    .class("muted")
-                    .children(
-                      "New Issues show up here within a minute of being assigned to you."
-                    )
-                );
+          return emptyView(h, {
+            route,
+            source,
+            connections: data.connections.length,
+            followed: followedCount,
+          });
         }
 
         return display.layout === "board"
@@ -984,7 +1211,14 @@ export const MyIssuesNoDeps = Html.component({
           // A modal menu makes the View behind it inert.
           .attr("inert", model.menu === "none" ? undefined : "")
           .children(
-            h.div.class("issue-column").children(header, toolbar, body),
+            h.div
+              .class("issue-column")
+              .children(
+                header,
+                ...viewNotes(h, source, model.notice),
+                toolbar,
+                body
+              ),
             panelOpen
               ? IssuePanel(h, {
                   key: focused.id,
@@ -1082,8 +1316,11 @@ export const MyIssuesNoDeps = Html.component({
   },
 });
 
-export const MyIssues = MyIssuesNoDeps.pipe(
-  Component.provide(ListMyIssues.layer),
+export const IssuesView = IssuesViewNoDeps.pipe(
+  Component.provide(ListIssues.layer),
+  Component.provide(ListSources.layer),
+  Component.provide(FollowSource.layer),
+  Component.provide(SyncConnection.layer),
   Component.provide(ListConnections.layer),
   Component.provide(SetStatus.layer)
 );

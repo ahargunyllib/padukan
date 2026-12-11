@@ -231,6 +231,7 @@ describe("the fake Linear", () => {
 
         const first = yield* provider.pull(connection, {
           since: Option.none(),
+          followed: [],
           tracked: [],
           page: Option.none(),
         });
@@ -253,6 +254,7 @@ describe("the fake Linear", () => {
 
         const next = yield* provider.pull(connection, {
           since: Option.fromUndefinedOr(latest),
+          followed: [],
           tracked: [],
           page: Option.none(),
         });
@@ -285,6 +287,47 @@ describe("the fake Linear", () => {
     );
   });
 
+  it("pulls every open Issue in a Followed Source, whoever owns it", async () => {
+    const exit = await run((provider) =>
+      Effect.gen(function* () {
+        const { connection } = yield* connect(provider, 0);
+        const sources = yield* provider.listSources(connection);
+
+        const eng = sources.find((source) =>
+          Option.contains(source.key, "ENG")
+        );
+
+        const { issues } = yield* provider.pull(connection, {
+          since: Option.none(),
+          followed: [eng?.externalId ?? ""],
+          tracked: [],
+          page: Option.none(),
+        });
+
+        return issues.map((issue) =>
+          Option.match(issue.assigneeExternalId, {
+            onNone: () => `${issue.key} nobody`,
+            onSome: (id) =>
+              `${issue.key} ${id === connection.identityExternalId ? "identity" : "someone"}`,
+          })
+        );
+      })
+    );
+
+    expect(exit).toStrictEqual(
+      Exit.succeed([
+        "ENG-163 identity",
+        "ENG-172 nobody",
+        "ENG-158 identity",
+        "OPS-31 identity",
+        "ENG-170 someone",
+        "ENG-142 identity",
+        "ENG-151 identity",
+        "ENG-171 nobody",
+      ])
+    );
+  });
+
   it("reads and adds Comments, and creates an Issue assigned to the Identity", async () => {
     const exit = await run((provider) =>
       Effect.gen(function* () {
@@ -292,6 +335,7 @@ describe("the fake Linear", () => {
 
         const { issues } = yield* provider.pull(connection, {
           since: Option.none(),
+          followed: [],
           tracked: [],
           page: Option.none(),
         });

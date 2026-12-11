@@ -31,9 +31,9 @@ Facts checked against official docs on 2026-12-10. Recheck before building each 
 
 - GraphQL at `https://api.linear.app/graphql`.
 - Identity: `viewer { id name }`.
-- My issues (built in M1, schema checked 2026-12-11): `issues(first: 50, after, includeArchived: true, sort: [{ updatedAt: { order: Ascending } }], filter: { or: [{ assignee: { id: { eq: $identity } } }, { id: { in: $tracked } }], updatedAt: { gt: $since } })`. Oldest first, so the cursor can move to the last Issue of any page. `$tracked` brings back an Issue once after it is reassigned, so it can leave My Issues. The first pull has no `updatedAt` and skips `completed`, `canceled` and `duplicate` states instead. `archivedAt` or `trashed` means the Issue is gone. `priority` 0 means no priority.
+- Pull (built in M1, Followed Sources added in M2, schema checked 2026-12-11): `issues(first: 50, after, includeArchived: true, sort: [{ updatedAt: { order: Ascending } }], filter: { or: [{ assignee: { id: { eq: $identity } } }, { team: { id: { in: $followed } } }, { id: { in: $tracked } }], updatedAt: { gt: $since } })`. Oldest first, so the cursor can move to the last Issue of any page. `$followed` holds the Followed Sources' team ids and is left out when empty. `$tracked` brings back an Issue once after it is reassigned or moved, so it can leave scope. Fields next to `or` are ANDed with it ([filtering](https://linear.app/developers/filtering)). The first pull has no `updatedAt` and skips `completed`, `canceled` and `duplicate` states instead. `archivedAt` or `trashed` means the Issue is gone. `priority` 0 means no priority.
 - Workspace: `organization { id name }`. Its `id` is the Connection's external account id.
-- Followed Sources: `team(id).issues(filter: { updatedAt … })`.
+- Followed Sources share the pull above through its `team` branch, so one request covers every Source of a Connection.
 - Statuses: `team.states` → `WorkflowState { id name type position }`.
 - Actions:
   - Change status: `issueUpdate(id, { stateId })`.

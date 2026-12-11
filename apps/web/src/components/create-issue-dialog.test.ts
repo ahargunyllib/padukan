@@ -12,6 +12,7 @@ const source = (n: number, name: string): Source => ({
   connectionId,
   name,
   key: Option.none(),
+  followed: false,
 });
 
 const sources = [source(1, "Engineering"), source(2, "Operations")];

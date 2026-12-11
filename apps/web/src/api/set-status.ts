@@ -2,7 +2,7 @@ import { Api } from "@padukan/api";
 import { UiHttpApi } from "effect/ui";
 
 import { ApiClient } from "./api-client.ts";
-import { ListMyIssues } from "./queries/list-my-issues.ts";
+import { ListIssues } from "./queries/list-issues.ts";
 
 /**
  * Moves an Issue to another Status. The row shows the new Status at once;
@@ -15,9 +15,9 @@ export class SetStatus extends UiHttpApi.CommandService<SetStatus>()(
     client: ApiClient,
     group: "issues",
     endpoint: "setStatus",
-    invalidates: () => [ListMyIssues],
+    invalidates: () => [ListIssues],
     optimistic: ({ params, payload }) => [
-      ListMyIssues.patch({}, (issues) =>
+      ListIssues.patchAll((issues) =>
         issues.map((issue) =>
           issue.id === params.id ? { ...issue, status: payload.status } : issue
         )

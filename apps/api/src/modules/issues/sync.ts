@@ -49,6 +49,12 @@ const latest = (page: PullPage, since: Option.Option<DateTime.Utc>) => {
   return cursor;
 };
 
+/** External ids of the Followed Sources. */
+const followedIn = (sources: ReadonlyMap<string, Store.SyncSource>) =>
+  [...sources].flatMap(([externalId, source]) =>
+    source.followed ? [externalId] : []
+  );
+
 const hasUnknownSource = (
   page: PullPage,
   sources: ReadonlyMap<string, unknown>
@@ -92,6 +98,7 @@ export const make = Effect.gen(function* () {
             for (let pages = 0; pages < MAX_PAGES; pages += 1) {
               const pulled = yield* provider.pull(connection, {
                 since,
+                followed: followedIn(sources),
                 tracked,
                 page,
               });

@@ -188,16 +188,20 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 1. **List endpoints read D1 only.** They are fast and cost very little CPU.
 2. **The client drives freshness.** When the app opens, when the window gains focus, and then every 60 s while it is visible, the client calls `POST /api/connections/:id/sync`. Each Connection gets its own request, one after another. One request handles one Connection, which keeps each invocation under the 10 ms CPU and 50 subrequest limits.
 3. **Pulls are incremental.** Each Provider pulls only Issues updated since `sync_cursor`, with a 2-minute overlap, oldest first. One request reads at most 3 pages of 50; the cursor moves to the newest Issue read, and the next poll continues from there. Only rows whose `external_updated_at` changed get an upsert. The first pull of a Connection skips finished Issues.
-4. **Scope:** assigned to me, plus Followed Sources (M2). Each pull also asks for the open Issues D1 holds as "mine" (up to 90, under D1's 100 bound parameters), so a reassigned Issue comes back once and is marked `removed`. Archived or deleted Issues are marked `removed` too.
-5. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
-6. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue.
-7. **The client is optimistic.** A Status change patches the My Issues query the moment it is issued (`SetStatus` declares the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
+4. **Scope:** Issues assigned to the Identity, plus every Issue in a Followed Source. Each pull also asks for open Issues D1 holds in scope (up to 90, under D1's 100 bound parameters; those outside Followed Sources first), so an Issue that was reassigned or moved comes back once and is marked `removed`. Archived or deleted Issues are marked `removed` too. Changed rows are written in one D1 `batch`.
+5. **Following a Source** clears the Connection's `sync_cursor` and `last_synced_at`, and the web app syncs that Connection at once. The next pulls read the Connection's open Issues from the start, 3 pages per poll, so a large Source fills in over a few polls. **Unfollowing** marks the Source's Issues that aren't assigned to the Identity `removed`. Following it again revives the ones still open.
+6. **Skip if fresh.** If `last_synced_at` is under 30 s old, return immediately. This guards against several tabs and fast refocusing.
+7. **Actions write through** ([ADR 0002](./adr/0002-provider-is-source-of-truth.md)): call the Provider, then upsert the returned Issue. No pending-mutation queue.
+8. **The client is optimistic.** A Status change patches the My Issues query the moment it is issued (`SetStatus` declares the patch). If the Provider refuses, the patch drops, the row reverts, and a message offers Retry. A success offers Undo, which is the same Action back to the old Status. The detail panel's description and Comments, and the Status options, are read live from the Provider and never stored.
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /api/issues/mine` | My Issues, from D1 |
+| `GET /api/issues?view=mine` | My Issues, from D1 |
+| `GET /api/issues?view=unassigned` | Unassigned: open Issues nobody owns in Followed Sources, from D1 |
+| `GET /api/issues?view=source&source=:id` | One Source's open Issues, whoever owns them, from D1 |
 | `POST /api/connections/:id/sync` | Pulls one Connection |
-| `GET /api/sources` | Every Source, for Create Issue |
+| `GET /api/sources` | Every Source, with whether it is followed |
+| `PATCH /api/sources/:id` | Follow or unfollow a Source |
 | `GET /api/issues/:id/statuses` | The Statuses the Issue can move to (live) |
 | `GET /api/issues/:id/detail` | Description and Comments (live) |
 | `POST /api/issues/:id/status` | Change Status, then store the result |

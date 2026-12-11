@@ -7,7 +7,9 @@ import { SignOut } from "#api/sign-out";
 import { ConnectionPage } from "#components/connection-page";
 import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
-import { IssueAction, IssueRequest, MyIssues } from "#components/my-issues";
+import { FollowedSourcesNav } from "#components/followed-sources-nav";
+import { IssueAction, IssueRequest, IssuesView } from "#components/issues-view";
+import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
 import { RestoreFocus, SaveDisplay } from "#domain/browser";
 import {
@@ -25,7 +27,8 @@ import { Backdrop } from "#kit/backdrop";
 import { FilterMenu } from "#kit/filter-menu";
 import type { FilterMenuItem } from "#kit/filter-menu";
 import { Keycaps } from "#kit/keycaps";
-import { AppRoute, MyIssuesRoute } from "#routes";
+import { AppRoute, IssuesRoute, MyIssuesRoute } from "#routes";
+import type { IssuesRoute as IssuesRouteType } from "#routes";
 
 const Overlay = Schema.Literals(["none", "palette", "help", "create"]);
 
@@ -36,6 +39,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedOpenHelp: {},
   PressedClose: {},
   PressedGoToMyIssues: {},
+  PressedGoToUnassigned: {},
+  PressedGoToSources: {},
   PressedGoToConnections: {},
   PressedCreate: {},
   CreatedIssue: { issue: Issue, sourceId: Schema.String },
@@ -67,6 +72,8 @@ const PaletteCommand = Schema.Literals([
   "search",
   "clearFilters",
   "goToMyIssues",
+  "goToUnassigned",
+  "goToSources",
   "goToConnections",
   "help",
   "signOut",
@@ -117,6 +124,16 @@ const paletteCommands: readonly {
     value: "goToMyIssues",
     label: shortcuts.goToMyIssues.label,
     shortcut: shortcuts.goToMyIssues,
+  },
+  {
+    value: "goToUnassigned",
+    label: shortcuts.goToUnassigned.label,
+    shortcut: shortcuts.goToUnassigned,
+  },
+  {
+    value: "goToSources",
+    label: shortcuts.goToSources.label,
+    shortcut: shortcuts.goToSources,
   },
   {
     value: "goToConnections",
@@ -224,6 +241,16 @@ const withoutSignInError = (route: MyIssuesRoute): MyIssuesRoute => {
 const goToMyIssues = (route: MyIssuesRoute) =>
   AppNavigation.MyIssues.push({ search: route.search }).pipe(Command.asNoop);
 
+const goToUnassigned = AppNavigation.Unassigned.push({}).pipe(Command.asNoop);
+
+const goToSources = AppNavigation.Sources.push({}).pipe(Command.asNoop);
+
+const isIssuesRoute = Schema.is(IssuesRoute);
+
+/** One Issues View per route, so each starts with its own focus and pages. */
+const issuesViewKey = (route: IssuesRouteType) =>
+  route._tag === "Source" ? `Source-${route.params.id}` : route._tag;
+
 const signOut = SignOut.make({}).pipe(
   Command.match({
     onSuccess: () => ShellMessage.PressedClose(),
@@ -290,6 +317,9 @@ export const Shell = Html.component({
     PressedClose: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PressedGoToMyIssues: ($) =>
       $.evolve({ overlay: "none" }).run(goToMyIssues($.model.myIssues)),
+    PressedGoToUnassigned: ($) =>
+      $.evolve({ overlay: "none" }).run(goToUnassigned),
+    PressedGoToSources: ($) => $.evolve({ overlay: "none" }).run(goToSources),
     PressedGoToConnections: ($) =>
       $.evolve({ overlay: "none" }).run(
         AppNavigation.Connections.push({}).pipe(Command.asNoop)
@@ -315,7 +345,7 @@ export const Shell = Html.component({
           seq: ($.model.request?.seq ?? 0) + 1,
         };
 
-        return $.props.route._tag === "MyIssues"
+        return isIssuesRoute($.props.route)
           ? closed.evolve({ request })
           : closed;
       }
@@ -327,6 +357,14 @@ export const Shell = Html.component({
 
         case "goToMyIssues": {
           return closed.run(goToMyIssues($.model.myIssues));
+        }
+
+        case "goToUnassigned": {
+          return closed.run(goToUnassigned);
+        }
+
+        case "goToSources": {
+          return closed.run(goToSources);
         }
 
         case "goToConnections": {
@@ -378,6 +416,14 @@ export const Shell = Html.component({
               message: ShellMessage.PressedGoToMyIssues(),
             },
             {
+              keys: ["g", "u"] as const,
+              message: ShellMessage.PressedGoToUnassigned(),
+            },
+            {
+              keys: ["g", "s"] as const,
+              message: ShellMessage.PressedGoToSources(),
+            },
+            {
               keys: ["g", "c"] as const,
               message: ShellMessage.PressedGoToConnections(),
             },
@@ -393,6 +439,22 @@ export const Shell = Html.component({
   ],
   view: (h, model) => {
     const blocked = model.overlay !== "none";
+
+    const issuesView = (route: IssuesRouteType) =>
+      IssuesView(h, {
+        key: issuesViewKey(route),
+        props: {
+          active: model.overlay === "none",
+          mod: h.props.mod,
+          request: model.request,
+          route,
+          display: model.display,
+        },
+        onEmit: {
+          ChangedDisplay: ({ display }) =>
+            ShellMessage.ChangedDisplay({ display }),
+        },
+      });
 
     return h.div.class("shell").children(
       // While an overlay is open the page behind it is inert, so Tab
@@ -433,12 +495,32 @@ export const Shell = Html.component({
               ),
               viewLink(
                 h,
+                AppRoute.Unassigned.href({}),
+                "Unassigned",
+                h.props.route._tag === "Unassigned"
+              ),
+              viewLink(
+                h,
+                AppRoute.Sources.href({}),
+                "Sources",
+                h.props.route._tag === "Sources"
+              ),
+              viewLink(
+                h,
                 AppRoute.Connections.href({}),
                 "Connections",
                 h.props.route._tag === "Connections" ||
                   h.props.route._tag === "Connection"
               )
             ),
+          FollowedSourcesNav(h, {
+            props: {
+              current:
+                h.props.route._tag === "Source"
+                  ? h.props.route.params.id
+                  : null,
+            },
+          }),
           h.div.class("sidebar-footer").children(
             SyncDriver(h, {}),
             sidebarButton(h, {
@@ -481,18 +563,14 @@ export const Shell = Html.component({
                         .children(model.flash)
                 ),
           AppRoute.match(h.props.route, {
-            MyIssues: (route) =>
-              MyIssues(h, {
+            MyIssues: (route) => issuesView(route),
+            Unassigned: (route) => issuesView(route),
+            Source: (route) => issuesView(route),
+            Sources: () =>
+              SourcesPage(h, {
                 props: {
                   active: model.overlay === "none",
                   mod: h.props.mod,
-                  request: model.request,
-                  route,
-                  display: model.display,
-                },
-                onEmit: {
-                  ChangedDisplay: ({ display }) =>
-                    ShellMessage.ChangedDisplay({ display }),
                 },
               }),
             Connections: ({ search }) =>
