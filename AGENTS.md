@@ -27,6 +27,7 @@ The planned packages and the call graph are in [docs/architecture.md](docs/archi
 - Every Provider, including Native, goes through the one Provider interface in [docs/architecture.md](docs/architecture.md). A Provider-specific case in a View or an Action is a design bug.
 - Model an absent value as `Option` in Effect code. At a JSON or SQL boundary it stays `null`: use `Schema.OptionFromNullOr`.
 - Check every runtime path against the Cloudflare Free plan limits in [docs/architecture.md](docs/architecture.md), especially 10 ms of CPU per request.
+- Don't carry a local patch to a dependency (`pnpm patch`) for a fix that upstream has already merged. Wait for the release, and note in the issue what to do when it lands. Example: #15 waits for Alchemy's `prewarm: true` instead of patching `2.0.0-beta.88`.
 
 ## Decisions and issues
 
