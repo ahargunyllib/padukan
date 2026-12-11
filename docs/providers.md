@@ -1,6 +1,6 @@
 # Providers
 
-Facts checked against official docs on 2026-12-10, and GitHub on 2026-12-11. Recheck before building each Provider, because these APIs change.
+Facts checked against official docs on 2026-12-10, and GitHub, GitLab, ClickUp, Asana and Plane on 2026-12-11. Recheck before building each Provider, because these APIs change.
 
 ## Status Category mapping
 
@@ -10,6 +10,10 @@ Facts checked against official docs on 2026-12-10, and GitHub on 2026-12-11. Rec
 | Jira | `status.statusCategory.key` | `new` → Todo · `indeterminate` → In Progress · `done` → Done (Jira has no Backlog/Canceled category; a user override per Source can come later) |
 | GitHub | `state` + `state_reason` | open → Todo ("Open") · closed + `completed` → Done ("Closed") · closed + `not_planned` → Canceled ("Not planned") · closed + `duplicate` → Canceled ("Duplicate"). Issue statuses (public preview since 2026-11-23) map directly once GA. |
 | Trello | The list the card is in | Guess from the list name (e.g. "Doing" → In Progress, "Done" → Done), then let the user fix it in `status_map`. Archived card → Canceled. |
+| GitLab | `state`, or a work item status on Premium and Ultimate | Free: opened → Todo · closed → Done. Paid status categories: Triage → Backlog · To do → Todo · In progress → In Progress · Done → Done · Canceled → Canceled |
+| ClickUp | Status `type` per List | `open` → Todo · `custom` → In Progress · `done`, `closed` → Done (no Canceled) |
+| Asana | `completed` | incomplete → Todo · completed → Done. Sections could map to more, like Trello lists |
+| Plane | State `group` | `backlog` → Backlog · `unstarted` → Todo · `started` → In Progress · `completed` → Done · `cancelled` → Canceled |
 | Native | Own field | Todo · Done (v1) |
 
 ---
@@ -135,6 +139,10 @@ Checked against GitHub's docs and changelog on 2026-12-11.
 
 - Public preview since 2026-11-23, rolling out gradually: Backlog, Todo, In progress, In review, Done, Not planned, Duplicate. REST issues carry `status`; GraphQL has `Issue.status` and `setIssueStatus`. Once GA, map their category to the Status Category and offer them in the Status menu.
 
+**Sub-issues and dependencies (for M7 badges)**
+
+- Sub-issues and issue types have been GA since 2025-04-09. Dependencies (blocked by, blocking) have been GA since 2025-08-21, with `is:blocked` search and an API.
+
 **Webhooks (later)**
 
 - One app-level webhook for every installation.
@@ -166,6 +174,54 @@ Checked against GitHub's docs and changelog on 2026-12-11.
 - One webhook per model (board).
 - When the webhook is created, Trello sends a HEAD request to the callback, which must return 200.
 - Signature: `X-Trello-Webhook`, base64 HMAC-SHA1 of the body concatenated with the callback URL.
+
+## GitLab Issues (backlog)
+
+Checked against GitLab's docs on 2026-12-11.
+
+- **Auth:** OAuth 2.0 with PKCE. Access tokens last 2 h; refresh tokens rotate on every use. One grant covers everything the User can see on one instance. A self-managed instance has its own base URL and needs its own OAuth app.
+- **Pull:** `GET /issues?scope=assigned_to_me&updated_after=…&order_by=updated_at&sort=asc`. Followed Sources (projects): `GET /projects/:id/issues`, with keyset pagination. GraphQL is also available.
+- **Status:** Free has only opened and closed. Premium and Ultimate have configurable statuses (GA in 18.4) in five fixed categories; Done and Canceled close the Issue. Setting one goes through the GraphQL work item status widget (exact input not checked).
+- **Actions:** `assignee_ids` for the assignee, notes in Markdown for Comments, and create.
+- **Rate limits (gitlab.com):** Free allows 5,000 requests/h and 100/min; Premium 15,000/h and 1,250/min.
+- **Webhooks (later):** `X-Gitlab-Token` is a plain shared token. GitLab 19.0 added an HMAC-SHA256 `webhook-signature` header, GA in 19.1; older self-managed instances lack it.
+
+## ClickUp (backlog)
+
+Checked against ClickUp's docs on 2026-12-11.
+
+- **Auth:** OAuth 2.0 with no PKCE documented. Access tokens don't expire, and there are no refresh tokens. The User picks one or more workspaces in one grant; each could be a Connection sharing one Credential.
+- **Pull:** one call per workspace: `GET /v2/team/{team_id}/task?assignees[]=…&date_updated_gt=…&order_by=updated&include_closed=true`, 100 per page.
+- **Status:** custom per List, each with a type (`open`, `custom`, `done`, `closed`; recheck the values). No Canceled.
+- **Actions:** status, assignees, Comments (`comment_text`, or Markdown) and create.
+- **Rate limits:** 100 requests/min per token on Free, Unlimited and Business; more on higher plans.
+- **Webhooks (later):** `X-Signature`, HMAC-SHA256 hex.
+
+## Asana (backlog)
+
+Checked against Asana's docs on 2026-12-11.
+
+- **Auth:** OAuth 2.0; PKCE optional for web apps. Access tokens last 1 h; refresh tokens are long-lived. New apps register granular scopes. One grant covers every workspace of the User.
+- **Pull:** `GET /tasks?assignee=me&workspace=…&modified_since=…`, one call per workspace, offset tokens, 100 per page.
+- **Status:** only `completed`. Sections and custom fields carry anything richer.
+- **Actions:** `completed`, assignee, Comments (stories, `text` or a limited `html_text`) and create.
+- **Rate limits:** 150 requests/min on free plans, 1,500 on paid plans; search is 60/min.
+- **Webhooks (later):** an `X-Hook-Secret` handshake, then `X-Hook-Signature` (HMAC-SHA256). Workspace-level webhooks don't carry task events.
+
+## Plane (backlog)
+
+Checked against Plane's docs on 2026-12-11.
+
+- **Auth:** OAuth 2.0 user tokens (authorization code with refresh token; the example shows a 24 h access token). PKCE isn't documented, nor whether one grant covers several workspaces. A self-hosted instance has its own base URL; OAuth there isn't checked.
+- **Pull:** `GET /api/v1/workspaces/{slug}/projects/{id}/work-items/` with cursor pagination (100 per page). It documents no assignee or `updated_at` filter, so the pull would read each Followed project with `order_by=-updated_at` and stop at the cursor. An `updated_at` filter fix (PR #9514) has reached only the preview branch. Recheck before building.
+- **Status:** each state has a `group` that maps one to one onto Status Categories.
+- **Actions:** status, assignees, create, and Comments as `comment_html` or `comment_json` (no Markdown).
+- **Rate limits:** 60 requests/min per key, tight for a pull per project.
+- **Webhooks (later):** `X-Plane-Signature`, HMAC-SHA256 hex of the body.
+
+## Other Providers checked
+
+Checked 2026-12-11, and none of them is in the backlog. Height shut down on 2025-09-24. monday.com caps API calls per day (200 on Free), which rules out a 60 s poll. Shortcut has no OAuth. Azure DevOps OAuth takes no new apps, and its replacement, Microsoft Entra ID, doesn't support personal Microsoft accounts yet.
 
 ## Native (M5)
 
