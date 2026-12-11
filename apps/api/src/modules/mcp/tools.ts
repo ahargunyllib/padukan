@@ -4,7 +4,7 @@ import {
   MarkReadPayload,
   SyncResult,
 } from "@padukan/api";
-import type { User } from "@padukan/domain";
+import type { User, UserId } from "@padukan/domain";
 import {
   AssignTo,
   CommentBody,
@@ -103,7 +103,7 @@ const ListSources = Tool.make("list_sources", {
 
 const ListIssues = Tool.make("list_issues", {
   description:
-    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'snoozed': the snoozed Issues, soonest back first; the other views leave them out. 'needsReply': Issues waiting on the User's Comment: someone else wrote the newest Comment on an Issue assigned to the User, or an Issue mentions the User and the User hasn't commented since; newest first. 'unread' means someone else changed its Status, assignee or Comments since the User last read it, or its Snooze date just passed. 'snooze' holds when a snoozed Issue comes back: 'until' is an instant, or null for when it changes. 'staleSince' is set on a Todo or In Progress Issue whose Status hasn't changed for 14 days, and holds when it last changed.",
+    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'snoozed': the snoozed Issues, soonest back first; the other views leave them out. 'needsReply': Issues waiting on the User's Comment: someone else wrote the newest Comment on an Issue assigned to the User, or an Issue mentions the User and the User hasn't commented since; newest first. 'unread' means someone else changed its Status, assignee or Comments since the User last read it, or its Snooze date just passed. 'snooze' holds when a snoozed Issue comes back: 'until' is an instant, or null for when it changes. 'staleSince' is set on a Todo or In Progress Issue whose Status hasn't changed for 14 days, and holds when it last changed. 'changedByAgent' means an agent changed it through MCP since the User last read it.",
   parameters: Schema.Struct({
     view: IssueView,
     sourceId: SourceId.pipe(Schema.optionalKey),
@@ -220,7 +220,7 @@ const ListStatuses = Tool.make("list_statuses", {
 
 const SetStatus = Tool.make("set_status", {
   description:
-    "Changes an Issue's Status in its Provider. Give the Status's name, such as 'In Progress', or its externalId from list_statuses.",
+    "Changes an Issue's Status in its Provider. Give the Status's name, such as 'In Progress', or its externalId from list_statuses. Padukan then shows the Issue to the User as unread, marked as changed by an agent.",
   parameters: Schema.Struct({
     issueId,
     status: Schema.NonEmptyString.annotate({
@@ -238,7 +238,7 @@ const SetStatus = Tool.make("set_status", {
 
 const SetAssignee = Tool.make("set_assignee", {
   description:
-    "Assigns an Issue to the User ('identity') or to nobody ('nobody') in its Provider. Padukan can't assign anyone else. On GitHub, assigning keeps the other assignees and 'nobody' removes them all. ProviderForbidden means the Provider didn't let the User change it, such as a GitHub repository they can't push to.",
+    "Assigns an Issue to the User ('identity') or to nobody ('nobody') in its Provider. Padukan can't assign anyone else. On GitHub, assigning keeps the other assignees and 'nobody' removes them all. ProviderForbidden means the Provider didn't let the User change it, such as a GitHub repository they can't push to. Padukan then shows the Issue to the User as unread, marked as changed by an agent.",
   parameters: Schema.Struct({
     issueId,
     assignee: AssignTo.annotate({
@@ -256,7 +256,7 @@ const SetAssignee = Tool.make("set_assignee", {
 
 const AddComment = Tool.make("add_comment", {
   description:
-    "Adds a Comment to an Issue in its Provider, as the User. Markdown where the Provider renders it.",
+    "Adds a Comment to an Issue in its Provider, as the User. Markdown where the Provider renders it. Padukan then shows the Issue to the User as unread, marked as changed by an agent.",
   parameters: Schema.Struct({ issueId, body: CommentBody }),
   success: Schema.Struct({ comment: Comment }),
   failure: IssueActionError,
@@ -351,6 +351,17 @@ export const handlers = PadukanToolkit.toLayer(
     const actions = yield* Actions.Actions;
     const dayPlans = yield* DayPlanStore.Store;
 
+    /**
+     * Marks an Issue an agent changed, for the User to see (ADR 0017), and
+     * returns it as the User will see it.
+     */
+    const agentChanged = (userId: UserId, issue: Issue) =>
+      issues
+        .markAgentChanged({ userId, id: issue.id })
+        .pipe(
+          Effect.as({ ...issue, unread: true, changedByAgent: true } as const)
+        );
+
     return PadukanToolkit.of({
       list_connections: Effect.fn("mcp.listConnections")(function* () {
         const userId = yield* currentUserId;
@@ -443,7 +454,9 @@ export const handlers = PadukanToolkit.toLayer(
           });
         }
 
-        return { issue: yield* actions.setStatus({ userId, id, status }) };
+        const issue = yield* actions.setStatus({ userId, id, status });
+
+        return { issue: yield* agentChanged(userId, issue) };
       }),
       set_assignee: Effect.fn("mcp.setAssignee")(function* ({
         issueId: id,
@@ -451,7 +464,9 @@ export const handlers = PadukanToolkit.toLayer(
       }) {
         const userId = yield* currentUserId;
 
-        return { issue: yield* actions.setAssignee({ userId, id, assignee }) };
+        const issue = yield* actions.setAssignee({ userId, id, assignee });
+
+        return { issue: yield* agentChanged(userId, issue) };
       }),
       add_comment: Effect.fn("mcp.addComment")(function* ({
         issueId: id,
@@ -459,7 +474,10 @@ export const handlers = PadukanToolkit.toLayer(
       }) {
         const userId = yield* currentUserId;
 
-        return { comment: yield* actions.addComment({ userId, id, body }) };
+        const comment = yield* actions.addComment({ userId, id, body });
+        yield* issues.markAgentChanged({ userId, id });
+
+        return { comment };
       }),
       create_issue: Effect.fn("mcp.createIssue")(function* (payload) {
         const userId = yield* currentUserId;

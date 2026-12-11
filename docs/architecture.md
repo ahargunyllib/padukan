@@ -182,6 +182,7 @@ issue
   snoozed (bool), snoozed_until (nullable)      ← a Snooze, Padukan's own (ADR 0013)
   mentioned (bool)                              ← it mentioned the Identity once, so it stays in scope (ADR 0014)
   status_changed_at (nullable)                  ← when sync saw its Status change, for stale (ADR 0016)
+  agent_changed (bool)                          ← an agent changed it through MCP since the User read it (ADR 0017)
   UNIQUE (connection_id, external_id)
   INDEX (assigned_to_me, status_category), INDEX (source_id, status_category)
 

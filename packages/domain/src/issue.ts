@@ -81,6 +81,11 @@ export const Issue = Schema.Struct({
    * with the same Status for 14 days (ADR 0016). Padukan's own data.
    */
   staleSince: Schema.OptionFromNullOr(Timestamp),
+  /**
+   * Unread because an agent changed it through MCP: its Status, its
+   * assignee or a Comment (ADR 0017). Reading it clears this with `unread`.
+   */
+  changedByAgent: Schema.Boolean,
 });
 
 export type Issue = typeof Issue.Type;

@@ -2,6 +2,8 @@
 
 **Status:** accepted (the owner chose each option on 2026-12-11)
 
+Amended by [ADR 0017](./0017-agent-changes-are-unread.md): a change an agent makes through MCP now marks its Issue unread.
+
 An Issue is **Unread** when sync sees its Status, its assignee or a new Comment change since the User last read it. Read state is Padukan's own data, like a Day Plan. It is never written to a Provider, and Padukan never reads or changes a Provider's own notifications.
 
 - **What counts as a change.** Sync already compares each pulled Issue with its stored copy. A different Status, a different assignee, or a newer newest Comment that the Identity didn't write marks the Issue unread. So does an Issue that comes into scope, such as a new Issue in a Followed Source or one newly assigned to the Identity. The first pull of a Connection, and the pull after following a Source, mark nothing.

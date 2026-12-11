@@ -113,6 +113,7 @@ describe(Shell, () => {
       unread: false,
       snooze: Option.none(),
       staleSince: Option.none(),
+      changedByAgent: false,
     };
 
     expect(

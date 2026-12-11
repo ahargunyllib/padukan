@@ -25,7 +25,9 @@ export class MarkRead extends UiHttpApi.CommandService<MarkRead>()(
       const ids = new Set<string>(payload.issueIds);
 
       const marked = (issue: Issue) =>
-        ids.has(issue.id) ? { ...issue, unread: payload.unread } : issue;
+        ids.has(issue.id)
+          ? { ...issue, unread: payload.unread, changedByAgent: false }
+          : issue;
 
       return [
         ListIssues.patchAll((issues) => issues.map(marked)),

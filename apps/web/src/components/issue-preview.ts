@@ -97,6 +97,7 @@ export const IssuePreviewNoDeps = Html.component({
           onNone: () => null,
           onSome: (text) => h.span.children(text),
         }),
+        issue.changedByAgent ? h.span.children("Changed by an agent") : null,
         h.props.planned ? h.span.class("issue-planned").children("Today") : null
       ),
       AsyncResult.match(h.queries.detail, {
