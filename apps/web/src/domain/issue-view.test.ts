@@ -12,6 +12,7 @@ import {
   defaultDisplay,
   filterIssues,
   filterOptions,
+  extendSelection,
   focusAfterLeaving,
   groupIssues,
   moveHorizontally,
@@ -21,6 +22,7 @@ import {
   shownCount,
   sortIssues,
   toggleFilter,
+  toggleSelected,
 } from "./issue-view.ts";
 
 const work = ConnectionId.make("00000000-0000-4000-8000-000000000001");
@@ -358,5 +360,68 @@ describe(focusAfterLeaving, () => {
 
   it("has nothing to focus when the last row leaves", () => {
     expect(focusAfterLeaving([rows[0]], rows[0].id)).toBeNull();
+  });
+
+  it("skips the rows that leave with it", () => {
+    const leaving = new Set([rows[0].id, rows[1].id]);
+
+    expect(focusAfterLeaving(rows, rows[0].id, leaving)).toBe(rows[2].id);
+    expect(focusAfterLeaving(rows, rows[1].id, leaving)).toBe(rows[2].id);
+  });
+
+  it("looks back when every row after it leaves", () => {
+    const leaving = new Set([rows[1].id, rows[2].id]);
+
+    expect(focusAfterLeaving(rows, rows[1].id, leaving)).toBe(rows[0].id);
+  });
+
+  it("stays when the focused Issue isn't leaving", () => {
+    expect(focusAfterLeaving(rows, rows[0].id, new Set([rows[1].id]))).toBe(
+      rows[0].id
+    );
+  });
+});
+
+describe(toggleSelected, () => {
+  const [a, b] = [issue(1, work, "todo", 1).id, issue(2, work, "todo", 2).id];
+
+  it("selects an Issue, or deselects a selected one", () => {
+    expect(toggleSelected([a], b)).toStrictEqual([a, b]);
+    expect(toggleSelected([a, b], a)).toStrictEqual([b]);
+  });
+});
+
+describe(extendSelection, () => {
+  const rows = [1, 2, 3, 4, 5].map((n) => issue(n, work, "todo", n));
+  const [r1, r2, r3, r4, r5] = rows.map((row) => row.id);
+
+  it("selects from the focused Issue when nothing is selected yet", () => {
+    expect(
+      extendSelection(rows, { selected: [], anchor: null }, r2, r3)
+    ).toStrictEqual([r2, r3]);
+  });
+
+  it("selects from the anchor to the new focus", () => {
+    expect(
+      extendSelection(rows, { selected: [r2, r3], anchor: r2 }, r3, r5)
+    ).toStrictEqual([r2, r3, r4, r5]);
+  });
+
+  it("deselects the rows it leaves on the way back to the anchor", () => {
+    expect(
+      extendSelection(rows, { selected: [r2, r3, r4], anchor: r2 }, r4, r3)
+    ).toStrictEqual([r2, r3]);
+  });
+
+  it("crosses the anchor in the other direction", () => {
+    expect(
+      extendSelection(rows, { selected: [r3, r4], anchor: r3 }, r4, r1)
+    ).toStrictEqual([r1, r2, r3]);
+  });
+
+  it("keeps Issues selected outside the range", () => {
+    expect(
+      extendSelection(rows, { selected: [r5, r1], anchor: r1 }, r1, r2)
+    ).toStrictEqual([r5, r1, r2]);
   });
 });

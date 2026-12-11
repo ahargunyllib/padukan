@@ -48,6 +48,7 @@ Each milestone ends with something usable every day. Don't start the next one un
 
 ## Outside the milestones
 
+- ~~Act on a Selection: `x` selects Issues, then `s` and `t` change Status or plan them all at once ([ADR 0010](./adr/0010-status-change-on-a-selection.md)).~~ Done.
 - ~~MCP server: agents such as Claude Code read and act on Issues and Day Plans, signed in with Access Tokens ([ADR 0009](./adr/0009-mcp-server-with-access-tokens.md)).~~ Done. OAuth for MCP clients is next ([#33](https://github.com/ahargunyllib/padukan/issues/33)).
 
 ## Deferred: Jira and Trello
@@ -60,5 +61,5 @@ Padukan will still support Jira and Trello, but they are off the main roadmap: I
 ## After v1
 
 - Webhooks with Queues, Durable Objects for realtime, and polling kept as a safety net.
-- Assign to me (`a`) and bulk actions (`x`).
+- Assign to me (`a`).
 - SaaS: public sign-up, Workers Paid plan, billing, organizations.

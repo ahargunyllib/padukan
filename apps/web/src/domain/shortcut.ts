@@ -46,11 +46,24 @@ export const shortcuts = {
     keys: ["h", "/", "l"],
     label: "Move focus to the column on the left or right (Board)",
   },
+  select: { keys: ["x"], label: "Select or deselect the focused Issue" },
+  extendSelection: {
+    keys: ["⇧J", "/", "⇧K"],
+    label: "Select while moving focus down or up",
+  },
+  clearSelection: { keys: ["Esc"], label: "Clear the selection" },
   detail: { keys: ["Enter"], label: "Open the detail panel" },
-  changeStatus: { keys: ["s"], label: "Change Status" },
+  changeStatus: {
+    keys: ["s"],
+    label: "Change Status of the focused or selected Issues",
+  },
   comment: { keys: ["m"], label: "Write a Comment" },
   open: { keys: ["o"], label: "Open in Provider (new tab)" },
-  plan: { keys: ["t"], label: "Add to or remove from today's Day Plan" },
+  plan: {
+    keys: ["t"],
+    label:
+      "Add the focused or selected Issues to today's Day Plan, or take them out",
+  },
   moveUp: { keys: ["⌥↑"], label: "Move the Issue up in the Day Plan (Today)" },
   moveDown: {
     keys: ["⌥↓"],

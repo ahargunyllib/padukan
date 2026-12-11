@@ -17,6 +17,8 @@
   --bg-raised: oklch(100% 0 0);
   --bg-hover: oklch(96.4% 0.004 165);
   --bg-selected: oklch(94.8% 0.007 165);
+  /* An Issue in the selection: tinted with the accent, apart from focus. */
+  --bg-checked: oklch(95.5% 0.025 162);
   --bg-inset: oklch(96.8% 0.003 165);
 
   /* Lines that separate. Alpha in light mode so they recede on any surface. */
@@ -91,6 +93,7 @@
     --bg-raised: oklch(21.5% 0.005 165);
     --bg-hover: oklch(21.5% 0.005 165);
     --bg-selected: oklch(24.5% 0.007 165);
+    --bg-checked: oklch(24% 0.03 162);
     --bg-inset: oklch(15.5% 0.004 165);
 
     /* Solid in dark mode: alpha white lines glow. */
@@ -778,6 +781,14 @@ textarea.input {
 .issue-row[aria-selected="true"] {
   background: var(--bg-selected);
   box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.issue-row[aria-checked="true"] {
+  background: var(--bg-checked);
+}
+
+.issue-row[aria-checked="true"] .issue-key {
+  color: var(--accent-text);
 }
 
 /*
@@ -1698,6 +1709,10 @@ textarea.input {
   box-shadow:
     0 0 0 2px var(--accent),
     0 1px 2px oklch(20% 0.01 165 / 0.08);
+}
+
+.board-card[aria-checked="true"] {
+  background: var(--bg-checked);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2630,6 +2645,36 @@ textarea.input {
   color: var(--text);
 }
 
+/* The selection bar takes the toast's place, so the toast sits above it. */
+.view:has(.selection-bar) .toast {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
+}
+
+/* What acts on the selected Issues: s, t and Esc */
+
+.selection-bar {
+  position: fixed;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: calc(50% + var(--sidebar-width) / 2);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-overlay);
+  transform: translateX(-50%);
+}
+
+.selection-count {
+  margin-right: 8px;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
 .toast-text {
   margin-right: 8px;
   overflow-wrap: anywhere;
@@ -2975,7 +3020,8 @@ textarea.input {
     border-left: 0;
   }
 
-  .toast {
+  .toast,
+  .selection-bar {
     left: 50%;
   }
 

@@ -1,4 +1,4 @@
-import type { DayPlan, Issue } from "@padukan/domain";
+import type { DayPlan, Issue, Status } from "@padukan/domain";
 import {
   ConnectionId,
   IssueId,
@@ -16,7 +16,9 @@ import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SetDayPlan } from "#api/set-day-plan";
+import { SetStatus } from "#api/set-status";
 import { issueRowId } from "#components/issue-layouts";
+import { StatusMenu } from "#components/status-menu";
 import { defaultDisplay } from "#domain/issue-view";
 import { AppRoute } from "#routes";
 import type { IssuesRoute } from "#routes";
@@ -72,6 +74,18 @@ const todayRoute = AppRoute.Today({ params: {}, search: {} });
 /** The save a key should issue. A Scene matches it by its arguments. */
 const save = (issueIds: readonly IssueId[]) =>
   SetDayPlan.make({ params: { date: today }, payload: { issueIds } }).pipe(
+    Command.match({
+      onSuccess: () => Component.noop,
+      onFailure: () => Component.noop,
+    })
+  );
+
+/** The Status change a pick should issue. */
+const setStatus = (target: Issue, status: Status) =>
+  SetStatus.make({
+    params: { id: target.id },
+    payload: { status },
+  }).pipe(
     Command.match({
       onSuccess: () => Component.noop,
       onFailure: () => Component.noop,
@@ -276,6 +290,94 @@ describe("An Issue's right-click menu", () => {
               ...plan,
               issueIds: [one.id, two.id, three.id, four.id],
             });
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("A selection", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+  const done: Status = {
+    externalId: "done",
+    name: "Done",
+    category: "done",
+    position: 2,
+  };
+
+  it("grows with x and ⇧J, and t takes it all out of Today", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "x" })
+            .expect(row(/ENG-1/u))
+            .toHaveAttribute("aria-checked", "true")
+            .fireDocument("keydown", { key: "J", shift: true })
+            .expectExact(HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(row(/ENG-3/u))
+            .toHaveAttribute("aria-checked", "true")
+            .expect(row(/ENG-4/u))
+            .toHaveAttribute("aria-checked", "false")
+            .expect(Locator.text("2 selected"))
+            .toExist()
+            // ENG-1 and ENG-3 are both planned, so t takes both out.
+            .fireDocument("keydown", { key: "t" })
+            .expectExact(save([two.id]), HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(SetDayPlan, { ...plan, issueIds: [two.id] })
+            .fireDocument("keydown", { key: "Escape" })
+            .expect(Locator.text("2 selected"))
+            .toHaveCount(0);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("moves every selected Issue with s, and says which ones failed", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, three])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "x" })
+            .fireDocument("keydown", { key: "J", shift: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .fireDocument("keydown", { key: "s" })
+            .childEmit(StatusMenu, `status-${one.id},${three.id}`, {
+              _tag: "Picked",
+              moves: [
+                { issueId: one.id, status: done },
+                { issueId: three.id, status: done },
+              ],
+            })
+            .expectExact(
+              setStatus(one, done),
+              setStatus(three, done),
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(setStatus(one, done), { ...one, status: done })
+            .fail(setStatus(three, done), new IssueNotFound())
+            // Focus goes to the Issue that failed, back in the list.
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(row(/ENG-3/u))
+            .toHaveAttribute("aria-selected", "true")
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText(
+              /^Moved ENG-1 to Done. Couldn.t move ENG-3 to Done. It is back in todo./u
+            )
+            .expect(Locator.text("Retry"))
+            .toExist();
         })
       )
     ).not.toThrow();

@@ -94,6 +94,8 @@ const restoreFocus = RestoreFocus.make({});
 
 const PaletteCommand = Schema.Literals([
   "createIssue",
+  "select",
+  "clearSelection",
   "detail",
   "status",
   "comment",
@@ -128,6 +130,16 @@ const paletteCommands: readonly {
     value: "createIssue",
     label: shortcuts.create.label,
     shortcut: shortcuts.create,
+  },
+  {
+    value: "select",
+    label: shortcuts.select.label,
+    shortcut: shortcuts.select,
+  },
+  {
+    value: "clearSelection",
+    label: shortcuts.clearSelection.label,
+    shortcut: shortcuts.clearSelection,
   },
   {
     value: "status",
