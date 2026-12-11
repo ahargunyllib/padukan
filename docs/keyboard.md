@@ -107,6 +107,8 @@ Rest the mouse on an Issue for a moment to see a preview card: its whole title, 
 
 A command that ends in "…" opens a page of choices in the palette: "Group by…" lists the groupings and opens on the current one, "Order by…" lists the orderings, and "Go to Source…" lists every Source, Followed Sources first. The page's name shows above the input. `Backspace` in the empty input goes back to the commands, and `Esc` closes the palette. Typing in the commands also finds what the pages hold, so "group prio" finds "Group by Priority" without opening the page.
 
+Before anything is typed, the palette lists the Issues whose details you opened last in this browser, newest first, under **Recent**, above the commands. It keeps the last 8, in this browser only, like the Display. Typing one letter narrows them with the commands.
+
 Once two letters are typed, the palette also searches the Issues Padukan keeps, in every Connection, and lists them under **Issues**, after the commands: each shows its key, title, Status and Source. An Issue matches when every typed word is in its title or its key. Open Issues come first, then Done and Canceled ones. The search waits for typing to pause, and the Issues already shown narrow as you type.
 
 Pick an open Issue to open it: it is focused with its detail panel open. In an Issues View that holds it, it opens there, and any filter, search or collapsed group that hides it opens up. Anywhere else it opens in its Source's View. A link to a Source View with `?issue=<id>` opens that Issue the same way. Views list open Issues only, so a Done or Canceled Issue opens in its Provider, in a new tab. A Native one has no page outside Padukan, so the palette says so.

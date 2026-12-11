@@ -68,7 +68,7 @@ My Issues becomes something I can clear each morning, not only a list. Everythin
 - **Blocked and sub-issue badges.** Show "blocked by" and sub-issue progress, read-only, from Linear relations and GitHub dependencies and sub-issues. The pull reads more fields for this, so check its cost against the rate limits and the 10 ms CPU limit.
 - **Smaller improvements:**
   - ~~Natural-language dates, such as "tomorrow 9am", wherever a date is typed, starting with snooze.~~ Done: Snooze and Remind me read days, spans and dates in plain words, and read past a time of day.
-  - Recently viewed Issues first in the palette.
+  - ~~Recently viewed Issues first in the palette.~~ Done: the last 8 Issues whose details were opened, kept per browser.
   - A stale badge on an Issue that has kept the same Status for N days. It needs the time the Status last changed.
   - An end-of-day review of the Day Plan, next to carry-over.
   - A mark on Issues an agent changed through MCP.
