@@ -38,6 +38,11 @@ const ACCESS_LIFETIME_SECONDS = 8 * 60 * 60;
 export interface FakeGitHubState {
   readonly installations: readonly FixtureInstallation[];
   readonly issues: FixtureIssue[];
+  /**
+   * Repositories the viewer can't push to. GitHub silently drops them as an
+   * assignee there.
+   */
+  readonly readOnly: number[];
   /** How many times a grant was exchanged or refreshed. */
   tokenRequests: number;
   nextId: number;
@@ -46,6 +51,7 @@ export interface FakeGitHubState {
 export const makeState = (): FakeGitHubState => ({
   installations: fixtureInstallations,
   issues: [...fixtureIssues],
+  readOnly: [],
   tokenRequests: 0,
   nextId: 1,
 });
@@ -311,11 +317,16 @@ const findIssue = (call: Call, id: string | null) =>
     (issue) => issue.nodeId === id && issue.pullRequest !== true
   );
 
-/** Applies `change` to the Issue `id` and answers with it under `field`. */
+/**
+ * Applies `change` to the Issue `id` and answers with it under `field`, as
+ * `issue`, or as `assignable` for the assignee mutations. Where the viewer
+ * can't push, GitHub ignores an assignee change without an error.
+ */
 const mutate = (
   call: Call,
   field: string,
-  change: (issue: FixtureIssue, at: string) => FixtureIssue
+  change: (issue: FixtureIssue, at: string) => FixtureIssue,
+  node: "issue" | "assignable" = "issue"
 ) =>
   Effect.gen(function* () {
     const id = text(call, "id");
@@ -326,11 +337,14 @@ const mutate = (
       return notFound(call, id ?? "");
     }
 
-    const updated = change(issue, yield* nowIso);
+    const ignored =
+      node === "assignable" && call.state.readOnly.includes(issue.repositoryId);
+
+    const updated = ignored ? issue : change(issue, yield* nowIso);
     call.state.issues[at] = updated;
 
     return data(call, {
-      [field]: { issue: issueNode(call.state, updated) },
+      [field]: { [node]: issueNode(call.state, updated) },
     });
   });
 
@@ -440,6 +454,55 @@ const operations = {
       stateReason: issue.state === "closed" ? "reopened" : issue.stateReason,
       updatedAt: at,
     })),
+
+  Issue: (call: Call) =>
+    Effect.sync(() => {
+      const issue = call.state.issues[findIssue(call, text(call, "id"))];
+
+      return data(call, {
+        node: issue === undefined ? null : issueNode(call.state, issue),
+      });
+    }),
+
+  Assign: (call: Call) => {
+    const wanted = texts(call, "assigneeIds") ?? [];
+
+    return mutate(
+      call,
+      "addAssigneesToAssignable",
+      (issue, at) => {
+        const added = users.flatMap((user) =>
+          wanted.includes(user.nodeId) && !issue.assigneeIds.includes(user.id)
+            ? [user.id]
+            : []
+        );
+
+        return {
+          ...issue,
+          assigneeIds: [...issue.assigneeIds, ...added],
+          updatedAt: at,
+        };
+      },
+      "assignable"
+    );
+  },
+
+  Unassign: (call: Call) => {
+    const wanted = texts(call, "assigneeIds") ?? [];
+
+    return mutate(
+      call,
+      "removeAssigneesFromAssignable",
+      (issue, at) => ({
+        ...issue,
+        assigneeIds: issue.assigneeIds.filter(
+          (id) => !wanted.includes(userNode(id) ?? "")
+        ),
+        updatedAt: at,
+      }),
+      "assignable"
+    );
+  },
 
   AddComment: (call: Call) =>
     Effect.gen(function* () {

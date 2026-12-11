@@ -7,7 +7,7 @@ import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 import { AddComment } from "#api/add-comment";
 import { IssueDetailQuery } from "#api/queries/issue-detail";
-import { priorityIcon } from "#components/issue-layouts";
+import { assigneeLabels, priorityIcon } from "#components/issue-layouts";
 import { priorityLabel, priorityValue } from "#domain/issue-view";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
 import type { HintEvents } from "#kit/hover";
@@ -29,7 +29,12 @@ import { Keycaps } from "#kit/keycaps";
 import { MarkdownText } from "#kit/markdown";
 
 /** The Actions the panel offers as buttons, each the same as its key. */
-export const PanelAction = Schema.Literals(["plan", "status", "open"]);
+export const PanelAction = Schema.Literals([
+  "plan",
+  "status",
+  "assign",
+  "open",
+]);
 
 export type PanelAction = typeof PanelAction.Type;
 
@@ -118,8 +123,9 @@ const actionButton = <M>(
 /**
  * The detail panel: the focused Issue's description and Comments, read live
  * from its Provider, and a box to write a Comment. Its buttons add the Issue
- * to today's Day Plan, change its Status and open it in its Provider, for
- * whoever reaches for the pointer instead of `t`, `s` and `o`.
+ * to today's Day Plan, change its Status or assignee and open it in its
+ * Provider, for whoever reaches for the pointer instead of `t`, `s`, `a`
+ * and `o`.
  */
 export const IssuePanelNoDeps = Html.component({
   name: "IssuePanel",
@@ -273,6 +279,13 @@ export const IssuePanelNoDeps = Html.component({
             ),
             actionButton(
               h,
+              "Change assignee",
+              shortcuts.assign.keys,
+              h.props.mod,
+              Message.ClickedAction({ action: "assign" })
+            ),
+            actionButton(
+              h,
               `Open in ${h.props.providerName}`,
               shortcuts.open.keys,
               h.props.mod,
@@ -302,6 +315,7 @@ export const IssuePanelNoDeps = Html.component({
                 priorityLabel(priorityValue(issue))
               )
           ),
+          property(h, "Assignee", assigneeLabels[issue.assignee]),
           Option.match(issue.dueOn, {
             onNone: () => null,
             onSome: (day) =>

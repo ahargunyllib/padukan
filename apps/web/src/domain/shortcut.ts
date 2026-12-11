@@ -57,6 +57,10 @@ export const shortcuts = {
     keys: ["s"],
     label: "Change Status of the focused or selected Issues",
   },
+  assign: {
+    keys: ["a"],
+    label: "Assign the focused or selected Issues to me, or unassign them",
+  },
   comment: { keys: ["m"], label: "Write a Comment" },
   open: { keys: ["o"], label: "Open in Provider (new tab)" },
   plan: {
@@ -73,7 +77,10 @@ export const shortcuts = {
     keys: ["⇧T"],
     label: "Carry over unfinished Issues from the last Day Plan (Today)",
   },
-  undo: { keys: ["z"], label: "Undo or retry the last Status change" },
+  undo: {
+    keys: ["z"],
+    label: "Undo or retry the last Status or assignee change",
+  },
   filter: { keys: ["f"], label: "Filter Issues" },
   search: { keys: ["/"], label: "Search Issues by title or key" },
   toggleLayout: { keys: ["v"], label: "Switch between List and Board" },

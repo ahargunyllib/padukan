@@ -4,6 +4,7 @@ import {
   IssueId,
   IssueNotFound,
   PlanDate,
+  ProviderForbidden,
   SourceId,
 } from "@padukan/domain";
 import { DateTime, Effect, Option } from "effect";
@@ -15,11 +16,13 @@ import { Menu } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { SetAssignee } from "#api/set-assignee";
 import { SetDayPlan } from "#api/set-day-plan";
 import { SetStatus } from "#api/set-status";
 import { issueRowId } from "#components/issue-layouts";
 import { StatusMenu } from "#components/status-menu";
 import { defaultDisplay } from "#domain/issue-view";
+import { FilterMenu } from "#kit/filter-menu";
 import { AppRoute } from "#routes";
 import type { IssuesRoute } from "#routes";
 
@@ -74,6 +77,15 @@ const todayRoute = AppRoute.Today({ params: {}, search: {} });
 /** The save a key should issue. A Scene matches it by its arguments. */
 const save = (issueIds: readonly IssueId[]) =>
   SetDayPlan.make({ params: { date: today }, payload: { issueIds } }).pipe(
+    Command.match({
+      onSuccess: () => Component.noop,
+      onFailure: () => Component.noop,
+    })
+  );
+
+/** The assignee change a pick should issue, matched by its arguments. */
+const assign = (id: IssueId, assignee: "identity" | "nobody") =>
+  SetAssignee.make({ params: { id }, payload: { assignee } }).pipe(
     Command.match({
       onSuccess: () => Component.noop,
       onFailure: () => Component.noop,
@@ -377,6 +389,146 @@ describe("A selection", () => {
               /^Moved ENG-1 to Done. Couldn.t move ENG-3 to Done. It is back in todo./u
             )
             .expect(Locator.text("Retry"))
+            .toExist();
+        })
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("Changing the assignee", () => {
+  const mine = AppRoute.MyIssues({ params: {}, search: {} });
+
+  const source = AppRoute.Source({
+    params: { id: SourceId.make("00000000-0000-4000-8000-000000000201") },
+    search: {},
+  });
+
+  const theirs: Issue = { ...issue(5), assignee: "someone" };
+
+  it("unassigns the focused Issue with a, and it leaves My Issues", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(mine));
+          s.loaded("issues", [one, four])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "a" })
+            .childEmit(FilterMenu, `assignee-${one.id}`, {
+              _tag: "Picked",
+              value: "nobody",
+            })
+            .expectExact(assign(one.id, "nobody"), HtmlCommand.ScrollIntoView)
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            // Focus moves on to the next Issue, as the row leaves.
+            .expect(row(/ENG-4/u))
+            .toHaveAttribute("aria-selected", "true")
+            .resolve(SetAssignee, { ...one, assignee: "nobody" })
+            .expect(HtmlLocator.role("status"))
+            .toHaveText(/Unassigned ENG-1\.\s*Undo/u);
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("can't undo taking someone else's Issue, since Padukan doesn't know who they are", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(source));
+          s.loaded("issues", [theirs])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "a" })
+            .childEmit(FilterMenu, `assignee-${theirs.id}`, {
+              _tag: "Picked",
+              value: "identity",
+            })
+            .expectExact(
+              assign(theirs.id, "identity"),
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(SetAssignee, { ...theirs, assignee: "identity" })
+            .expect(HtmlLocator.role("status"))
+            .toHaveText("Assigned ENG-5 to you.Dismiss")
+            .fireDocument("keydown", { key: "z" })
+            .expectIgnored();
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("says so when the Provider refuses, and offers Retry", () => {
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(IssuesViewNoDeps, props(source));
+          s.loaded("issues", [theirs])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "a" })
+            .childEmit(FilterMenu, `assignee-${theirs.id}`, {
+              _tag: "Picked",
+              value: "identity",
+            })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .fail(SetAssignee, new ProviderForbidden())
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText(/Couldn't assign ENG-5 to you\..*Retry/u)
+            .fireDocument("keydown", { key: "z" })
+            .expectExact(assign(theirs.id, "identity"))
+            .resolve(SetAssignee, { ...theirs, assignee: "identity" });
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it("assigns every selected Issue to you with a", () => {
+    const mineUnassigned = AppRoute.Unassigned({ params: {}, search: {} });
+    const five: Issue = { ...issue(5), assignee: "nobody" };
+    const six: Issue = { ...issue(6), assignee: "nobody" };
+
+    expect(
+      scene(
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(
+            IssuesViewNoDeps,
+            props(mineUnassigned)
+          );
+
+          s.loaded("issues", [five, six])
+            .loaded("plan", plan)
+            .loaded("connections", [])
+            .loaded("sources", [])
+            .fireDocument("keydown", { key: "x" })
+            .fireDocument("keydown", { key: "J", shift: true })
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .fireDocument("keydown", { key: "a" })
+            .childEmit(FilterMenu, `assignee-${five.id},${six.id}`, {
+              _tag: "Picked",
+              value: "identity",
+            })
+            .expectExact(
+              assign(five.id, "identity"),
+              assign(six.id, "identity"),
+              HtmlCommand.ScrollIntoView
+            )
+            .resolve(HtmlCommand.ScrollIntoView, { found: true })
+            .resolve(assign(five.id, "identity"), {
+              ...five,
+              assignee: "identity",
+            })
+            .resolve(assign(six.id, "identity"), {
+              ...six,
+              assignee: "identity",
+            })
+            .expect(Locator.text("Assigned 2 Issues to you."))
             .toExist();
         })
       )

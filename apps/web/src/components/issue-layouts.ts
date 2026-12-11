@@ -118,7 +118,8 @@ const dueChip = <M>(h: Html.H<M>, issue: Issue) =>
       h.time.class("issue-due").attr("datetime", day).children(shortDate(day)),
   });
 
-const assigneeLabels: Record<Issue["assignee"], string> = {
+/** Who owns an Issue, in a word or two. */
+export const assigneeLabels: Record<Issue["assignee"], string> = {
   identity: "You",
   someone: "Someone else",
   nobody: "Unassigned",
