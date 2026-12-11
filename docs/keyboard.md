@@ -56,6 +56,7 @@ Every key below is built.
 | Keys | Does |
 | --- | --- |
 | `x` | Select or deselect the focused Issue |
+| `⇧X` | Select every Issue in the focused Issue's group, or deselect them all when the whole group is selected |
 | `⇧J` / `⇧K`, `⇧↓` / `⇧↑` | Move focus and select from the last selected Issue to it |
 | `Esc` | Clear the Selection |
 
@@ -82,9 +83,9 @@ Today is always a List in the Day Plan's own order, so `f`, `/` and `v` do nothi
 
 ### With the pointer
 
-Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, change the assignee, write a Comment, add to or remove from Today, move up or down (in Today), open in its Provider, copy its link, refresh it from its Provider, select or deselect, and clear the Selection. With a Selection, change Status, change the assignee and Today name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status, changing the assignee and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
+Right-click an Issue, or press and hold it on a touch screen, to open its menu. The menu focuses the Issue and lists the Actions on it, each with its key: open details, change Status, change the assignee, write a Comment, add to or remove from Today, move up or down (in Today), open in its Provider, copy its link, refresh it from its Provider, select or deselect, select or deselect all in its group, and clear the Selection. With a Selection, change Status, change the assignee and Today name how many Issues they act on. The detail panel has buttons for adding to Today, changing Status, changing the assignee and opening in the Provider; they act on the panel's own Issue, whatever is selected. Each does what its key does, so the keys are learned from the menu as from the palette.
 
-Click an Issue with ⇧ to select every Issue from the focused one to it, or with ⌘ (Ctrl away from a Mac) to select or deselect just that one.
+Click an Issue with ⇧ to select every Issue from the focused one to it, or with ⌘ (Ctrl away from a Mac) to select or deselect just that one. In the List layout each row has a checkbox at its left, shown when the pointer rests on the row and on every row while a Selection exists. Clicking it selects or deselects that Issue without opening it, and ⇧-clicking it selects the range. Each group title has one too: like `⇧X`, it selects every Issue in the group, or deselects them all when the whole group is selected, and shows a dash when only some are. A collapsed group has no checkbox, since its Issues are out of reach.
 
 Rest the mouse on an Issue for a moment to see a preview card: its whole title, Status, priority, owner, due date and the start of its description. The description is read from the Provider, so the card waits until the pointer rests. Buttons and links whose shortcut isn't shown, such as the sidebar's Views, show it in a tooltip. A touch never opens either.
 

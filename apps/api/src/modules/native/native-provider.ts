@@ -230,7 +230,9 @@ export const make = Effect.gen(function* () {
             JOIN native_issue i ON i.id = c.native_issue_id
             JOIN users u ON u.id = i.user_id
             WHERE c.native_issue_id = ${issueExternalId}
-            ORDER BY c.created_at, c.id`.pipe(Effect.flatMap(decodeComments));
+            ORDER BY c.created_at, c.rowid`.pipe(
+          Effect.flatMap(decodeComments)
+        );
 
         return {
           description: Option.fromNullOr(found.notes),

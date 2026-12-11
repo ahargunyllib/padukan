@@ -16,6 +16,7 @@ import {
   extendSelection,
   focusAfterLeaving,
   groupIssues,
+  groupSelection,
   moveHorizontally,
   moveVertically,
   noFilters,
@@ -25,6 +26,7 @@ import {
   sortIssues,
   toggleCollapsed,
   toggleFilter,
+  toggleGroup,
   toggleSelected,
 } from "./issue-view.ts";
 
@@ -489,5 +491,20 @@ describe("A saved Display", () => {
       ordering: "updated",
       collapsed: [],
     });
+  });
+});
+
+describe(toggleGroup, () => {
+  const [a, b, c] = [1, 2, 3].map((n) => issue(n, work, "todo", n).id);
+
+  it("selects the rest of a group, keeping what is selected elsewhere", () => {
+    expect(groupSelection([c, a], [a, b])).toBe("some");
+    expect(toggleGroup([c, a], [a, b])).toStrictEqual([c, a, b]);
+  });
+
+  it("deselects a group that is all selected", () => {
+    expect(groupSelection([a, b, c], [a, b])).toBe("all");
+    expect(toggleGroup([a, b, c], [a, b])).toStrictEqual([c]);
+    expect(groupSelection([c], [a, b])).toBe("none");
   });
 });

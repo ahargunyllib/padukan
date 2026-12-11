@@ -76,6 +76,8 @@ import {
   reachableGroups,
   toggleCollapsed,
   toggleFilter,
+  groupSelection,
+  toggleGroup,
   toggleSelected,
   valueLabel,
 } from "#domain/issue-view";
@@ -112,11 +114,13 @@ import { AppRoute, IssuesRoute } from "#routes";
  * Issue.
  * `plan` adds to today's Day Plan or takes out; `moveUp`, `moveDown` and
  * `carryOver` act in Today only. `select` adds the focused Issue to the
- * selection or takes it out. `copyLink` copies the Issue's page in its
- * Provider, and `refresh` reads the Issue from its Provider now.
+ * selection or takes it out; `selectGroup` does so for its whole group.
+ * `copyLink` copies the Issue's page in its Provider, and `refresh` reads
+ * the Issue from its Provider now.
  */
 export const IssueAction = Schema.Literals([
   "select",
+  "selectGroup",
   "clearSelection",
   "detail",
   "status",
@@ -273,6 +277,7 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   PickedOrdering: { ordering: Ordering },
   PressedShowMore: { group: Schema.String },
   ClickedGroup: { group: Schema.String },
+  CheckedGroup: { group: Schema.String },
   SavedPlan: {},
   FailedPlan: {},
   OpenedIssueMenu: { rowId: Schema.NullOr(Schema.String) },
@@ -630,14 +635,27 @@ const targetsOf = (
   return focused === undefined ? [] : [focused];
 };
 
-/** What `x` and "Clear the selection" change. */
+const SelectionAction = Schema.Literals([
+  "select",
+  "selectGroup",
+  "clearSelection",
+]);
+
+/** The Actions that only change the Selection. */
+const isSelectionAction = Schema.is(SelectionAction);
+
+/** The group an Issue is in: its section in a List, its column on a Board. */
+const groupOf = (data: ViewData, id: IssueId) =>
+  data.groups.find((group) => group.issues.some((issue) => issue.id === id));
+
+/** What `x`, `⇧X` and "Clear the selection" change. */
 const selectionStep = (
   data: ViewData,
   model: {
     readonly focused: IssueId | null;
     readonly selected: readonly IssueId[];
   },
-  action: "select" | "clearSelection"
+  action: typeof SelectionAction.Type
 ) => {
   const issue = focusedIssue(data, model.focused);
 
@@ -645,13 +663,27 @@ const selectionStep = (
     return { selected: [], anchor: null };
   }
 
-  return issue === undefined
-    ? {}
-    : {
-        focused: issue.id,
-        selected: toggleSelected(model.selected, issue.id),
-        anchor: issue.id,
-      };
+  if (issue === undefined) {
+    return {};
+  }
+
+  if (action === "selectGroup") {
+    const group = groupOf(data, issue.id)?.issues ?? data.rows;
+
+    return {
+      focused: issue.id,
+      selected: toggleGroup(
+        model.selected,
+        group.map((row) => row.id)
+      ),
+    };
+  }
+
+  return {
+    focused: issue.id,
+    selected: toggleSelected(model.selected, issue.id),
+    anchor: issue.id,
+  };
 };
 
 /** What a Native Issue says when asked for a page it doesn't have. */
@@ -845,9 +877,7 @@ const focusAfter = (
   focused: IssueId,
   leaving: ReadonlySet<IssueId> = new Set([focused])
 ): IssueId | null => {
-  const group = data.groups.find((g) =>
-    g.issues.some((issue) => issue.id === focused)
-  );
+  const group = groupOf(data, focused);
 
   const inGroup =
     group === undefined || group.issues.every((issue) => leaving.has(issue.id))
@@ -1103,6 +1133,18 @@ const issueMenuGroups = (options: {
   const many = targets.length > 1 ? ` ${issueCount(targets.length)}` : "";
   const allPlanned = targets.every((target) => planned.has(target.id));
   const isSelected = options.selected.some((s) => s.id === issue.id);
+  const group = groupOf(data, issue.id);
+
+  const groupSelected =
+    group !== undefined &&
+    groupSelection(
+      options.selected.map((s) => s.id),
+      group.issues.map((row) => row.id)
+    ) === "all";
+
+  // With no grouping, the one group is the whole View.
+  const groupName =
+    group === undefined || group.key === "all" ? "" : ` in ${group.label}`;
 
   const plan: IssueMenuItem = {
     value: "plan",
@@ -1170,6 +1212,11 @@ const issueMenuGroups = (options: {
         value: "select",
         label: isSelected ? "Deselect" : "Select",
         shortcut: shortcuts.select,
+      },
+      {
+        value: "selectGroup",
+        label: `${groupSelected ? "Deselect" : "Select"} all${groupName}`,
+        shortcut: shortcuts.selectGroup,
       },
       ...(options.selected.length > 0
         ? [
@@ -1350,6 +1397,7 @@ const skeleton = <M>(h: Html.H<M>) =>
         .class("issue-group-title skeleton")
         .attr("aria-hidden", "true")
         .children(
+          h.span.class("issue-check"),
           h.span.class("status-icon"),
           h.span.class("skeleton-bar").attr("style", "width: 72px")
         ),
@@ -1359,6 +1407,7 @@ const skeleton = <M>(h: Html.H<M>) =>
           .class("issue-row skeleton")
           .attr("aria-hidden", "true")
           .children(
+            h.span.class("issue-check"),
             h.span,
             h.span.class("status-icon"),
             h.span.class("skeleton-bar").attr("style", "width: 44px"),
@@ -2191,23 +2240,17 @@ export const IssuesViewNoDeps = Html.component({
         return $.evolve(step.model).run(...step.commands);
       }
 
-      switch (action) {
-        case "select":
-        case "clearSelection": {
-          return $.evolve(
-            selectionStep(
-              viewData(
-                $.queries,
-                $.props.route,
-                $.model.query,
-                $.props.display
-              ),
-              $.model,
-              action
-            )
-          );
-        }
+      if (isSelectionAction(action)) {
+        return $.evolve(
+          selectionStep(
+            viewData($.queries, $.props.route, $.model.query, $.props.display),
+            $.model,
+            action
+          )
+        );
+      }
 
+      switch (action) {
         // Today keeps the plan's own order, with no filters or search.
         case "filter": {
           return $.props.route._tag === "Today"
@@ -2625,6 +2668,23 @@ export const IssuesViewNoDeps = Html.component({
         IssuesViewEvents.ChangedDisplay({ display: step.display })
       );
     },
+    CheckedGroup: ($, { group }) => {
+      const data = viewData(
+        $.queries,
+        $.props.route,
+        $.model.query,
+        $.props.display
+      );
+
+      const issues = data.groups.find(({ key }) => key === group)?.issues ?? [];
+
+      return $.evolve({
+        selected: toggleGroup(
+          $.model.selected,
+          issues.map((issue) => issue.id)
+        ),
+      });
+    },
     SavedPlan: ($) => $.model,
     // The patch has dropped, so the plan is back as it was.
     FailedPlan: ($) =>
@@ -2781,6 +2841,11 @@ export const IssuesViewNoDeps = Html.component({
               message: Message.PressedExtendPrevious(),
             },
             { key: "x", message: Message.Requested({ action: "select" }) },
+            {
+              key: "X",
+              shift: true,
+              message: Message.Requested({ action: "selectGroup" }),
+            },
             ...(displayOf(props.route, props.display).layout === "board"
               ? [
                   { key: "h", message: Message.PressedLeft() },
@@ -3074,12 +3139,14 @@ export const IssuesViewNoDeps = Html.component({
       planned: (issue: Issue) => !isToday && plannedIds.has(issue.id),
       focused: focused?.id ?? null,
       selected: (issue: Issue) => selectedIds.has(issue.id),
+      selecting: selectedIds.size > 0,
       pages: model.pages,
       connectionLabel: labelOf,
       onClick: (id: IssueId, click: RowClick) =>
         Message.ClickedRow({ id, ...click }),
       onShowMore: (group: string) => Message.PressedShowMore({ group }),
       onToggleGroup: (group: string) => Message.ClickedGroup({ group }),
+      onCheckGroup: (group: string) => Message.CheckedGroup({ group }),
       onHover: (target: IssueHover) => Message.EnteredIssue({ target }),
       onUnhover: (anchor: string) => Message.LeftIssue({ anchor }),
     };
