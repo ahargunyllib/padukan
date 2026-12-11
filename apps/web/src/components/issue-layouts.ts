@@ -176,8 +176,15 @@ const dueChip = <M>(h: Html.H<M>, issue: Issue) =>
   });
 
 /**
+ * A chip's short text, which a screen reader skips for the words beside it:
+ * a plain span can't carry an accessible name.
+ */
+const shownAs = <M>(h: Html.H<M>, text: string) =>
+  h.span.attr("aria-hidden", "true").children(text);
+
+/**
  * Marks a Todo or In Progress Issue whose Status hasn't changed for 14 days
- * (ADR 0016). Its tooltip and accessible name say since when.
+ * (ADR 0016). Its tooltip and a screen reader say since when.
  */
 const staleChip = <M>(h: Html.H<M>, issue: Issue) =>
   Option.match(staleText(issue), {
@@ -185,8 +192,11 @@ const staleChip = <M>(h: Html.H<M>, issue: Issue) =>
     onSome: (text) =>
       h.span
         .class("issue-stale")
-        .attrs({ title: text, "aria-label": `Stale: ${text}` })
-        .children("Stale"),
+        .attr("title", text)
+        .children(
+          shownAs(h, "Stale"),
+          h.span.class("visually-hidden").children(`Stale: ${text}`)
+        ),
   });
 
 /** Who owns an Issue, in a word or two. */

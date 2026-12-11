@@ -375,8 +375,8 @@ describe("A stale Issue", () => {
             .loaded("plan", plan)
             .loaded("connections", [])
             .loaded("sources", [])
-            .expect(Locator.text("Stale"))
-            .toHaveCount(1);
+            .expect(row(/ENG-1/u))
+            .toHaveText(/Stale: Same Status since/u);
         })
       )
     ).not.toThrow();
