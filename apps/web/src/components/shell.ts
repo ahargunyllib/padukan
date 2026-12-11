@@ -1,5 +1,5 @@
-import { Issue, PlanDate, User } from "@padukan/domain";
-import { Effect, Schema, Stream } from "effect";
+import { Issue, PlanDate, SourceId, User } from "@padukan/domain";
+import { Effect, Option, Schema, Stream } from "effect";
 import {
   Command,
   Component,
@@ -12,14 +12,21 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { SignOut } from "#api/sign-out";
 import { AccessTokensPage } from "#components/access-tokens-page";
+import {
+  CommandPalette,
+  PAGE_PREFIX,
+  SOURCE_PREFIX,
+  SOURCES_PAGE,
+} from "#components/command-palette";
+import type { PalettePage } from "#components/command-palette";
 import { ConnectionPage } from "#components/connection-page";
 import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
 import { FollowedSourcesNav } from "#components/followed-sources-nav";
-import { IssueRequest, IssuesView } from "#components/issues-view";
+import { IssueReveal, IssueRequest, IssuesView } from "#components/issues-view";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
-import { RestoreFocus, SaveDisplay } from "#domain/browser";
+import { OpenInNewTab, RestoreFocus, SaveDisplay } from "#domain/browser";
 import { localPlanDate } from "#domain/day-plan";
 import {
   Display,
@@ -32,8 +39,8 @@ import {
 } from "#domain/issue-view";
 import { formatKeys, ModKey, shortcuts } from "#domain/shortcut";
 import type { Shortcut } from "#domain/shortcut";
+import { isOpenCategory } from "#domain/status";
 import { Backdrop } from "#kit/backdrop";
-import { FilterMenu } from "#kit/filter-menu";
 import type { FilterMenuItem } from "#kit/filter-menu";
 import type { HintEvents } from "#kit/hover";
 import {
@@ -71,6 +78,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedCreate: {},
   CreatedIssue: { issue: Issue, sourceId: Schema.String },
   PickedPaletteCommand: { value: Schema.String },
+  PickedPaletteIssue: { issue: Issue },
   ClosedPalette: {},
   ClickedSignOut: {},
   FailedSignOut: {},
@@ -134,150 +142,158 @@ type PaletteCommand = typeof PaletteCommand.Type;
 
 const isPaletteCommand = Schema.is(PaletteCommand);
 
-const paletteCommands: readonly {
+/**
+ * Where a palette command applies: everywhere, in any Issues View, in the
+ * Views that filter (all but Today), or in Today only.
+ */
+type PaletteScope = "always" | "issues" | "filtered" | "today";
+
+interface PaletteCommandEntry {
   readonly value: PaletteCommand;
   readonly label: string;
   readonly shortcut: Shortcut | undefined;
-}[] = [
+  readonly group: string;
+  readonly scope: PaletteScope;
+}
+
+const fromShortcut = (
+  value: PaletteCommand,
+  shortcut: Shortcut,
+  group: string,
+  scope: PaletteScope
+): PaletteCommandEntry => ({
+  value,
+  label: shortcut.label,
+  shortcut,
+  group,
+  scope,
+});
+
+const ISSUE_GROUP = "Focused Issue";
+const VIEW_GROUP = "View";
+const GO_TO_GROUP = "Go to";
+const GENERAL_GROUP = "General";
+
+/** The palette's commands in the order they show, grouped as Linear's are. */
+const paletteCommands: readonly PaletteCommandEntry[] = [
+  fromShortcut("detail", shortcuts.detail, ISSUE_GROUP, "issues"),
+  fromShortcut("status", shortcuts.changeStatus, ISSUE_GROUP, "issues"),
+  fromShortcut("assign", shortcuts.assign, ISSUE_GROUP, "issues"),
+  fromShortcut("comment", shortcuts.comment, ISSUE_GROUP, "issues"),
+  fromShortcut("plan", shortcuts.plan, ISSUE_GROUP, "issues"),
+  fromShortcut("open", shortcuts.open, ISSUE_GROUP, "issues"),
+  fromShortcut("copyLink", shortcuts.copyLink, ISSUE_GROUP, "issues"),
+  fromShortcut("refresh", shortcuts.refresh, ISSUE_GROUP, "issues"),
+  fromShortcut("select", shortcuts.select, ISSUE_GROUP, "issues"),
+  fromShortcut("selectGroup", shortcuts.selectGroup, ISSUE_GROUP, "issues"),
+  fromShortcut(
+    "clearSelection",
+    shortcuts.clearSelection,
+    ISSUE_GROUP,
+    "issues"
+  ),
+  fromShortcut("moveUp", shortcuts.moveUp, ISSUE_GROUP, "today"),
+  fromShortcut("moveDown", shortcuts.moveDown, ISSUE_GROUP, "today"),
+  fromShortcut("carryOver", shortcuts.carryOver, ISSUE_GROUP, "today"),
+  fromShortcut("filter", shortcuts.filter, VIEW_GROUP, "filtered"),
+  fromShortcut("search", shortcuts.search, VIEW_GROUP, "filtered"),
   {
-    value: "createIssue",
-    label: shortcuts.create.label,
-    shortcut: shortcuts.create,
+    value: "clearFilters",
+    label: "Clear filters",
+    shortcut: undefined,
+    group: VIEW_GROUP,
+    scope: "filtered",
   },
+  fromShortcut(
+    "collapseGroup",
+    shortcuts.collapseGroup,
+    VIEW_GROUP,
+    "filtered"
+  ),
   {
-    value: "select",
-    label: shortcuts.select.label,
-    shortcut: shortcuts.select,
+    value: "expandGroups",
+    label: "Expand all groups",
+    shortcut: undefined,
+    group: VIEW_GROUP,
+    scope: "filtered",
   },
+  fromShortcut("goToMyIssues", shortcuts.goToMyIssues, GO_TO_GROUP, "always"),
+  fromShortcut("goToToday", shortcuts.goToToday, GO_TO_GROUP, "always"),
+  fromShortcut(
+    "goToUnassigned",
+    shortcuts.goToUnassigned,
+    GO_TO_GROUP,
+    "always"
+  ),
+  fromShortcut("goToSources", shortcuts.goToSources, GO_TO_GROUP, "always"),
+  fromShortcut(
+    "goToConnections",
+    shortcuts.goToConnections,
+    GO_TO_GROUP,
+    "always"
+  ),
+  fromShortcut("goToMcp", shortcuts.goToMcp, GO_TO_GROUP, "always"),
+  fromShortcut("createIssue", shortcuts.create, GENERAL_GROUP, "always"),
+  fromShortcut("help", shortcuts.help, GENERAL_GROUP, "always"),
   {
-    value: "selectGroup",
-    label: shortcuts.selectGroup.label,
-    shortcut: shortcuts.selectGroup,
+    value: "signOut",
+    label: "Sign out",
+    shortcut: undefined,
+    group: GENERAL_GROUP,
+    scope: "always",
   },
-  {
-    value: "clearSelection",
-    label: shortcuts.clearSelection.label,
-    shortcut: shortcuts.clearSelection,
-  },
-  {
-    value: "status",
-    label: shortcuts.changeStatus.label,
-    shortcut: shortcuts.changeStatus,
-  },
-  {
-    value: "assign",
-    label: shortcuts.assign.label,
-    shortcut: shortcuts.assign,
-  },
-  {
-    value: "comment",
-    label: shortcuts.comment.label,
-    shortcut: shortcuts.comment,
-  },
-  {
-    value: "detail",
-    label: shortcuts.detail.label,
-    shortcut: shortcuts.detail,
-  },
-  { value: "open", label: shortcuts.open.label, shortcut: shortcuts.open },
-  {
-    value: "copyLink",
-    label: shortcuts.copyLink.label,
-    shortcut: shortcuts.copyLink,
-  },
-  {
-    value: "refresh",
-    label: shortcuts.refresh.label,
-    shortcut: shortcuts.refresh,
-  },
-  { value: "plan", label: shortcuts.plan.label, shortcut: shortcuts.plan },
-  {
-    value: "moveUp",
-    label: shortcuts.moveUp.label,
-    shortcut: shortcuts.moveUp,
-  },
-  {
-    value: "moveDown",
-    label: shortcuts.moveDown.label,
-    shortcut: shortcuts.moveDown,
-  },
-  {
-    value: "carryOver",
-    label: shortcuts.carryOver.label,
-    shortcut: shortcuts.carryOver,
-  },
-  {
-    value: "filter",
-    label: shortcuts.filter.label,
-    shortcut: shortcuts.filter,
-  },
-  {
-    value: "search",
-    label: shortcuts.search.label,
-    shortcut: shortcuts.search,
-  },
-  { value: "clearFilters", label: "Clear filters", shortcut: undefined },
-  {
-    value: "collapseGroup",
-    label: shortcuts.collapseGroup.label,
-    shortcut: shortcuts.collapseGroup,
-  },
-  { value: "expandGroups", label: "Expand all groups", shortcut: undefined },
-  {
-    value: "goToMyIssues",
-    label: shortcuts.goToMyIssues.label,
-    shortcut: shortcuts.goToMyIssues,
-  },
-  {
-    value: "goToUnassigned",
-    label: shortcuts.goToUnassigned.label,
-    shortcut: shortcuts.goToUnassigned,
-  },
-  {
-    value: "goToToday",
-    label: shortcuts.goToToday.label,
-    shortcut: shortcuts.goToToday,
-  },
-  {
-    value: "goToSources",
-    label: shortcuts.goToSources.label,
-    shortcut: shortcuts.goToSources,
-  },
-  {
-    value: "goToConnections",
-    label: shortcuts.goToConnections.label,
-    shortcut: shortcuts.goToConnections,
-  },
-  {
-    value: "goToMcp",
-    label: shortcuts.goToMcp.label,
-    shortcut: shortcuts.goToMcp,
-  },
-  { value: "help", label: shortcuts.help.label, shortcut: shortcuts.help },
-  { value: "signOut", label: "Sign out", shortcut: undefined },
 ];
 
 /**
- * Display picks in the palette, such as "Group by Priority". Their value
- * is `layout:board`, `grouping:priority` or `ordering:updated`.
+ * Display picks in the palette. Their value is `layout:board`,
+ * `grouping:priority` or `ordering:updated`. The layouts are commands of
+ * their own; grouping and ordering each open a page.
  */
 const displayCommands: readonly FilterMenuItem[] = [
   ...Layout.literals.map((layout) => ({
     value: `layout:${layout}`,
     label: `Show as ${layoutLabels[layout]}`,
+    group: VIEW_GROUP,
   })),
-  ...Grouping.literals.map((grouping) => ({
-    value: `grouping:${grouping}`,
-    label:
-      grouping === "none"
-        ? "Turn off grouping"
-        : `Group by ${groupingLabels[grouping]}`,
-  })),
-  ...Ordering.literals.map((ordering) => ({
-    value: `ordering:${ordering}`,
-    label: `Order by ${orderingLabels[ordering]}`,
-  })),
+  { value: `${PAGE_PREFIX}grouping`, label: "Group by…", group: VIEW_GROUP },
+  { value: `${PAGE_PREFIX}ordering`, label: "Order by…", group: VIEW_GROUP },
 ];
+
+/** The "Group by…" and "Order by…" pages, each open on the current pick. */
+export const displayPages = (display: Display): readonly PalettePage[] => [
+  {
+    id: "grouping",
+    title: "Group by",
+    items: Grouping.literals.map((grouping) => ({
+      value: `grouping:${grouping}`,
+      label:
+        grouping === "none"
+          ? "Turn off grouping"
+          : `Group by ${groupingLabels[grouping]}`,
+      group: VIEW_GROUP,
+    })),
+    selected: `grouping:${display.grouping}`,
+  },
+  {
+    id: "ordering",
+    title: "Order by",
+    items: Ordering.literals.map((ordering) => ({
+      value: `ordering:${ordering}`,
+      label: `Order by ${orderingLabels[ordering]}`,
+      group: VIEW_GROUP,
+    })),
+    selected: `ordering:${display.ordering}`,
+  },
+];
+
+/** The command that opens the palette's list of every Source. */
+const goToSourceCommand: FilterMenuItem = {
+  value: `${PAGE_PREFIX}${SOURCES_PAGE}`,
+  label: "Go to Source…",
+  group: GO_TO_GROUP,
+};
+
+const isSourceId = Schema.is(SourceId);
 
 const isLayout = Schema.is(Layout);
 const isGrouping = Schema.is(Grouping);
@@ -302,14 +318,61 @@ const displayPick = (value: string, display: Display): Display | null => {
   return null;
 };
 
-const paletteItems = (mod: ModKey): readonly FilterMenuItem[] => [
-  ...paletteCommands.map(({ value, label, shortcut }) =>
-    shortcut === undefined
-      ? { value, label }
-      : { value, label, kbd: formatKeys(shortcut.keys, mod) }
-  ),
-  ...displayCommands,
-];
+const inScope = (scope: PaletteScope, route: AppRoute) => {
+  switch (scope) {
+    case "always": {
+      return true;
+    }
+
+    case "issues": {
+      return isIssuesRoute(route);
+    }
+
+    case "filtered": {
+      return isIssuesRoute(route) && route._tag !== "Today";
+    }
+
+    case "today": {
+      return route._tag === "Today";
+    }
+
+    default: {
+      return scope satisfies never;
+    }
+  }
+};
+
+/**
+ * The commands the palette offers on `route`: an Action on an Issue only
+ * in an Issues View, and a display or filter pick only where the View has
+ * them. Each shows its shortcut, which is how people learn it.
+ */
+export const paletteItems = (
+  mod: ModKey,
+  route: AppRoute
+): readonly FilterMenuItem[] => {
+  const items = paletteCommands.flatMap(
+    ({ value, label, shortcut, group, scope }): FilterMenuItem[] => {
+      if (!inScope(scope, route)) {
+        return [];
+      }
+
+      const item =
+        shortcut === undefined
+          ? { value, label, group }
+          : { value, label, group, kbd: formatKeys(shortcut.keys, mod) };
+
+      return value === "goToSources" ? [item, goToSourceCommand] : [item];
+    }
+  );
+
+  // Display picks sit with the View's other commands, before "Go to".
+  const goTo = items.findIndex((item) => item.group === GO_TO_GROUP);
+
+  return inScope("filtered", route)
+    ? [...items.slice(0, goTo), ...displayCommands, ...items.slice(goTo)]
+    : items;
+};
 
 const isIssueRequest = Schema.is(IssueRequest.fields.action);
 
@@ -469,6 +532,8 @@ export const Shell = Html.component({
     lastSourceId: Schema.NullOr(Schema.String),
     /** The last palette pick that acts on the focused Issue. */
     request: Schema.NullOr(IssueRequest),
+    /** The last Issue picked in the palette's search, for the View to open. */
+    reveal: Schema.NullOr(IssueReveal),
     /** Today's date, which names today's Day Plan. Moves at midnight. */
     today: PlanDate,
     /** The sidebar tooltip the pointer rests on. */
@@ -491,6 +556,7 @@ export const Shell = Html.component({
     flash: null,
     lastSourceId: null,
     request: null,
+    reveal: null,
     today: $.props.today,
     hint: noHover,
   }),
@@ -525,6 +591,19 @@ export const Shell = Html.component({
         return closed
           .evolve({ display })
           .run(SaveDisplay.make({ display }), restoreFocus);
+      }
+
+      const sourceId = value.startsWith(SOURCE_PREFIX)
+        ? value.slice(SOURCE_PREFIX.length)
+        : null;
+
+      if (isSourceId(sourceId)) {
+        return closed.run(
+          AppNavigation.Source.push({
+            params: { id: sourceId },
+            search: {},
+          }).pipe(Command.asNoop)
+        );
       }
 
       if (!isPaletteCommand(value)) {
@@ -585,6 +664,43 @@ export const Shell = Html.component({
           return closed;
         }
       }
+    },
+    // The View opens an Issue it holds in place; any other page goes to
+    // the Issue's Source View. Views list open Issues only, so a Done or
+    // Canceled one opens in its Provider.
+    PickedPaletteIssue: ($, { issue }) => {
+      const closed = $.evolve({ overlay: "none" });
+
+      if (!isOpenCategory(issue.status.category)) {
+        return Option.match(issue.url, {
+          onNone: () =>
+            closed
+              .evolve({
+                flash: `${issue.key} is ${issue.status.name}. It lives only in Padukan, so there's no other page to open.`,
+              })
+              .run(restoreFocus),
+          onSome: (url) => closed.run(OpenInNewTab.make({ url }), restoreFocus),
+        });
+      }
+
+      if (isIssuesRoute($.props.route)) {
+        return closed
+          .evolve({
+            reveal: {
+              issueId: issue.id,
+              sourceId: issue.sourceId,
+              seq: ($.model.reveal?.seq ?? 0) + 1,
+            },
+          })
+          .run(restoreFocus);
+      }
+
+      return closed.run(
+        AppNavigation.Source.push({
+          params: { id: issue.sourceId },
+          search: { issue: issue.id },
+        }).pipe(Command.asNoop)
+      );
     },
     ClickedSignOut: ($) => $.run(signOut),
     MovedFocus: ($) => $.model,
@@ -679,6 +795,7 @@ export const Shell = Html.component({
           active: model.overlay === "none",
           mod: h.props.mod,
           request: model.request,
+          reveal: model.reveal,
           route,
           display: model.display,
           today: model.today,
@@ -862,18 +979,17 @@ export const Shell = Html.component({
         ? Backdrop(
             h,
             ShellMessage.ClosedPalette(),
-            FilterMenu(h, {
+            CommandPalette(h, {
               key: "palette",
               props: {
-                label: "Command palette",
-                placeholder: "Type a command…",
-                items: paletteItems(h.props.mod),
-                selected: null,
-                emptyText: "No command matches.",
+                commands: paletteItems(h.props.mod, h.props.route),
+                pages: displayPages(model.display),
               },
               onEmit: {
                 Picked: ({ value }) =>
                   ShellMessage.PickedPaletteCommand({ value }),
+                PickedIssue: ({ issue }) =>
+                  ShellMessage.PickedPaletteIssue({ issue }),
                 Closed: () => ShellMessage.ClosedPalette(),
               },
             })

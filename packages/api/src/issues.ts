@@ -68,12 +68,27 @@ export const ListIssuesQuery = Schema.Struct({
 
 export type ListIssuesQuery = typeof ListIssuesQuery.Type;
 
+/** What the command palette types to find Issues: words of a title or a key. */
+export const SearchIssuesQuery = Schema.Struct({
+  q: Schema.Trimmed.pipe(
+    Schema.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+  ),
+});
+
+export type SearchIssuesQuery = typeof SearchIssuesQuery.Type;
+
 export class IssuesApiGroup extends HttpApiGroup.make("issues")
   .add(
     HttpApiEndpoint.get("list", "/api/issues", {
       query: ListIssuesQuery,
       success: Schema.Array(Issue),
       error: SourceNotFound,
+    }).middleware(RequireAuth)
+  )
+  .add(
+    HttpApiEndpoint.get("search", "/api/issues/search", {
+      query: SearchIssuesQuery,
+      success: Schema.Array(Issue),
     }).middleware(RequireAuth)
   )
   .add(

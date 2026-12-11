@@ -97,6 +97,8 @@ describe(FilterMenu, () => {
         Effect.gen(function* () {
           const s = yield* open;
           s.type(input, "rev")
+            // A parent that looks items up hears what was typed.
+            .emitted(FilterMenuEvents.Filtered({ filter: "rev" }))
             .expect(option("In Review"))
             .toHaveAttribute("aria-selected", "true")
             .expect(option("Todo"))

@@ -3,13 +3,15 @@ import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlKeyboard } from "effect/ui/html";
 
 /**
- * One option in a {@link FilterMenu}. `hint` is quiet text at the end of the
+ * One option in a {@link FilterMenu}. `prefix` is quiet text before the
+ * label, such as an Issue's key; `hint` is quiet text at the end of the
  * row, such as a Status Category; `kbd` is a shortcut drawn as a keycap, as
- * in the command palette.
+ * in the command palette. Typing matches the prefix, label and group.
  */
 export const FilterMenuItem = Schema.Struct({
   value: Schema.String,
   label: Schema.String,
+  prefix: Schema.optional(Schema.String),
   hint: Schema.optional(Schema.String),
   kbd: Schema.optional(Schema.String),
   group: Schema.optional(Schema.String),
@@ -32,11 +34,16 @@ export const FilterMenuMessage = UiSchema.TaggedEnum({
 export const FilterMenuEvents = UiSchema.TaggedEnum({
   Picked: { value: Schema.String },
   Closed: {},
+  /** The typed filter changed, for a parent that looks items up as it does. */
+  Filtered: { filter: Schema.String },
 });
 
 const FilterInput = Html.ref("FilterMenuInput", "input");
 
-/** The items whose label contains every word of the filter, in their order. */
+/**
+ * The items whose prefix, label or group contains every word of the filter,
+ * in their order.
+ */
 export const filterItems = (
   items: readonly FilterMenuItem[],
   filter: string
@@ -48,7 +55,8 @@ export const filterItems = (
   }
 
   return items.filter((item) => {
-    const text = `${item.label} ${item.group ?? ""}`.toLowerCase();
+    const text =
+      `${item.prefix ?? ""} ${item.label} ${item.group ?? ""}`.toLowerCase();
 
     return words.every((word) => text.includes(word));
   });
@@ -97,6 +105,8 @@ export const FilterMenu = Html.component({
   name: "FilterMenu",
   props: Schema.Struct({
     label: Schema.String,
+    /** Where the menu sits, above its input, such as a palette page's title. */
+    crumb: Schema.optional(Schema.String),
     placeholder: Schema.String,
     items: Schema.Array(FilterMenuItem),
     selected: Schema.NullOr(Schema.String),
@@ -121,7 +131,10 @@ export const FilterMenu = Html.component({
     );
   },
   update: {
-    UpdatedFilter: ($, { filter }) => $.evolve({ filter, highlighted: 0 }),
+    UpdatedFilter: ($, { filter }) =>
+      $.evolve({ filter, highlighted: 0 }).emit(
+        FilterMenuEvents.Filtered({ filter })
+      ),
     PressedNext: ($) => {
       const { length } = filterItems($.props.items, $.model.filter);
 
@@ -166,6 +179,13 @@ export const FilterMenu = Html.component({
       .attr("aria-modal", "true")
       .attr("aria-label", h.props.label)
       .children(
+        h.props.crumb === undefined
+          ? null
+          : h.p.class("menu-crumb").children(
+              h.span.children(h.props.crumb),
+              // `Backspace` in the empty input goes back.
+              h.kbd.attr("aria-hidden", "true").children("⌫")
+            ),
         h.input
           .ref(FilterInput)
           .class("menu-input")
@@ -233,6 +253,9 @@ export const FilterMenu = Html.component({
                             .class("menu-check")
                             .attr("aria-hidden", "true")
                             .attr("data-checked", checked ? "" : undefined),
+                      item.prefix === undefined
+                        ? null
+                        : h.span.class("menu-prefix").children(item.prefix),
                       h.span.class("menu-label").children(
                         item.label,
                         // Hidden from the option's name, which stays the

@@ -6,6 +6,7 @@ import {
   DAY_PLAN_LIMIT,
   IssueId,
   PlanDate,
+  SourceId,
   Status,
 } from "@padukan/domain";
 import { Function, Option, Predicate, Schema, Stream } from "effect";
@@ -171,6 +172,21 @@ export const IssueRequest = Schema.Struct({
   seq: Schema.Int,
 });
 
+/** An Issue to open: the one picked in the palette's search, and its Source. */
+const IssueToOpen = Schema.Struct({ issueId: IssueId, sourceId: SourceId });
+
+type IssueToOpen = typeof IssueToOpen.Type;
+
+/**
+ * An Issue found in the palette for an Issues View to open. `seq` changes on
+ * every pick, so a repeat counts.
+ */
+export const IssueReveal = Schema.Struct({
+  issueId: IssueId,
+  sourceId: SourceId,
+  seq: Schema.Int,
+});
+
 /**
  * A change of Status or assignee, kept for the message that offers Undo or
  * Retry.
@@ -244,6 +260,8 @@ export const IssuesViewMessage = UiSchema.TaggedEnum({
   /** `only` acts on one Issue whatever is selected, as the detail panel does. */
   Requested: { action: IssueAction, only: Schema.optionalKey(IssueId) },
   RequestedGroups: { action: GroupAction },
+  Revealed: { issueId: IssueId, sourceId: SourceId },
+  LoadedIssues: {},
   ClickedRow: { id: IssueId, range: Schema.Boolean, toggle: Schema.Boolean },
   ScrolledToFocus: {},
   MovedFocus: {},
@@ -309,6 +327,8 @@ const requestMessage = (action: typeof IssueRequest.Type.action) =>
     : Message.Requested({ action });
 
 const SearchInput = Html.ref("IssueSearch", "input");
+
+const AppNavigation = Router.navigable(AppRoute);
 
 /** What a tooltip in the View sends as the pointer comes and goes. */
 const hintEvents: HintEvents<typeof IssuesViewMessage.Type> = {
@@ -822,6 +842,121 @@ const scroll = HtmlCommand.scrollIntoView(
   () => Message.ScrolledToFocus(),
   { block: "nearest", inline: "nearest" }
 );
+
+/** Whether the View's Issues have loaded: the Day Plan's in Today. */
+const issuesLoaded = (queries: ViewQueries, route: IssuesRoute) =>
+  route._tag === "Today"
+    ? AsyncResult.isSuccess(queries.plan)
+    : AsyncResult.isSuccess(queries.issues);
+
+/** Drops the Source View's `issue` param once the View has taken it. */
+const dropIssueParam = (route: IssuesRoute) =>
+  route._tag === "Source" && route.search.issue !== undefined
+    ? [
+        Router.patchSearch(AppRoute, route, { issue: undefined }).pipe(
+          Command.map(() => Message.PatchedSearch())
+        ),
+      ]
+    : [];
+
+/** The `issue` param a Source View was opened with, if any. */
+const issueParam = (route: IssuesRoute): IssueToOpen | null =>
+  route._tag === "Source" && route.search.issue !== undefined
+    ? { issueId: route.search.issue, sourceId: route.params.id }
+    : null;
+
+/**
+ * Opens an Issue found in the palette: focused, with its detail panel open.
+ * One in a collapsed group opens the group; one the filters or the search
+ * hide clears them and opens every group. One the View doesn't hold opens
+ * in its Source's View. Until the Issues load, it waits in `reveal`.
+ * `display` is the Display to save, when the groups change.
+ */
+const revealStep = (
+  queries: ViewQueries,
+  route: IssuesRoute,
+  view: { readonly query: string; readonly display: Display },
+  target: IssueToOpen
+) => {
+  const { issueId, sourceId } = target;
+
+  const unchanged: Display | null = null;
+
+  if (!issuesLoaded(queries, route)) {
+    return {
+      model: { reveal: target, focused: issueId, panel: true },
+      commands: [],
+      display: unchanged,
+    };
+  }
+
+  const opened = {
+    reveal: null,
+    focused: issueId,
+    panel: true,
+    compose: 0,
+    menu: "none" as const,
+    issueMenu: false,
+  };
+
+  const data = viewData(queries, route, view.query, view.display);
+
+  if (data.rows.some((issue) => issue.id === issueId)) {
+    return { model: opened, commands: [scroll], display: unchanged };
+  }
+
+  const collapsedIn = data.drawn.find((group) =>
+    group.issues.some((issue) => issue.id === issueId)
+  );
+
+  if (collapsedIn !== undefined) {
+    return {
+      model: opened,
+      commands: [scroll],
+      display: {
+        ...view.display,
+        collapsed: view.display.collapsed.filter(
+          (key) => key !== collapsedIn.key
+        ),
+      },
+    };
+  }
+
+  const filtered = filteredRoute(route);
+
+  if (filtered !== null && data.all.some((issue) => issue.id === issueId)) {
+    return {
+      model: { ...opened, query: "" },
+      commands: [writeFilters(filtered, noFilters), scroll],
+      display:
+        view.display.collapsed.length === 0
+          ? unchanged
+          : { ...view.display, collapsed: [] },
+    };
+  }
+
+  if (route._tag === "Source" && route.params.id === sourceId) {
+    return {
+      model: {
+        reveal: null,
+        notice: "That Issue isn't open in this Source anymore.",
+      },
+      commands: [],
+      display: unchanged,
+    };
+  }
+
+  return {
+    model: { reveal: null },
+    commands: [
+      AppNavigation.Source.push({
+        params: { id: sourceId },
+        search: { issue: issueId },
+      }).pipe(Command.map(() => Message.PatchedSearch())),
+    ],
+    display: unchanged,
+  };
+};
 
 /** Asks the Provider for the change. The row already shows it. */
 const applyChange = (seq: number, change: Change) => {
@@ -1639,6 +1774,8 @@ const assigneeMenu = (
           onEmit: {
             Picked: ({ value }) => Message.PickedAssignee({ value }),
             Closed: () => Message.ClosedMenu(),
+            // Only the palette looks items up as it filters.
+            Filtered: Function.constUndefined,
           },
         })
       );
@@ -1987,6 +2124,8 @@ export const IssuesViewNoDeps = Html.component({
     active: Schema.Boolean,
     mod: ModKey,
     request: Schema.NullOr(IssueRequest),
+    /** An Issue picked in the palette's search, to open. */
+    reveal: Schema.NullOr(IssueReveal),
     route: IssuesRoute,
     display: Display,
     /** Today's date where the User is, which names today's Day Plan. */
@@ -2028,6 +2167,8 @@ export const IssuesViewNoDeps = Html.component({
     hint: Hover(Hint),
     /** The Issue the pointer rests on, for its preview card. */
     preview: Hover(IssueHover),
+    /** An Issue to open once the View's Issues load. */
+    reveal: Schema.NullOr(IssueToOpen),
   }),
   message: IssuesViewMessage,
   events: IssuesViewEvents,
@@ -2039,42 +2180,67 @@ export const IssuesViewNoDeps = Html.component({
 
         return route === null ? undefined : listArgs(route);
       },
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) ? Message.LoadedIssues() : undefined,
     },
     connections: { query: ListConnections, args: () => ({}) },
     sources: { query: ListSources, args: () => ({}) },
     plan: {
       query: GetDayPlan,
       args: ($) => ({ params: { date: $.props.today } }),
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) ? Message.LoadedIssues() : undefined,
     },
   },
 }).make({
-  init: () => ({
-    focused: null,
-    panel: false,
-    compose: 0,
-    menu: "none" as const,
-    select: "none" as const,
-    toast: null,
-    batch: null,
-    batchSeq: 0,
-    flash: null,
-    flashSeq: 0,
-    statusTargets: [],
-    assigneeTargets: [],
-    selected: [],
-    anchor: null,
-    query: "",
-    pages: {},
-    following: false,
-    notice: null,
-    issueMenu: false,
-    hint: noHover,
-    preview: noHover,
-  }),
-  onPropsChange: (props, previous) =>
-    props.request !== null && props.request.seq !== previous.request?.seq
-      ? requestMessage(props.request.action)
-      : undefined,
+  // A Source View opened with `?issue=` opens that Issue once it loads.
+  init: ($) => {
+    const target = issueParam($.props.route);
+
+    return $.set({
+      focused: target?.issueId ?? null,
+      panel: target !== null,
+      compose: 0,
+      menu: "none" as const,
+      select: "none" as const,
+      toast: null,
+      batch: null,
+      batchSeq: 0,
+      flash: null,
+      flashSeq: 0,
+      statusTargets: [],
+      assigneeTargets: [],
+      selected: [],
+      anchor: null,
+      query: "",
+      pages: {},
+      following: false,
+      notice: null,
+      issueMenu: false,
+      hint: noHover,
+      preview: noHover,
+      reveal: target,
+    }).run(...dropIssueParam($.props.route));
+  },
+  onPropsChange: (props, previous) => {
+    if (props.request !== null && props.request.seq !== previous.request?.seq) {
+      return requestMessage(props.request.action);
+    }
+
+    if (props.reveal !== null && props.reveal.seq !== previous.reveal?.seq) {
+      return Message.Revealed({
+        issueId: props.reveal.issueId,
+        sourceId: props.reveal.sourceId,
+      });
+    }
+
+    const target = issueParam(props.route);
+
+    return target !== null &&
+      target.issueId !== issueParam(previous.route)?.issueId
+      ? Message.Revealed(target)
+      : undefined;
+  },
   update: {
     PressedNext: ($) => {
       const data = viewData(
@@ -2332,6 +2498,41 @@ export const IssuesViewNoDeps = Html.component({
       return $.evolve(step.model)
         .emit(IssuesViewEvents.ChangedDisplay({ display: step.display }))
         .run(scroll);
+    },
+    Revealed: ($, target) => {
+      const step = revealStep(
+        $.queries,
+        $.props.route,
+        { query: $.model.query, display: $.props.display },
+        target
+      );
+
+      const next = $.evolve(step.model).run(
+        ...dropIssueParam($.props.route),
+        ...step.commands
+      );
+
+      return step.display === null
+        ? next
+        : next.emit(IssuesViewEvents.ChangedDisplay({ display: step.display }));
+    },
+    LoadedIssues: ($) => {
+      if ($.model.reveal === null) {
+        return $.model;
+      }
+
+      const step = revealStep(
+        $.queries,
+        $.props.route,
+        { query: $.model.query, display: $.props.display },
+        $.model.reveal
+      );
+
+      const next = $.evolve(step.model).run(...step.commands);
+
+      return step.display === null
+        ? next
+        : next.emit(IssuesViewEvents.ChangedDisplay({ display: step.display }));
     },
     // A click or tap opens the panel, so touch reaches it without Enter.
     // With ⇧ it selects a range, and with ⌘ or Ctrl it selects one Issue.
@@ -3320,6 +3521,8 @@ export const IssuesViewNoDeps = Html.component({
                   // several can be picked in a row; Esc closes it.
                   Picked: ({ value }) => Message.PickedFilter({ value }),
                   Closed: () => Message.ClosedMenu(),
+                  // Only the palette looks items up as it filters.
+                  Filtered: Function.constUndefined,
                 },
               })
             )

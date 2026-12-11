@@ -133,6 +133,7 @@ const run = async <A, E>(
 
   const store: IssueStore.StoreShape = {
     list: unused,
+    search: unused,
     follow: unused,
     syncState: unused,
     markSynced: unused,

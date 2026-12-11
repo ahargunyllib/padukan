@@ -1,5 +1,5 @@
 import { ConnectErrorCode, SignInErrorCode } from "@padukan/api";
-import { ConnectionId, SourceId } from "@padukan/domain";
+import { ConnectionId, IssueId, SourceId } from "@padukan/domain";
 import { Schema } from "effect";
 import { Route } from "effect/ui";
 
@@ -30,7 +30,11 @@ export const AppRoute = Route.union({
   Sources: Route.make("/sources"),
   Source: Route.make("/sources/:id", {
     params: { id: SourceId },
-    search: issueSearch,
+    search: {
+      ...issueSearch,
+      /** An Issue to focus with its detail panel open, as the palette's search does. */
+      issue: Schema.optional(IssueId),
+    },
   }),
   Connections: Route.make("/connections", {
     search: {

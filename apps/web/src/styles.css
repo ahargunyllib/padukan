@@ -2935,6 +2935,29 @@ textarea.input {
   overflow: hidden;
 }
 
+/* The palette's wrapper only listens for keys; the menu inside lays out. */
+.palette {
+  display: contents;
+}
+
+/* The palette page a menu shows, such as "Group by", above its input. */
+.menu-crumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 12px 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.menu-crumb span {
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--bg-selected);
+}
+
 .menu-input {
   flex: none;
   width: 100%;
@@ -2992,6 +3015,18 @@ textarea.input {
   white-space: nowrap;
 }
 
+/* An Issue's key before its title, as in the Issue rows. */
+.menu-prefix {
+  flex: none;
+  max-width: 30%;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .menu-current {
   margin-left: 8px;
   color: var(--accent-text);
@@ -2999,9 +3034,15 @@ textarea.input {
   font-weight: var(--weight-medium);
 }
 
+/* A long Source name gives way to the title. */
 .menu-hint {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
   color: var(--text-faint);
   font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .menu-empty {
@@ -3123,6 +3164,7 @@ textarea.input {
   .search-kbd,
   .sidebar-button kbd,
   .menu-item kbd,
+  .menu-crumb kbd,
   .menu-number,
   .form-hint,
   .sources-keys {

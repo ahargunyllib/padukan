@@ -1,5 +1,5 @@
 import { IssueId, Status } from "@padukan/domain";
-import { Schema } from "effect";
+import { Function, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
@@ -141,6 +141,8 @@ export const StatusMenuNoDeps = Html.component({
             Picked: ({ value: picked }) =>
               Message.PickedValue({ value: picked }),
             Closed: () => Message.PressedClose(),
+            // Only the palette looks items up as it filters.
+            Filtered: Function.constUndefined,
           },
         });
       },

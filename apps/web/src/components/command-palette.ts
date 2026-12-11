@@ -1,0 +1,262 @@
+import type { Source } from "@padukan/domain";
+import { Issue } from "@padukan/domain";
+import { Function, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component, UiSchema } from "effect/ui";
+import { Html, HtmlKeyboard } from "effect/ui/html";
+
+import { ListSources } from "#api/queries/list-sources";
+import { SearchIssues } from "#api/queries/search-issues";
+import { FilterMenu, FilterMenuItem } from "#kit/filter-menu";
+
+/** Typed text shorter than this finds commands only. */
+const MIN_SEARCH = 2;
+
+/** How long typing pauses before the palette asks the Worker for Issues. */
+const SEARCH_DEBOUNCE = "150 millis";
+
+const ISSUE_PREFIX = "issue:";
+
+/** A command whose value starts with this opens the page it names. */
+export const PAGE_PREFIX = "page:";
+
+/** A pick on the Sources page: `source:<id>`. */
+export const SOURCE_PREFIX = "source:";
+
+/** The page the palette builds itself, from the User's Sources. */
+export const SOURCES_PAGE = "sources";
+
+/**
+ * A page of the palette, opened by the command `page:<id>`, such as
+ * "Group by…". `selected` is the current value, which the page opens on.
+ */
+export const PalettePage = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  items: Schema.Array(FilterMenuItem),
+  selected: Schema.NullOr(Schema.String),
+});
+
+export type PalettePage = typeof PalettePage.Type;
+
+/** The Worker's search for the typed text, or nothing while it's too short. */
+export const searchArgs = (filter: string) => {
+  const q = filter.trim();
+
+  return q.length < MIN_SEARCH ? undefined : { query: { q } };
+};
+
+/** One found Issue as a palette row: its key, title, Status and Source. */
+export const issueItem = (issue: Issue): FilterMenuItem => ({
+  value: `${ISSUE_PREFIX}${issue.id}`,
+  prefix: issue.key,
+  label: issue.title,
+  hint: `${issue.status.name} · ${issue.sourceName}`,
+  group: "Issues",
+});
+
+/** The Sources page: Followed Sources first, then the rest, by name. */
+export const sourcesPage = (sources: readonly Source[]): PalettePage => ({
+  id: SOURCES_PAGE,
+  title: "Go to Source",
+  items: sources
+    .toSorted(
+      (a, b) =>
+        Number(b.followed) - Number(a.followed) || a.name.localeCompare(b.name)
+    )
+    .map((source) => ({
+      value: `${SOURCE_PREFIX}${source.id}`,
+      label: source.name,
+      prefix: Option.getOrUndefined(source.key),
+      hint: source.followed ? "Followed" : undefined,
+      group: "Go to",
+    })),
+  selected: null,
+});
+
+/**
+ * The top level's items. While something is typed, each page's items
+ * follow the command that opens it, so "group prio" finds "Group by
+ * Priority" without opening the page.
+ */
+export const topItems = (
+  commands: readonly FilterMenuItem[],
+  pages: readonly PalettePage[],
+  filter: string
+): readonly FilterMenuItem[] =>
+  filter.trim() === ""
+    ? commands
+    : commands.flatMap((command) => [
+        command,
+        ...(pages.find((page) => `${PAGE_PREFIX}${page.id}` === command.value)
+          ?.items ?? []),
+      ]);
+
+/** What the palette says when nothing matches, or the search is still out. */
+const emptyText = (
+  searching: boolean,
+  matches: AsyncResult.AsyncResult<readonly Issue[], unknown>
+) => {
+  if (searching && matches.waiting) {
+    return "Searching Issues…";
+  }
+
+  if (searching && AsyncResult.isFailure(matches)) {
+    return "No command matches, and Issues couldn't be searched. Check your connection and try again.";
+  }
+
+  return "No command or Issue matches.";
+};
+
+export const CommandPaletteMessage = UiSchema.TaggedEnum({
+  Filtered: { filter: Schema.String },
+  Picked: { value: Schema.String },
+  PressedBack: {},
+  Closed: {},
+});
+
+export const CommandPaletteEvents = UiSchema.TaggedEnum({
+  /** A command or a page's item, by its value. */
+  Picked: { value: Schema.String },
+  /** A found Issue. */
+  PickedIssue: { issue: Issue },
+  Closed: {},
+});
+
+/** On a page, `Backspace` in the empty input goes back to the top level. */
+const backKeys = HtmlKeyboard.shortcuts([
+  {
+    key: "Backspace",
+    message: CommandPaletteMessage.PressedBack(),
+    whileTyping: true,
+  },
+]);
+
+/**
+ * The `⌘K` palette. It lists the commands it is given, grouped. A command
+ * such as "Group by…" opens a page of choices in place; `Backspace` in the
+ * empty input goes back. Once two letters are typed it also finds Issues in
+ * every Connection by title or key, under the commands. Picking an Issue
+ * opens it.
+ */
+export const CommandPaletteNoDeps = Html.component({
+  name: "CommandPalette",
+  props: Schema.Struct({
+    commands: Schema.Array(FilterMenuItem),
+    pages: Schema.Array(PalettePage),
+  }),
+  model: Schema.Struct({
+    filter: Schema.String,
+    /** The open page, or `null` at the top level. */
+    page: Schema.NullOr(Schema.String),
+  }),
+  message: CommandPaletteMessage,
+  events: CommandPaletteEvents,
+  queries: {
+    matches: {
+      query: SearchIssues,
+      args: ($) =>
+        $.model.page === null ? searchArgs($.model.filter) : undefined,
+      debounce: SEARCH_DEBOUNCE,
+    },
+    sources: { query: ListSources, args: () => ({}) },
+  },
+}).make({
+  init: () => ({ filter: "", page: null }),
+  update: {
+    Filtered: ($, { filter }) => $.evolve({ filter }),
+    Picked: ($, { value }) => {
+      if (value.startsWith(PAGE_PREFIX)) {
+        return $.evolve({ page: value.slice(PAGE_PREFIX.length), filter: "" });
+      }
+
+      if (!value.startsWith(ISSUE_PREFIX)) {
+        return $.emit(CommandPaletteEvents.Picked({ value }));
+      }
+
+      const id = value.slice(ISSUE_PREFIX.length);
+
+      const issue = AsyncResult.isSuccess($.queries.matches)
+        ? $.queries.matches.value.find((match) => match.id === id)
+        : undefined;
+
+      return issue === undefined
+        ? $.model
+        : $.emit(CommandPaletteEvents.PickedIssue({ issue }));
+    },
+    PressedBack: ($) => $.evolve({ page: null, filter: "" }),
+    Closed: ($) => $.emit(CommandPaletteEvents.Closed()),
+  },
+  view: (h, model) => {
+    const { matches, sources } = h.queries;
+
+    const pages = [
+      ...h.props.pages,
+      sourcesPage(AsyncResult.isSuccess(sources) ? sources.value : []),
+    ];
+
+    const page =
+      model.page === null
+        ? undefined
+        : pages.find((candidate) => candidate.id === model.page);
+
+    const onEmit = {
+      Picked: ({ value }: { readonly value: string }) =>
+        CommandPaletteMessage.Picked({ value }),
+      Closed: () => CommandPaletteMessage.Closed(),
+      Filtered: ({ filter }: { readonly filter: string }) =>
+        CommandPaletteMessage.Filtered({ filter }),
+    };
+
+    if (page !== undefined) {
+      return h.div
+        .class("palette")
+        .on("keydown", model.filter === "" ? backKeys : Function.constUndefined)
+        .children(
+          // Keyed by page, so each opens with an empty filter and focus.
+          FilterMenu(h, {
+            key: `palette-${page.id}`,
+            props: {
+              label: page.title,
+              crumb: page.title,
+              placeholder: `${page.title}…`,
+              // The page's title says what the items are; their group
+              // only places them when the top level shows them.
+              items: page.items.map(({ group: _group, ...item }) => item),
+              selected: page.selected,
+              emptyText: "Nothing matches.",
+            },
+            onEmit,
+          })
+        );
+    }
+
+    const searching = searchArgs(model.filter) !== undefined;
+
+    // While the next search runs, the last one's Issues stay, narrowed by
+    // what is typed now.
+    const found =
+      searching && AsyncResult.isSuccess(matches)
+        ? matches.value.map(issueItem)
+        : [];
+
+    return h.div.class("palette").children(
+      FilterMenu(h, {
+        key: "palette",
+        props: {
+          label: "Command palette",
+          placeholder: "Type a command or search Issues…",
+          items: [...topItems(h.props.commands, pages, model.filter), ...found],
+          selected: null,
+          emptyText: emptyText(searching, matches),
+        },
+        onEmit,
+      })
+    );
+  },
+});
+
+export const CommandPalette = CommandPaletteNoDeps.pipe(
+  Component.provide(SearchIssues.layer),
+  Component.provide(ListSources.layer)
+);

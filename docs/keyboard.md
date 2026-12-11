@@ -4,7 +4,7 @@ Keyboard-first is a top priority. If an interaction can't be done from the keybo
 
 ## Rules
 
-1. **Everything is in the command palette** (`⌘K` / `Ctrl K`). Each palette entry shows its shortcut, which is how people learn the shortcuts.
+1. **Everything is in the command palette** (`⌘K` / `Ctrl K`). Each palette entry shows its shortcut, which is how people learn the shortcuts. The palette also finds Issues: see [The command palette](#the-command-palette).
 2. **Single keys act on the focused Issue.** There is always exactly one focused row and it is clearly visible. The exceptions are `s`, `a` and `t`, which act on the Selection while there is one.
 3. **Menus are filterable lists.** A menu (status, assignee, Connection, Source) opens with the current value highlighted. Type to filter, `↑`/`↓` or `j`/`k` to move, `Enter` to pick, `Esc` to close. Number keys `1`–`9` pick an item directly. `j`, `k` and the number keys act as keys only while the filter is empty; once you type, they are text, so `↑`/`↓` (or `Ctrl N`/`Ctrl P`) keep moving.
 4. **Focus always comes back.** After an Action or when a menu closes, focus returns to the row it started from, even if the list re-sorted.
@@ -89,9 +89,26 @@ Click an Issue with ⇧ to select every Issue from the focused one to it, or wit
 
 Rest the mouse on an Issue for a moment to see a preview card: its whole title, Status, priority, owner, due date and the start of its description. The description is read from the Provider, so the card waits until the pointer rests. Buttons and links whose shortcut isn't shown, such as the sidebar's Views, show it in a tooltip. A touch never opens either.
 
+### The command palette
+
+`⌘K` opens the palette from anywhere, even from a text field. It lists its commands in groups:
+
+- **Focused Issue**: the Actions on the focused Issue or the Selection. They show only in an Issues View, and "Move up", "Move down" and "Carry over" only in Today.
+- **View**: filter, search, clear filters, "Show as List", "Show as Board", "Group by…", "Order by…", collapse the focused Issue's group and "Expand all groups". They show only in a View that filters, which is every Issues View but Today.
+- **Go to**: every page, with its `g` shortcut, and "Go to Source…".
+- **General**: create an Issue, shortcut help and sign out.
+
+A command that ends in "…" opens a page of choices in the palette: "Group by…" lists the groupings and opens on the current one, "Order by…" lists the orderings, and "Go to Source…" lists every Source, Followed Sources first. The page's name shows above the input. `Backspace` in the empty input goes back to the commands, and `Esc` closes the palette. Typing in the commands also finds what the pages hold, so "group prio" finds "Group by Priority" without opening the page.
+
+Once two letters are typed, the palette also searches the Issues Padukan keeps, in every Connection, and lists them under **Issues**, after the commands: each shows its key, title, Status and Source. An Issue matches when every typed word is in its title or its key. Open Issues come first, then Done and Canceled ones. The search waits for typing to pause, and the Issues already shown narrow as you type.
+
+Pick an open Issue to open it: it is focused with its detail panel open. In an Issues View that holds it, it opens there, and any filter, search or collapsed group that hides it opens up. Anywhere else it opens in its Source's View. A link to a Source View with `?issue=<id>` opens that Issue the same way. Views list open Issues only, so a Done or Canceled Issue opens in its Provider, in a new tab. A Native one has no page outside Padukan, so the palette says so.
+
+`/` still searches only the current View.
+
 ### Display and filters
 
-The command palette also holds every display choice: "Show as List", "Show as Board", "Group by …", "Turn off grouping", "Order by …", "Expand all groups", "Filter" and "Clear filters". The Group and Order pickers in the header open with `Enter` or `Space`, like a menu.
+The command palette also holds every display choice: "Show as List", "Show as Board", "Group by…" (which includes "Turn off grouping"), "Order by…", "Expand all groups", "Filter" and "Clear filters". The Group and Order pickers in the header open with `Enter` or `Space`, like a menu.
 
 In a grouped List, each group's title is a button: click it, or `Tab` to it and press `Enter`, to collapse the group or open it again. `-` collapses the focused Issue's group. A collapsed group still shows its count, and `j`/`k` pass over its Issues, so focus moves to the next group and the group's Issues leave the Selection. Collapsed groups are part of the Display. A Board keeps every column open.
 

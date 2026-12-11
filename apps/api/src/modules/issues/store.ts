@@ -141,6 +141,17 @@ export interface StoreShape {
     readonly view: IssueView;
     readonly sourceId: Option.Option<SourceId>;
   }) => Effect.Effect<readonly Issue[], SourceNotFound>;
+  /**
+   * Issues across every Connection whose title or key holds every word of
+   * `text`, best matches first: an exact key, then open ones, then the
+   * Identity's, then the most recently updated. Done and Canceled Issues
+   * are found too, as far as Padukan has kept them. At most
+   * {@link SEARCH_LIMIT}.
+   */
+  readonly search: (input: {
+    readonly userId: UserId;
+    readonly text: string;
+  }) => Effect.Effect<readonly Issue[]>;
   /** One Issue, if its Connection belongs to the User. */
   readonly issueRef: (input: {
     readonly userId: UserId;
@@ -203,6 +214,24 @@ export class Store extends Context.Service<Store, StoreShape>()(
   "@api/issues/store"
 ) {}
 
+/** How many Issues one search returns: enough to pick from in the palette. */
+export const SEARCH_LIMIT = 20;
+
+/** Words past this are ignored, so a pasted paragraph stays one cheap query. */
+const SEARCH_WORDS = 8;
+
+/**
+ * The words of a search, each as a `LIKE` pattern that finds it anywhere.
+ * `%`, `_` and `\` match themselves, escaped with `\`.
+ */
+export const searchPatterns = (text: string): readonly string[] =>
+  text
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(Boolean)
+    .slice(0, SEARCH_WORDS)
+    .map((word) => `%${word.replaceAll(/[\\%_]/gu, (c) => `\\${c}`)}%`);
+
 /** Kept under D1's 100 bound parameters per query. */
 export const TRACKED_LIMIT = 90;
 
@@ -256,6 +285,40 @@ export const make = Effect.gen(function* () {
         Effect.catchTags({
           SqlError: persistenceDefect("issues.store.list"),
           SchemaError: persistenceDefect("issues.store.list"),
+        })
+      ),
+
+    search: ({ userId, text }) =>
+      Effect.gen(function* () {
+        const patterns = searchPatterns(text);
+
+        if (patterns.length === 0) {
+          return [];
+        }
+
+        // SQLite's LIKE ignores ASCII case, so only the patterns are lowered.
+        const words = d1.and(
+          patterns.map(
+            (pattern) =>
+              d1`(i.title LIKE ${pattern} ESCAPE '\\' OR i.key LIKE ${pattern} ESCAPE '\\')`
+          )
+        );
+
+        const rows = yield* d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
+            FROM issue i
+            JOIN connection c ON c.id = i.connection_id
+            JOIN source s ON s.id = i.source_id
+            WHERE c.user_id = ${userId} AND i.removed = 0 AND ${words}
+            ORDER BY lower(i.key) = ${text.trim().toLowerCase()} DESC,
+              ${d1.literal(OPEN)} DESC, i.assigned_to_me DESC,
+              i.external_updated_at DESC
+            LIMIT ${SEARCH_LIMIT}`.pipe(Effect.flatMap(decodeRows));
+
+        return yield* Effect.forEach(rows, toIssue);
+      }).pipe(
+        Effect.catchTags({
+          SqlError: persistenceDefect("issues.store.search"),
+          SchemaError: persistenceDefect("issues.store.search"),
         })
       ),
 
@@ -441,7 +504,11 @@ export const make = Effect.gen(function* () {
           externalId: string;
           externalUpdatedAt: string;
           removed: number;
-        }>`SELECT external_id, external_updated_at, removed FROM issue
+          title: string;
+          statusExternalId: string;
+          assigneeExternalId: string | null;
+        }>`SELECT external_id, external_updated_at, removed, title,
+              status_external_id, assignee_external_id FROM issue
             WHERE connection_id = ${connectionId}
               AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
 
@@ -465,11 +532,17 @@ export const make = Effect.gen(function* () {
           const removed = issue.gone || !(assignedToMe || source.followed);
           const before = stored.get(issue.externalId);
 
-          // Unchanged in the Provider and still in (or out of) scope.
+          // Unchanged in the Provider and still in (or out of) scope. Two
+          // changes can share an `updatedAt` (GitHub's has whole seconds),
+          // so what an Action changes is compared too.
           if (
             before !== undefined &&
             before.externalUpdatedAt === updatedAt &&
-            before.removed === (removed ? 1 : 0)
+            before.removed === (removed ? 1 : 0) &&
+            before.title === issue.title &&
+            before.statusExternalId === issue.status.externalId &&
+            before.assigneeExternalId ===
+              Option.getOrNull(issue.assigneeExternalId)
           ) {
             continue;
           }
