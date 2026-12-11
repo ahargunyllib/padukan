@@ -1,6 +1,6 @@
 # Domain docs
 
-How agents use this repo's product and domain docs. Schema, endpoints and code layout are not documented here beyond the plan in `docs/architecture.md`. Once code exists, the code is the source of truth for them.
+How agents use this repo's product and domain docs. The repo has a single context: one `GLOSSARY.md` and one `docs/adr/`, both at the root. Schema, endpoints and code layout are not documented here beyond the plan in `docs/architecture.md`. Once code exists, the code is the source of truth for them.
 
 ## Before answering or exploring, read these
 
