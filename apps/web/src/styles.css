@@ -67,26 +67,28 @@
     0 24px 48px -12px oklch(20% 0.01 165 / 0.22);
   --scrim: oklch(20% 0.01 165 / 0.18);
 
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-md: 13px;
-  --text-lg: 15px;
-  --text-xl: 18px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
 
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
 
-  --row-height: 36px;
+  --row-height: 42px;
   /* Buttons, fields and select triggers share one height. */
-  --control-height: 30px;
+  --control-height: 32px;
   /* A page's one main Action, such as "Sign in with Google". */
   --control-height-lg: 36px;
-  --gutter: 24px;
-  --sidebar-width: 232px;
+  --gutter: 32px;
+  --sidebar-width: 248px;
+  /* The gap between the screen's edge and the View's card. */
+  --frame: 8px;
 
   --radius-sm: 4px;
-  --radius: 6px;
+  --radius: 8px;
   --radius-lg: 12px;
 
   --z-sticky: 1;
@@ -777,6 +779,31 @@ textarea.input {
   min-width: 0;
 }
 
+/*
+ * On a wide screen the View sits on a raised card beside the sidebar and
+ * scrolls inside it, so the card's edges stay put. A phone keeps the page
+ * scroll and no card.
+ */
+@media (min-width: 721px) {
+  .shell {
+    height: 100dvh;
+    background: var(--bg-sidebar);
+  }
+
+  .sidebar {
+    border-right: 0;
+  }
+
+  .content {
+    height: calc(100dvh - 2 * var(--frame));
+    margin: var(--frame) var(--frame) var(--frame) 0;
+    overflow-y: auto;
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    box-shadow: var(--shadow-raised);
+  }
+}
+
 /* Views */
 
 .view {
@@ -803,9 +830,9 @@ textarea.input {
 
 .view-title {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .view-count,
@@ -1075,10 +1102,23 @@ textarea.input {
   height: var(--row-height);
   padding: 0 var(--gutter);
   cursor: pointer;
+  isolation: isolate;
+}
+
+/*
+ * A row's hover, focus and selection fill a rounded plate inset from the
+ * View's edges, not the full row, so the row's columns never move.
+ */
+.issue-row::before {
+  position: absolute;
+  inset: 0 calc(var(--gutter) / 4);
+  z-index: -1;
+  border-radius: var(--radius);
+  content: "";
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .issue-row:hover {
+  .issue-row:hover::before {
     background: var(--bg-hover);
   }
 }
@@ -1089,12 +1129,11 @@ textarea.input {
   outline: none;
 }
 
-.issue-row[data-focused="true"] {
+.issue-row[data-focused="true"]::before {
   background: var(--bg-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.issue-row[aria-selected="true"] {
+.issue-row[aria-selected="true"]::before {
   background: var(--bg-checked);
 }
 
@@ -2363,6 +2402,13 @@ textarea.input {
   overscroll-behavior: contain;
   border-left: 1px solid var(--line);
   background: var(--bg);
+}
+
+/* Beside the list, the panel is as tall as the View's card it sits in. */
+@media (min-width: 881px) {
+  .view:not([data-layout="board"]) .issue-panel {
+    height: calc(100dvh - 2 * var(--frame));
+  }
 }
 
 /*
