@@ -33,7 +33,7 @@ The planned packages and the call graph are in [docs/architecture.md](docs/archi
 - Check each screen at phone width (720px and under) and with a long list, such as 30 Followed Sources. A list that grows with the User's data scrolls inside its own region, so nothing after it leaves the screen. For example, the sidebar's Views and Followed Sources scroll while Sign out stays at its foot, and on a phone they open in a drawer from Menu.
 - On a touch screen, a menu lists only what a tap can do, and every item takes the tap, not the scrim behind it. For example, the command palette leaves out Actions on the focused Issue there, since a phone has no focused Issue, and opens with Go to first and the keyboard closed.
 - On a phone, draw a control no bigger than the content it serves, and reach a 44px tap target with a hit area past its edges. For example, the Connections page's connect buttons are 32px with small text, under the size of the Provider's heading, and a View's header fits on three rows: the title, then Layout as icons with Group and Order, then search with Filter.
-- Check every runtime path against the Cloudflare Free plan limits in [docs/architecture.md](docs/architecture.md), especially 10 ms of CPU per request.
+- Check every runtime path against the Cloudflare Free plan limits in [docs/architecture.md](docs/architecture.md), especially 10 ms of CPU per request. A D1 query binds at most 100 parameters, so a list bound into one (`d1.in`, a batch insert) is capped by its schema or split into chunks. For example, `upsertChanged` looks up a pulled page's Issues 90 at a time, since a GitHub page has no cap. The test D1 in `tests/support/sqlite-d1.ts` refuses more than 100, as D1 does.
 
 ## Decisions and issues
 

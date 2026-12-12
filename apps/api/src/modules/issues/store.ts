@@ -14,6 +14,7 @@ import {
 } from "@padukan/domain";
 import type { ProviderIssue } from "@padukan/providers";
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { chunksOf } from "effect/Array";
 import { SecureRandom } from "effect/crypto";
 import type { SqlError } from "effect/sql";
 
@@ -338,6 +339,13 @@ export const searchPatterns = (text: string): readonly string[] =>
 
 /** Kept under D1's 100 bound parameters per query. */
 export const TRACKED_LIMIT = 90;
+
+/**
+ * External ids one lookup binds. A pulled page has no cap (GitHub merges
+ * assigned, followed and tracked Issues), so the lookup runs in chunks
+ * under D1's 100 bound parameters.
+ */
+export const LOOKUP_LIMIT = 90;
 
 export const persistenceDefect =
   (op: string) =>
@@ -815,17 +823,26 @@ export const make = Effect.gen(function* () {
           return 0;
         }
 
-        const known =
-          yield* d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
-              status_external_id, assignee_external_id, unread, changed_at,
-              last_comment_at, last_comment_mine, snoozed, snoozed_until,
-              mentioned, status_changed_at, agent_changed, blocked_by,
-              sub_issues_closed, sub_issues_total
-            FROM issue
-            WHERE connection_id = ${connectionId}
-              AND external_id IN ${d1.in(issues.map((issue) => issue.externalId))}`;
+        const known = yield* Effect.forEach(
+          chunksOf(
+            issues.map((issue) => issue.externalId),
+            LOOKUP_LIMIT
+          ),
+          (externalIds) =>
+            d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
+                status_external_id, assignee_external_id, unread, changed_at,
+                last_comment_at, last_comment_mine, snoozed, snoozed_until,
+                mentioned, status_changed_at, agent_changed, blocked_by,
+                sub_issues_closed, sub_issues_total
+              FROM issue
+              WHERE connection_id = ${connectionId}
+                AND external_id IN ${d1.in(externalIds)}`
+        );
 
-        const stored = new Map(known.map((row) => [row.externalId, row]));
+        const stored = new Map(
+          known.flat().map((row) => [row.externalId, row])
+        );
+
         const now = DateTime.formatIso(yield* DateTime.now);
         const writes = [];
 
