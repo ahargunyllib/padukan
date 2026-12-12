@@ -14,6 +14,9 @@ type Row = Record<string, SQLOutputValue>;
 
 const MIGRATIONS = path.join(import.meta.dirname, "../../migrations");
 
+/** D1 refuses a statement with more bound parameters than this. */
+export const D1_MAX_PARAMETERS = 100;
+
 /** One statement with its parameters bound, as `prepare(sql).bind()` gives it. */
 interface Bound {
   readonly all: () => Promise<{ results: Row[]; success: true }>;
@@ -49,7 +52,16 @@ export const makeDatabase = () => {
 
   const prepare = (sql: string) => ({
     bind: (...params: SQLInputValue[]): Bound => {
-      const rows = () => sqlite.prepare(sql).all(...params);
+      const rows = () => {
+        // SQLite allows thousands; D1 doesn't, so a test meets D1's limit too.
+        if (params.length > D1_MAX_PARAMETERS) {
+          throw new Error(
+            `D1_ERROR: too many SQL variables (${params.length}): SQLITE_ERROR`
+          );
+        }
+
+        return sqlite.prepare(sql).all(...params);
+      };
 
       return {
         all: async () => {
