@@ -2,4 +2,4 @@
 "api": minor
 ---
 
-Padukan reads more comfortably. Text is a step larger, rows are taller, and on a wide screen the View sits on a raised card beside the sidebar and scrolls inside it, so the sidebar and the card's edges stay put. Hover, the focused Issue and a selected Issue now show as a rounded highlight inside the list instead of a band across it with a green bar at its edge. A phone keeps its layout, with the larger text.
+Padukan reads more comfortably, and every screen shares one look. Text is a step larger, rows are taller, and on a wide screen the View sits on a raised card beside the sidebar and scrolls inside it, so the sidebar and the card's edges stay put. Lists on every page, from My Issues to Sources, Connections and MCP, draw no lines between rows: hover, the focused row and a selected row show as a rounded highlight, without the green bar at the edge. A Connection's details sit in the same box as the detail panel's properties, a focused card on a Board is shaded instead of outlined in green, and the panel over a Board or on a tablet floats inside the same frame as the card. A phone keeps its layout, with the larger text.

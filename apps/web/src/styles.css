@@ -2287,9 +2287,8 @@ textarea.input {
 }
 
 .board-card[data-focused="true"] {
-  box-shadow:
-    0 0 0 2px var(--accent),
-    var(--shadow-raised);
+  background: var(--bg-selected);
+  box-shadow: var(--shadow-raised-hover);
 }
 
 .board-card[aria-selected="true"] {
@@ -2426,6 +2425,30 @@ textarea.input {
     right: 0;
     width: min(520px, 100%);
     box-shadow: var(--shadow-overlay);
+  }
+}
+
+/*
+ * A panel that lies over the View, on a Board or a tablet, floats inside
+ * the same frame as the View's card.
+ */
+@media (min-width: 721px) {
+  .view[data-layout="board"] .issue-panel {
+    top: var(--frame);
+    right: var(--frame);
+    height: calc(100dvh - 2 * var(--frame));
+    border-left: 0;
+    border-radius: var(--radius-lg);
+  }
+}
+
+@media (min-width: 721px) and (max-width: 880px) {
+  .issue-panel {
+    top: var(--frame);
+    right: var(--frame);
+    height: calc(100dvh - 2 * var(--frame));
+    border-left: 0;
+    border-radius: var(--radius-lg);
   }
 }
 
@@ -2770,14 +2793,11 @@ textarea.input {
 /* Connections */
 
 .connection-list {
+  display: grid;
+  gap: 2px;
   margin: 0 var(--gutter);
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.connection {
-  border-bottom: 1px solid var(--line);
 }
 
 /* The whole row opens the Connection's page. */
@@ -2787,20 +2807,21 @@ textarea.input {
   gap: 16px;
   min-height: 64px;
   padding: 12px 8px;
+  border-radius: var(--radius);
   color: inherit;
   text-decoration: none;
   transition: background-color 120ms ease;
-}
-
-/* The Connection just made: a bar on the link, so hover doesn't cover it. */
-.connection[data-highlight] .connection-link {
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .connection-link:hover {
     background: var(--bg-hover);
   }
+}
+
+/* The Connection just made: tinted with the accent, under hover too. */
+.connection[data-highlight] .connection-link {
+  background: var(--bg-checked);
 }
 
 .connection-main {
@@ -3051,10 +3072,7 @@ textarea.input {
   margin-bottom: 12px;
   padding: 12px;
   border-radius: var(--radius);
-  background: var(--bg-raised);
-  box-shadow:
-    var(--shadow-raised),
-    inset 2px 0 0 var(--accent);
+  background: var(--bg-checked);
 }
 
 .access-token-secret-title {
@@ -3069,10 +3087,11 @@ textarea.input {
 }
 
 .access-token-list {
+  display: grid;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--line);
 }
 
 .access-token {
@@ -3082,7 +3101,7 @@ textarea.input {
   gap: 8px 16px;
   min-height: 56px;
   padding: 10px 8px;
-  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 
 .access-token-main {
@@ -3152,7 +3171,10 @@ textarea.input {
 .facts {
   display: grid;
   margin: 0;
-  border-top: 1px solid var(--line);
+  padding: 4px 0;
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .fact {
@@ -3160,8 +3182,7 @@ textarea.input {
   grid-template-columns: 160px minmax(0, 1fr);
   gap: 16px;
   /* Rows on settings pages inset their text 8px from the section title. */
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
 }
 
 .fact dt {
@@ -3174,9 +3195,10 @@ textarea.input {
 }
 
 .source-list {
+  display: grid;
+  gap: 2px;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--line);
   list-style: none;
 }
 
@@ -3185,9 +3207,9 @@ textarea.input {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 40px;
+  min-height: var(--row-height);
   padding: 0 8px;
-  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius);
   color: inherit;
   text-decoration: none;
 }
@@ -3241,14 +3263,19 @@ textarea.input {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 40px;
+  min-height: var(--row-height);
   padding: 0 8px;
-  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .follow-row:hover {
+    background: var(--bg-hover);
+  }
 }
 
 .follow-row[data-focused="true"] {
   background: var(--bg-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .follow-name {
