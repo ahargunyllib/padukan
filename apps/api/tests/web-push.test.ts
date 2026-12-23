@@ -141,7 +141,10 @@ describe("Web Push encryption", () => {
           device: {
             p256dh:
               "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
-            auth: "BTBZMqHH6r4Tts7J_aSIgg",
+            // The RFC's published example secret, not a real one. GitGuardian
+            // reads `ggignore` only on the secret's own line.
+            // oxlint-disable-next-line no-inline-comments
+            auth: "BTBZMqHH6r4Tts7J_aSIgg", // ggignore
           },
           plaintext: new TextEncoder().encode(
             "When I grow up, I want to be a watermelon"

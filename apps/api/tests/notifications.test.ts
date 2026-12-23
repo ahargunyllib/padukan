@@ -138,8 +138,8 @@ describe("what sync reports for Notifications", () => {
 
 const device = (n: number): Device => ({
   endpoint: `https://push.example/${n}`,
-  p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6",
-  auth: "BTBZMqHH6r4Tts7J_aSIgg",
+  p256dh: `p256dh-${n}`,
+  auth: `auth-${n}`,
 });
 
 const change = (
