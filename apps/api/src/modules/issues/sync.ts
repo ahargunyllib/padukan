@@ -11,6 +11,7 @@ import { SecureRandom } from "effect/crypto";
 
 import * as ConnectionStore from "../connections/store";
 import * as TokenService from "../connections/token-service";
+import * as Notifier from "../notifications/notifier";
 import * as Store from "./store";
 
 /** A Connection synced this recently is left alone. Guards tabs and refocus. */
@@ -91,6 +92,8 @@ export const make = Effect.gen(function* () {
   const connections = yield* ConnectionStore.Store;
   const tokens = yield* TokenService.TokenService;
   const random = yield* SecureRandom.SecureRandom;
+  // Without a Notifier, such as in tests, sync tells no Devices.
+  const notifier = yield* Effect.serviceOption(Notifier.Notifier);
 
   return Sync.of({
     sync: Effect.fn("issues.sync")(function* ({ userId, connectionId }) {
@@ -121,6 +124,7 @@ export const make = Effect.gen(function* () {
             let cursor = state.since;
             let commentCursor = state.since;
             let changed = 0;
+            const changes: Store.IssueChange[] = [];
 
             for (let pages = 0; pages < MAX_PAGES; pages += 1) {
               const pulled = yield* provider.pull(connection, {
@@ -149,7 +153,7 @@ export const make = Effect.gen(function* () {
               // The first pull only fills Padukan in; nothing is new yet.
               const markUnread = Option.isSome(state.since);
 
-              changed += yield* store.upsertChanged({
+              const own = yield* store.upsertChanged({
                 connectionId,
                 identityExternalId: connection.identityExternalId,
                 sources,
@@ -159,7 +163,7 @@ export const make = Effect.gen(function* () {
 
               // Mentions bring their Issues into scope but leave the cursor
               // where the page's own Issues put it (ADR 0014).
-              changed += yield* store.upsertChanged({
+              const mentions = yield* store.upsertChanged({
                 connectionId,
                 identityExternalId: connection.identityExternalId,
                 sources,
@@ -167,6 +171,9 @@ export const make = Effect.gen(function* () {
                 markUnread,
                 mentioned: true,
               });
+
+              changed += own.written + mentions.written;
+              changes.push(...own.changes, ...mentions.changes);
               cursor = latest(pulled, cursor);
               commentCursor = latestComment(pulled, commentCursor);
               page = pulled.nextPage;
@@ -193,11 +200,26 @@ export const make = Effect.gen(function* () {
               });
             }
 
-            return { changed, cursor, more };
+            return { changed, changes, cursor, more };
           })
       );
 
       yield* store.markSynced({ connectionId, since: result.cursor });
+
+      // An Issue on two pages, or both mentioned and assigned, tells once.
+      const seen = new Set<string>();
+
+      const changes = result.changes.filter((change) => {
+        const first = !seen.has(change.issueId);
+        seen.add(change.issueId);
+
+        return first;
+      });
+
+      yield* Option.match(notifier, {
+        onNone: () => Effect.void,
+        onSome: (n) => n.notify({ userId, changes }),
+      });
 
       return {
         outcome: "synced",

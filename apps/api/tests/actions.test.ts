@@ -154,7 +154,7 @@ const run = async <A, E>(
       Effect.sync(() => {
         written.push(...issues.map((issue) => issue.key));
 
-        return issues.length;
+        return { written: issues.length, changes: [] };
       }),
     sources: () =>
       Effect.succeed(new Map([["team", { id: sourceId, followed: false }]])),

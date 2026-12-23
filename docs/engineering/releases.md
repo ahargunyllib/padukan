@@ -48,10 +48,17 @@ The Worker reads these at deploy time. Production values live in the GitHub envi
 | `GITHUB_APP_SLUG` | variable `GH_APP_SLUG` | `padukan-inbox`. Connecting before the app is installed anywhere opens its install page. Unset means Padukan explains it instead |
 | `GITHUB_CLIENT_ID` | variable `GH_APP_CLIENT_ID` | The Padukan GitHub App. Needed only when `GITHUB_PROVIDER=github`. See [GitHub App](#github-app) |
 | `GITHUB_CLIENT_SECRET` | secret `GH_APP_CLIENT_SECRET` | The Padukan GitHub App. Needed only when `GITHUB_PROVIDER=github` |
+| `VAPID_PUBLIC_KEY` | variable, optional | The Web Push public key, base64url. Unset means Notifications are off. See [Notification keys](#notification-keys) |
+| `VAPID_PRIVATE_KEY` | secret, optional | The Web Push private key, base64url. Changing the pair makes every Device turn Notifications on again |
+| `VAPID_SUBJECT` | variable, optional | A `mailto:` or `https:` URL push services can contact. Default `https://padukan.ahargunyllib.dev` |
 
 GitHub Actions doesn't allow variable or secret names that start with `GITHUB_`, so the GitHub App's values are stored as `GH_APP_*` in the `production` environment. `deploy-api.yml` passes them to the Worker under the names above.
 
 Adding a required name is a breaking change for the deploy: put `!` in the pull request title and set the value before merging.
+
+### Notification keys
+
+Notifications need one VAPID key pair ([ADR 0019](../adr/0019-push-notifications.md)). Make it once with `pnpm dlx web-push generate-vapid-keys`. Set the public key as the variable `VAPID_PUBLIC_KEY` and the private key as the secret `VAPID_PRIVATE_KEY`, in `production` and in `apps/api/.env`. Keep the pair: a new one makes every Device turn Notifications on again.
 
 ### Linear OAuth app
 

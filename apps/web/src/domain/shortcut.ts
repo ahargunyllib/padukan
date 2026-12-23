@@ -77,6 +77,11 @@ export const shortcuts = {
     label: "Go to MCP (Access Tokens)",
     group: "Go to",
   },
+  goToNotifications: {
+    keys: ["g", "n"],
+    label: "Go to Notifications",
+    group: "Go to",
+  },
   move: {
     keys: ["j", "/", "k"],
     label: "Move focus down or up",

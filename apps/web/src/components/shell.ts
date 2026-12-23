@@ -26,6 +26,7 @@ import { ConnectionsPage } from "#components/connections-page";
 import { CreateIssueDialog } from "#components/create-issue-dialog";
 import { FollowedSourcesNav } from "#components/followed-sources-nav";
 import { IssueReveal, IssueRequest, IssuesView } from "#components/issues-view";
+import { NotificationsPage } from "#components/notifications-page";
 import { SavedViewsNav } from "#components/saved-views-nav";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
@@ -97,6 +98,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedGoToSources: {},
   PressedGoToConnections: {},
   PressedGoToMcp: {},
+  PressedGoToNotifications: {},
   PressedCreate: {},
   CreatedIssue: { issue: Issue, sourceId: Schema.String },
   PickedPaletteCommand: { value: Schema.String },
@@ -187,11 +189,26 @@ const PaletteCommand = Schema.Literals([
   "goToSources",
   "goToConnections",
   "goToMcp",
+  "goToNotifications",
   "help",
   "signOut",
 ]);
 
 type PaletteCommand = typeof PaletteCommand.Type;
+
+/** Palette commands that only open a page. */
+const PageCommand = Schema.Literals([
+  "goToUnassigned",
+  "goToToday",
+  "goToSnoozed",
+  "goToNeedsReply",
+  "goToSources",
+  "goToConnections",
+  "goToMcp",
+  "goToNotifications",
+]);
+
+const isPageCommand = Schema.is(PageCommand);
 
 const isPaletteCommand = Schema.is(PaletteCommand);
 
@@ -288,6 +305,7 @@ const paletteCommands: readonly PaletteCommandEntry[] = [
   fromShortcut("goToSources", shortcuts.goToSources, "always"),
   fromShortcut("goToConnections", shortcuts.goToConnections, "always"),
   fromShortcut("goToMcp", shortcuts.goToMcp, "always"),
+  fromShortcut("goToNotifications", shortcuts.goToNotifications, "always"),
   fromShortcut("createIssue", shortcuts.create, "always"),
   fromShortcut("help", shortcuts.help, "always"),
   {
@@ -620,6 +638,21 @@ const deleteSavedView = (view: SavedView) =>
 
 const goToMcp = AppNavigation.AccessTokens.push({}).pipe(Command.asNoop);
 
+const goToNotifications = AppNavigation.Notifications.push({}).pipe(
+  Command.asNoop
+);
+
+const pageCommands: Record<typeof PageCommand.Type, typeof goToMcp> = {
+  goToUnassigned,
+  goToToday,
+  goToSnoozed,
+  goToNeedsReply,
+  goToSources,
+  goToConnections: AppNavigation.Connections.push({}).pipe(Command.asNoop),
+  goToMcp,
+  goToNotifications,
+};
+
 /** How often to check whether the date has changed, so Today rolls over. */
 const CLOCK_EVERY = "1 minute";
 
@@ -752,6 +785,8 @@ export const Shell = Html.component({
         AppNavigation.Connections.push({}).pipe(Command.asNoop)
       ),
     PressedGoToMcp: ($) => $.evolve({ overlay: "none" }).run(goToMcp),
+    PressedGoToNotifications: ($) =>
+      $.evolve({ overlay: "none" }).run(goToNotifications),
     ClosedPalette: ($) => $.evolve({ overlay: "none" }).run(restoreFocus),
     PickedPaletteCommand: ($, { value }) => {
       const closed = $.evolve({ overlay: "none" });
@@ -791,6 +826,10 @@ export const Shell = Html.component({
           : closed;
       }
 
+      if (isPageCommand(value)) {
+        return closed.run(pageCommands[value]);
+      }
+
       switch (value) {
         case "createIssue": {
           return $.evolve({ overlay: "create" });
@@ -798,36 +837,6 @@ export const Shell = Html.component({
 
         case "goToMyIssues": {
           return closed.run(goToMyIssues($.model.myIssues));
-        }
-
-        case "goToUnassigned": {
-          return closed.run(goToUnassigned);
-        }
-
-        case "goToToday": {
-          return closed.run(goToToday);
-        }
-
-        case "goToSnoozed": {
-          return closed.run(goToSnoozed);
-        }
-
-        case "goToNeedsReply": {
-          return closed.run(goToNeedsReply);
-        }
-
-        case "goToSources": {
-          return closed.run(goToSources);
-        }
-
-        case "goToConnections": {
-          return closed.run(
-            AppNavigation.Connections.push({}).pipe(Command.asNoop)
-          );
-        }
-
-        case "goToMcp": {
-          return closed.run(goToMcp);
         }
 
         case "help": {
@@ -998,6 +1007,10 @@ export const Shell = Html.component({
             {
               keys: ["g", "m"] as const,
               message: ShellMessage.PressedGoToMcp(),
+            },
+            {
+              keys: ["g", "n"] as const,
+              message: ShellMessage.PressedGoToNotifications(),
             },
           ]
         : [
@@ -1171,6 +1184,12 @@ export const Shell = Html.component({
                         label: "MCP",
                         current: h.props.route._tag === "AccessTokens",
                         shortcut: shortcuts.goToMcp,
+                      }),
+                      viewLink(h, {
+                        href: AppRoute.Notifications.href({}),
+                        label: "Notifications",
+                        current: h.props.route._tag === "Notifications",
+                        shortcut: shortcuts.goToNotifications,
                       })
                     )
                 ),
@@ -1258,6 +1277,7 @@ export const Shell = Html.component({
                 props: { id: params.id },
               }),
             AccessTokens: () => AccessTokensPage(h, { props: {} }),
+            Notifications: () => NotificationsPage(h, { props: {} }),
             NotFound: () =>
               h.main
                 .class("view")

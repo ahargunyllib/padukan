@@ -125,7 +125,7 @@ const run = async (world: World) => {
           )
         );
 
-        return issues.length;
+        return { written: issues.length, changes: [] };
       }),
   };
 

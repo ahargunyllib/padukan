@@ -1,6 +1,12 @@
 import { D1Client } from "@effect/sql-d1";
 import type { IssueView } from "@padukan/api";
-import type { Assignee, Snooze, UserId, Source } from "@padukan/domain";
+import type {
+  Assignee,
+  NotificationReason,
+  Snooze,
+  UserId,
+  Source,
+} from "@padukan/domain";
 import {
   ConnectionId,
   Issue,
@@ -268,7 +274,9 @@ export interface StoreShape {
    * With `markUnread`, an Issue whose Status or assignee changed, that has
    * a new Comment someone else wrote, or that came into scope, becomes
    * unread (ADR 0012) and its Snooze ends (ADR 0013). An Action's result
-   * and a Connection's first pull leave both as they were.
+   * and a Connection's first pull leave both as they were. With
+   * `markUnread`, it also returns the changes the User may want a
+   * Notification for (ADR 0019).
    */
   readonly upsertChanged: (input: {
     readonly connectionId: ConnectionId;
@@ -277,7 +285,7 @@ export interface StoreShape {
     readonly issues: readonly ProviderIssue[];
     readonly markUnread: boolean;
     readonly mentioned?: boolean;
-  }) => Effect.Effect<number>;
+  }) => Effect.Effect<UpsertResult>;
   /**
    * Marks the User's Issues among `ids` read or unread. Ids of other Users'
    * Issues change nothing.
@@ -352,8 +360,28 @@ export const persistenceDefect =
   (e: SqlError.SqlError | Schema.SchemaError): Effect.Effect<never> =>
     Effect.die(PersistenceError.make({ op, cause: e }));
 
+/**
+ * An Issue sync saw change in a way the User may want a Notification for
+ * (ADR 0019), with every reason that applies, most specific first.
+ */
+export interface IssueChange {
+  readonly issueId: IssueId;
+  readonly sourceId: SourceId;
+  readonly key: string;
+  readonly title: string;
+  readonly reasons: readonly NotificationReason[];
+}
+
+export interface UpsertResult {
+  /** How many rows were written. */
+  readonly written: number;
+  /** Only with `markUnread`: an Action's own change notifies no one. */
+  readonly changes: readonly IssueChange[];
+}
+
 /** What `upsertChanged` reads back for an Issue it already holds. */
 interface StoredIssue {
+  readonly id: IssueId;
   readonly externalId: string;
   readonly externalUpdatedAt: string;
   readonly removed: number;
@@ -543,6 +571,57 @@ const ownState = (
         snoozed: before?.snoozed ?? 0,
         snoozedUntil: before?.snoozedUntil ?? null,
       };
+
+/**
+ * Why the User may want to hear about a change by someone else (ADR 0019).
+ * `mentionedNow`: the pull read the Issue as one that mentions the Identity.
+ */
+const reasonsOf = (
+  before: StoredIssue | undefined,
+  next: NextState,
+  options: {
+    readonly identityExternalId: string;
+    readonly assignedToMe: boolean;
+    readonly mentionedNow: boolean;
+    readonly changed: boolean;
+    readonly now: string;
+  }
+): NotificationReason[] => {
+  const reasons: NotificationReason[] = [];
+  const theirComment = next.comment.isNew && next.comment.mine === 0;
+  const newlyMentioned = options.mentionedNow && before?.mentioned !== 1;
+
+  if (
+    (theirComment && (options.assignedToMe || next.mentioned === 1)) ||
+    (newlyMentioned && next.comment.mine === 0)
+  ) {
+    reasons.push("needsReply");
+  }
+
+  if (
+    options.assignedToMe &&
+    (before === undefined ||
+      before.removed === 1 ||
+      before.assigneeExternalId !== options.identityExternalId)
+  ) {
+    reasons.push("assigned");
+  }
+
+  // A Snooze whose date already passed ended then; the cron told of it.
+  const snoozeRunning =
+    before?.snoozed === 1 &&
+    (before.snoozedUntil === null || before.snoozedUntil > options.now);
+
+  if (options.changed && snoozeRunning) {
+    reasons.push("snoozeEnded");
+  }
+
+  if (options.changed && options.assignedToMe) {
+    reasons.push("changed");
+  }
+
+  return reasons;
+};
 
 const parseTime = (value: string | null) =>
   Option.flatMap(Option.fromNullOr(value), DateTime.make);
@@ -820,7 +899,7 @@ export const make = Effect.gen(function* () {
     }) =>
       Effect.gen(function* () {
         if (issues.length === 0) {
-          return 0;
+          return { written: 0, changes: [] };
         }
 
         const known = yield* Effect.forEach(
@@ -829,7 +908,7 @@ export const make = Effect.gen(function* () {
             LOOKUP_LIMIT
           ),
           (externalIds) =>
-            d1<StoredIssue>`SELECT external_id, external_updated_at, removed, title,
+            d1<StoredIssue>`SELECT id, external_id, external_updated_at, removed, title,
                 status_external_id, assignee_external_id, unread, changed_at,
                 last_comment_at, last_comment_mine, snoozed, snoozed_until,
                 mentioned, status_changed_at, agent_changed, blocked_by,
@@ -845,6 +924,7 @@ export const make = Effect.gen(function* () {
 
         const now = DateTime.formatIso(yield* DateTime.now);
         const writes = [];
+        const changes: IssueChange[] = [];
 
         for (const issue of issues) {
           const updatedAt = DateTime.formatIso(issue.updatedAt);
@@ -878,6 +958,28 @@ export const make = Effect.gen(function* () {
           }
 
           const changed = markUnread && changedByOthers(before, issue, next);
+          const id = before?.id ?? IssueId.make(yield* random.uuidV4());
+
+          const reasons =
+            markUnread && !scope.removed
+              ? reasonsOf(before, next, {
+                  identityExternalId,
+                  assignedToMe,
+                  mentionedNow: mentioned,
+                  changed,
+                  now,
+                })
+              : [];
+
+          if (reasons.length > 0) {
+            changes.push({
+              issueId: id,
+              sourceId: source.id,
+              key: issue.key,
+              title: issue.title,
+              reasons,
+            });
+          }
 
           const row = {
             sourceId: source.id,
@@ -905,7 +1007,7 @@ export const make = Effect.gen(function* () {
 
           writes.push(
             d1`INSERT INTO issue ${d1.insert({
-              id: IssueId.make(yield* random.uuidV4()),
+              id,
               connectionId,
               externalId: issue.externalId,
               ...row,
@@ -917,7 +1019,7 @@ export const make = Effect.gen(function* () {
           yield* d1.batch(writes);
         }
 
-        return writes.length;
+        return { written: writes.length, changes };
       }).pipe(
         Effect.catchTag(
           "SqlError",

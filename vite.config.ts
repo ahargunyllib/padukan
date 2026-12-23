@@ -34,6 +34,21 @@ export default defineConfig({
     },
     options: { typeAware: true, typeCheck: true },
     extends: [core, vitest, antiSlop],
+    overrides: [
+      {
+        // The service worker is plain JavaScript served as is. No tsconfig
+        // covers it, so the type-aware rules see every value as `any`.
+        files: ["apps/web/public/sw.js"],
+        rules: {
+          "typescript/no-unsafe-argument": "off",
+          "typescript/no-unsafe-assignment": "off",
+          "typescript/no-unsafe-call": "off",
+          "typescript/no-unsafe-member-access": "off",
+          "typescript/no-unsafe-return": "off",
+          "anti-slop/no-runtime-typeof": "off",
+        },
+      },
+    ],
     ignorePatterns,
     plugins: [],
   },

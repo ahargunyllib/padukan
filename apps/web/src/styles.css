@@ -3346,6 +3346,34 @@ textarea.input {
   }
 }
 
+.follow-switch:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* The Notifications page: one switch per reason, with what it means. */
+.notification-setting {
+  padding-block: 8px;
+}
+
+.notification-setting-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notification-setting-label {
+  font-weight: var(--weight-medium);
+}
+
+.notification-setting-hint {
+  font-size: var(--text-sm);
+}
+
+.notifications-actions {
+  margin-top: 12px;
+}
+
 /* Undo and retry */
 
 .toast {

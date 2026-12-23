@@ -22,6 +22,14 @@
       name="description"
       content="Your Issues from every tracker, in one keyboard-first list."
     />
+    <!-- Installable: Add to Home Screen opens Padukan in its own window,
+         which iOS needs before a page may show Notifications. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Padukan" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!-- Invite-only for now: keep the sign-in page out of search results. -->
     <meta name="robots" content="noindex" />
     <title>Padukan</title>

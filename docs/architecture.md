@@ -37,7 +37,9 @@ Worker "api"  ── HttpApi ──► D1 "padukan"
 - **Which GitHub.** `GITHUB_PROVIDER=fake` (the default) runs the real GitHub Provider over a fake `HttpClient` with two sample accounts; `github` talks to GitHub through the Padukan GitHub App. See [ADR 0008](./adr/0008-fake-github-until-the-github-app-exists.md).
 - **One D1 database** holds app data, including Users and Sessions.
 - **Custom domain:** `padukan.ahargunyllib.dev`. `workers.dev` is turned off.
-- **Not used in v1:** Queues, Durable Objects, Cron Triggers, KV. They are available on the Free plan; we add them only when webhooks or realtime arrive (see [ADR 0004](./adr/0004-polling-first-sync.md)).
+- **One Cron Trigger** (`* * * * *`) syncs in the background and sends Notifications ([ADR 0019](./adr/0019-push-notifications.md)). Each run syncs at most one Connection, so it stays under the same limits as a request. See [Background sync and Notifications](#background-sync-and-notifications).
+- **The web app is a PWA.** `apps/web/public` holds `manifest.webmanifest`, the icons and `sw.js`. The service worker caches nothing. It shows pushed Notifications and opens the Issue a tap names.
+- **Not used in v1:** Queues, Durable Objects, KV. They are available on the Free plan; we add them only when webhooks or realtime arrive (see [ADR 0004](./adr/0004-polling-first-sync.md)).
 
 ### Alchemy stack (shape, not final code)
 
@@ -97,6 +99,15 @@ HTTP handlers (HttpApiBuilder)
     → AccessTokens (access_token)
   → SavedViewsApi.list | create | delete
     → SavedViews Store (saved_view)
+  → NotificationsApi.get | setSettings | addDevice | removeDevice | test
+    → Notifications Store (push_device, notification_setting)
+    → Notifier → WebPush → HttpClient (the Device's push service)
+
+Cron Trigger (every minute)
+  → Cron.fire
+    → Notifications Store.dueConnection → SyncService (as above)
+      → IssueRepo.upsertChanged returns the changes → Notifier.notify
+    → Notifications Store.endedSnoozes → Notifier.notify
 
 MCP (POST /mcp, McpServer.layerHttpRequestScoped)
   → Authenticate middleware: AccessTokens.verify, Allowlist.check → McpUser
@@ -167,6 +178,7 @@ connection
   label ("Work"), display_name
   identity_external_id, identity_name           ← who "me" is in this Connection
   last_synced_at, sync_cursor (json)
+  background_sync_at (nullable)                ← when the Cron Trigger last tried it (ADR 0019)
   UNIQUE (user_id, provider, external_account_id)
 
 source
@@ -206,6 +218,13 @@ saved_view                                   a Saved View (ADR 0015)
   id, user_id, name, base ("mine"|"unassigned"|"source"), source_id (nullable, ON DELETE CASCADE)
   filters (json), search, created_at
   INDEX (user_id)
+
+push_device                                  a Device that gets Notifications (ADR 0019), at most 10 per User
+  id, user_id, endpoint (UNIQUE), p256dh, auth, created_at
+  INDEX (user_id)
+
+notification_setting                         which reasons notify; no row means the defaults
+  user_id (PRIMARY KEY), needs_reply, assigned, snooze_ended (default 1), changed (default 0)
 ```
 
 - Comments from external Providers are **not** stored. They are fetched live when the detail panel opens, which keeps D1 writes low. The pull reads only each Issue's newest Comment: its time and whether the Identity wrote it ([ADR 0012](./adr/0012-unread-issues.md)).
@@ -256,6 +275,11 @@ See [ADR 0004](./adr/0004-polling-first-sync.md).
 | `GET /api/access-tokens` | The User's Access Tokens, without their secrets |
 | `POST /api/access-tokens` | Create an Access Token. The response is the only place its secret appears |
 | `DELETE /api/access-tokens/:id` | Revoke an Access Token |
+| `GET /api/notifications` | The server's VAPID public key, the User's Notification settings and how many Devices they have |
+| `PUT /api/notifications/settings` | Choose which reasons notify |
+| `POST /api/notifications/devices` | Add this browser's push subscription as a Device (at most 10) |
+| `POST /api/notifications/devices/remove` | Forget a Device by its endpoint |
+| `POST /api/notifications/test` | Send a test Notification to every Device |
 | `POST /mcp` | The MCP server, signed in with an Access Token |
 
 ### Token refresh without races
@@ -266,13 +290,24 @@ Linear, Jira and Trello all **rotate** refresh tokens. If two requests refresh a
 - The loser of that compare-and-swap rereads the row and uses the winner's token.
 - The Providers' reuse windows make this safe to retry: Linear 30 minutes, Jira 10 minutes.
 
+## Background sync and Notifications
+
+See [ADR 0019](./adr/0019-push-notifications.md).
+
+1. **The Cron Trigger fires every minute.** It syncs the one Connection that waited longest, if it was last synced or tried over 270 s ago. Only Connections of Users with a Device count, and Native and Connections whose Credential needs reconnecting are skipped. With 5 Connections, each is synced about every 5 minutes. `background_sync_at` records the try, so a failing Connection doesn't block the others.
+2. **The upsert reports why an Issue matters.** `upsertChanged` returns each change it marked unread, with its reasons: Needs reply, Assigned to you, Back from snooze, or Changed (assigned to the Identity). A first pull and an Action's own result report nothing. Every sync reports, whether the web app or the Cron Trigger started it.
+3. **Ended Snoozes.** A date Snooze ends without a write, so each run also finds Snoozes that ended in the last minute, up to 50.
+4. **The Notifier** keeps a change only if one of its reasons is turned on in the User's settings. Up to 3 changes get a Notification each. More get one summary. It sends to every Device, 4 at a time, encrypted with `aes128gcm` (RFC 8291) and signed with VAPID (RFC 8292), all through `effect/crypto`. A push service that answers 404 or 410 makes the Notifier forget that Device.
+5. **Without VAPID keys** nothing is sent, and the Notifications page says the server isn't set up.
+
 ## Cloudflare Free budget
 
 | Limit (Free) | Our usage | Notes |
 | --- | --- | --- |
-| 100k Worker requests/day | 1 user × 5 Connections × 1 poll/min × 10 h ≈ 3k | Enough for ~25 heavy users. Move to Workers Paid ($5/mo) before charging anyone. |
+| 100k Worker requests/day | 1 user × 5 Connections × 1 poll/min × 10 h ≈ 3k, plus 1,440 Cron Trigger runs | Enough for ~25 heavy users. Move to Workers Paid ($5/mo) before charging anyone. |
+| 5 Cron Triggers per account | 1 | One run syncs at most one Connection. With more Connections than 5 minutes hold, each waits longer. |
 | **10 ms CPU per request** | Warm: 2–4 ms per sync. The first request in a new isolate: 28–116 ms on any path ([measurements](./engineering/cpu.md)). | Pull incremental deltas only, request few fields (Linear GraphQL selection, Jira `fields=`), one Connection per request. Cut the cold-isolate cost ([#15](https://github.com/ahargunyllib/padukan/issues/15)). |
-| 50 subrequests per request | 1–5 per sync (pages + token refresh) | Cap pages per sync. Continue on the next poll. |
+| 50 subrequests per request | 1–5 per sync (pages + token refresh), plus one per Notification per Device | At most 3 messages a sync, and at most 10 Devices. |
 | D1: 5M rows read, 100k rows written/day | Writes happen only on changed Issues | Don't store Comments. Don't rewrite unchanged rows. |
 | D1: 500 MB per database | Tiny |  |
 | Static Assets | Free, unlimited |  |

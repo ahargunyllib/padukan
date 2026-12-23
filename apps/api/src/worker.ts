@@ -18,6 +18,8 @@ import * as Providers from "./modules/connections/providers";
 import * as DayPlans from "./modules/day-plans/day-plans";
 import * as Issues from "./modules/issues/issues";
 import * as Mcp from "./modules/mcp/server";
+import * as Cron from "./modules/notifications/cron";
+import * as Notifications from "./modules/notifications/notifications";
 import * as SavedViews from "./modules/saved-views/saved-views";
 import { workerPaths } from "./worker-paths";
 
@@ -67,6 +69,39 @@ export default Cloudflare.Worker(
 
     const authOptions = yield* Auth.config;
     const connectionsOptions = yield* Connections.config;
+    const notificationsOptions = yield* Notifications.config;
+
+    // Everything below the HTTP handlers, shared by `fetch` and the cron.
+    const services = Layer.mergeAll(
+      Issues.layer,
+      DayPlans.layer,
+      AccessTokens.layer,
+      SavedViews.layer
+    ).pipe(
+      Layer.provideMerge(Notifications.layerWithOptions(notificationsOptions)),
+      Layer.provideMerge(Connections.layerWithOptions(connectionsOptions)),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          HttpPlatform.layer,
+          Etag.layer,
+          FetchHttpClient.layer,
+          SecureRandom.layerWebCrypto,
+          Digest.layerWebCrypto
+        )
+      ),
+      // Merged, since sign-in's Store reads D1 too.
+      Layer.provideMerge(
+        SQL.D1Layer(d1, {
+          transformQueryNames: Str.camelToSnake,
+          transformResultNames: Str.snakeToCamel,
+        })
+      )
+    );
+
+    // Syncs Connections and tells Devices while no tab is open (ADR 0019).
+    yield* Cloudflare.Workers.cron(Cron.SCHEDULE, (controller) =>
+      Cron.fire(controller.scheduledTime).pipe(Effect.provide(services))
+    );
 
     return {
       fetch: yield* HttpRouter.toHttpEffect(
@@ -76,26 +111,7 @@ export default Cloudflare.Worker(
           Providers.fakeRoutes(connectionsOptions.providers)
         ).pipe(
           Layer.provide(Auth.layerWithOptions(authOptions)),
-          Layer.provide([
-            Issues.layer,
-            DayPlans.layer,
-            AccessTokens.layer,
-            SavedViews.layer,
-          ]),
-          Layer.provide(Connections.layerWithOptions(connectionsOptions)),
-          Layer.provide([
-            HttpPlatform.layer,
-            Etag.layer,
-            FetchHttpClient.layer,
-            SecureRandom.layerWebCrypto,
-            Digest.layerWebCrypto,
-          ]),
-          Layer.provide(
-            SQL.D1Layer(d1, {
-              transformQueryNames: Str.camelToSnake,
-              transformResultNames: Str.snakeToCamel,
-            })
-          )
+          Layer.provide(services)
         )
       ),
     };
@@ -107,6 +123,7 @@ export default Cloudflare.Worker(
         persist: true,
       }),
       Cloudflare.D1.QueryDatabaseBinding,
+      Cloudflare.Workers.CronEventSourceLive,
     ])
   )
 );

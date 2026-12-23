@@ -96,13 +96,17 @@ export const setup = () => {
       Effect.provide(Effect.flatMap(Effect.service(IssueStore.Store), f), layer)
     );
 
-  /** Writes what a pull, or an Action (`markUnread: false`), returned. */
-  const write = async (
+  /**
+   * Writes what a pull, or an Action (`markUnread: false`), returned, and
+   * what the upsert saw change for Notifications.
+   */
+  const upsert = async (
     issue: ProviderIssue,
     options: {
       readonly markUnread: boolean;
       readonly n?: number;
       readonly mentioned?: boolean;
+      readonly followed?: boolean;
     }
   ) => {
     const n = options.n ?? 1;
@@ -111,12 +115,24 @@ export const setup = () => {
       store.upsertChanged({
         connectionId: connectionOf(n),
         identityExternalId: "me",
-        sources: new Map([["team", { id: sourceOf(n), followed: false }]]),
+        sources: new Map([
+          ["team", { id: sourceOf(n), followed: options.followed ?? false }],
+        ]),
         issues: [issue],
         markUnread: options.markUnread,
         mentioned: options.mentioned ?? false,
       })
     );
+  };
+
+  /** Like `upsert`, and returns how many rows it wrote. */
+  const write = async (
+    issue: ProviderIssue,
+    options: Parameters<typeof upsert>[1]
+  ) => {
+    const { written } = await upsert(issue, options);
+
+    return written;
   };
 
   /** Whether My Issues shows the User's one Issue as unread. */
@@ -158,5 +174,5 @@ export const setup = () => {
     ]);
   };
 
-  return { ...database, run, write, unread, idOf, listed };
+  return { ...database, run, upsert, write, unread, idOf, listed };
 };
