@@ -54,6 +54,13 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - An MCP client, such as Claude Code, can do what the web app does: list Issues, read one with its Comments, refresh one from its Provider, mark Issues read or unread, change Status or assignee, comment, create an Issue, and read or change a Day Plan.
 - It signs in with an **Access Token** made on the MCP page (`g m`). Each token can be revoked on its own.
 
+### Notifications
+
+- Padukan installs as an app. On an iPhone, open it in Safari, then Share → Add to Home Screen. On a computer, use the browser's install button.
+- On the Notifications page (`g n`), turn **Notifications** on for this **Device**. On an iPhone this works only in the app opened from the Home Screen (iOS 16.4 or later).
+- Choose what notifies: an **Issue** that needs your reply, one newly assigned to you, one back from a **Snooze**, and, off at first, any change to an **Issue** assigned to you. The choice applies to every **Device**.
+- Padukan checks each **Connection** about every 5 minutes, even while no tab is open. Tapping a **Notification** opens the **Issue** in its **Source**.
+
 ### Native tracker
 
 - One list of personal items, "Personal": title, optional notes, Todo or Done, and **Comments**. Create one with `c`, like any other **Issue**.
@@ -74,8 +81,8 @@ Work is spread across trackers and accounts: a work Linear workspace, a personal
 - Moving or syncing **Issues** between **Providers**.
 - Calendar time-blocking (Sunsama, Akiflow and Morgen already do this).
 - Team features: shared **Views**, organizations, roles.
-- Realtime collaboration and webhooks. Refreshing on focus plus a short poll is enough for v1.
-- Mobile apps. The web app should still work on a phone.
+- Realtime collaboration and webhooks. Refreshing on focus, a short poll and a background sync about every 5 minutes are enough for v1.
+- Native mobile apps. The web app works on a phone and installs as an app.
 
 ## Competitive notes (checked Dec 2026)
 

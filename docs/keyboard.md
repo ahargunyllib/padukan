@@ -32,6 +32,7 @@ Every key below is built.
 | `g s` | Go to Sources (follow or unfollow) |
 | `g c` | Go to Connections |
 | `g m` | Go to MCP (Access Tokens) |
+| `g n` | Go to Notifications |
 | `f` | Filter by read or unread, Status Category, Status, Priority, Connection or Source |
 | `v` | Switch between List and Board |
 | `-` | Collapse the focused Issue's group (List) |

@@ -14,8 +14,9 @@
       "entry": ["alchemy.run.ts", "src/worker.ts"],
     },
     // Vite builds the web app from index.html, which loads src/main.ts.
+    // main.ts registers public/sw.js by its URL.
     "apps/web": {
-      "entry": ["src/main.ts"],
+      "entry": ["src/main.ts", "public/sw.js"],
     },
   },
   // Catalog entries for the stack (Effect, Alchemy, D1) wait for the first app in M0.

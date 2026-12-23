@@ -467,7 +467,7 @@ describe("Native Issues", () => {
       )
     );
 
-    expect(written).toBe(1);
+    expect(written.written).toBe(1);
     await expect(mine()).resolves.toStrictEqual([]);
   });
 

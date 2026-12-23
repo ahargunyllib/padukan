@@ -11,6 +11,7 @@ import {
   trackFocusOutsideOverlays,
 } from "./domain/browser.ts";
 import { localPlanDate } from "./domain/day-plan.ts";
+import { registerServiceWorker } from "./domain/push.ts";
 import { AppRoute } from "./routes.ts";
 
 const mod = /Mac|iPhone|iPad/u.test(globalThis.navigator.userAgent)
@@ -47,5 +48,7 @@ const Main = Layer.suspend(() =>
 trackFocusOutsideOverlays(globalThis.document);
 
 markLeavingLinks(globalThis.document);
+
+registerServiceWorker(globalThis.navigator);
 
 Layer.launch(Main).pipe(Effect.runFork);

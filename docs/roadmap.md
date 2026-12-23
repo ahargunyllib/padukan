@@ -51,6 +51,7 @@ Each milestone ends with something usable every day. Don't start the next one un
 - ~~Act on a Selection: `x` selects Issues, then `s` and `t` change Status or plan them all at once ([ADR 0010](./adr/0010-status-change-on-a-selection.md)).~~ Done.
 - ~~Change assignee: `a` assigns the focused or selected Issues to the Identity or to nobody, from the keyboard, the palette, the right-click menu, the detail panel and MCP ([ADR 0011](./adr/0011-assign-to-the-identity-or-nobody.md)).~~ Done.
 - ~~MCP server: agents such as Claude Code read and act on Issues and Day Plans, signed in with Access Tokens ([ADR 0009](./adr/0009-mcp-server-with-access-tokens.md)).~~ Done. OAuth for MCP clients is next ([#33](https://github.com/ahargunyllib/padukan/issues/33)).
+- **Notifications on my phone.** Padukan installs on an iPhone from Safari's Share menu, and pushes a Notification when an Issue needs a reply, is assigned to me, comes back from a Snooze or, if I turn it on, changes. A Cron Trigger syncs every Connection about every 5 minutes, so it works while no tab is open ([ADR 0019](./adr/0019-push-notifications.md)). **Exit:** for one week, I answer a Comment from a Notification without opening the Provider's app first.
 
 ## M6: Catch up
 

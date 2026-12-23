@@ -66,13 +66,17 @@ One inbox over many issue trackers and accounts. The person using it reads and a
 
 **Due**: The open **Issues** assigned to the **Identity** whose due date, as their **Provider** reports it, is today or earlier, and that aren't in today's **Day Plan** or snoozed. Today lists them under the plan, so they can be planned one by one or all at once. _Avoid_: Overdue, deadline, SLA
 
-**Unread**: An **Issue** whose **Status**, assignee or **Comments** someone else changed since the **User** last read it, or that just came back from a **Snooze** on its date. A change an agent made through MCP marks it too, with a mark of its own. Opening its details or `u` reads it. Read state is Padukan's own data, like a **Day Plan**, and never reaches the **Provider**. _Avoid_: New, updated, notification, seen
+**Unread**: An **Issue** whose **Status**, assignee or **Comments** someone else changed since the **User** last read it, or that just came back from a **Snooze** on its date. A change an agent made through MCP marks it too, with a mark of its own. Opening its details or `u` reads it. Read state is Padukan's own data, like a **Day Plan**, and never reaches the **Provider**. _Avoid_: New, updated, seen
 
 **Snooze**: Hiding an **Issue** from its **Views** until a date, or until it changes. Someone else changing its **Status**, its assignee or its **Comments** ends a **Snooze** early. Either way, the **Issue** comes back **Unread**. The Snoozed **View** lists snoozed **Issues** with when each comes back. A **Snooze** is Padukan's own data and never reaches the **Provider**. _Avoid_: Hide, defer, mute, archive
 
 **Remind me**: Adding an **Issue** to the **Day Plan** of a later date and snoozing it until that date. _Avoid_: Reminder, follow-up, schedule
 
-**Mention**: An **Issue** whose description or **Comments** name the **Identity** with `@`, as its **Provider** reports it. A mentioned **Issue** is in scope for sync from then on, even outside the **Identity**'s **Issues** and **Followed Sources**. _Avoid_: Tag, ping, notification
+**Mention**: An **Issue** whose description or **Comments** name the **Identity** with `@`, as its **Provider** reports it. A mentioned **Issue** is in scope for sync from then on, even outside the **Identity**'s **Issues** and **Followed Sources**. _Avoid_: Tag, ping
+
+**Notification**: A message Padukan pushes to the **User**'s **Devices** when an **Issue** needs them, even while the app is closed. Each **User** chooses which reasons notify: Needs reply, assigned to the **Identity**, back from a **Snooze**, or any change to an **Issue** assigned to the **Identity**. A **Notification** never reaches a **Provider**. _Avoid_: Alert, push, ping
+
+**Device**: A browser or Home Screen app that the **User** turned **Notifications** on in. Padukan stores its push subscription, and a **User** has at most 10. _Avoid_: Subscription, client, endpoint
 
 **Blocked**: An **Issue** that at least one open **Issue** blocks, read from its **Provider**: a Linear `blocks` relation or a GitHub dependency. Padukan shows it and never changes it. _Avoid_: Waiting, dependent
 

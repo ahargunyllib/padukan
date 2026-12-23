@@ -45,10 +45,12 @@ describe("a pull with more Issues than D1 binds in one query", () => {
         store.list({ userId: me, view: "mine", sourceId: Option.none() })
       );
 
-    await expect(write(page())).resolves.toBe(COUNT);
+    await expect(write(page())).resolves.toMatchObject({ written: COUNT });
     await expect(mine()).resolves.toHaveLength(COUNT);
 
-    await expect(write(page({ status: done }))).resolves.toBe(COUNT);
+    await expect(write(page({ status: done }))).resolves.toMatchObject({
+      written: COUNT,
+    });
     await expect(mine()).resolves.toHaveLength(0);
   });
 });

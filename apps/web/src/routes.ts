@@ -50,6 +50,7 @@ export const AppRoute = Route.union({
   }),
   // The Worker owns `/mcp` itself, for MCP clients.
   AccessTokens: Route.make("/access-tokens"),
+  Notifications: Route.make("/notifications"),
   NotFound: Route.make("/*"),
 });
 
