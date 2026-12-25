@@ -126,6 +126,14 @@ Alchemy applies D1 migrations during the deploy, **before** the new Worker start
 - **Expand, then contract.** To rename or remove something, ship it in two deploys.
 - **Reverting code does not revert the schema.** A revert must still run on the newest schema.
 
+## Database protection
+
+The D1 database carries `RemovalPolicy.protect()` in `apps/api/src/worker.ts`. A deploy that would replace or delete it fails before it changes anything. This starts with the first deploy that has the policy.
+
+- **Stack names are shared.** Alchemy tells stacks apart by stack name and stage within one Cloudflare account. Padukan's is `Api`, stage `prod`. Another project must not deploy a stack with that name and stage to the same account: each deploy would replace the other's resources.
+- **Old Alchemy versions ignore it.** The check exists from `2.0.0-beta.86`. An older version still replaces the database.
+- **To replace or delete it on purpose,** deploy without `protect()` first, then make the change.
+
 ## Undo
 
 - **Rollback:** revert the pull request on `main` (`revert: …`). For a faster fix, run `deploy-api.yml` manually with the SHA of the last good commit, then open the revert pull request.
