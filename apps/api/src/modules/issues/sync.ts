@@ -23,6 +23,13 @@ export const OVERLAP = Duration.minutes(2);
 /** Pages per request. The next poll continues from the cursor. */
 export const MAX_PAGES = 3;
 
+/**
+ * How far back sync reads Done and Canceled Issues. A first pull reads only
+ * open ones, so a large Source fills in fast; its cursor then goes back this
+ * far, and the next polls read the Issues closed since.
+ */
+export const CLOSED_WINDOW = Duration.days(90);
+
 export interface SyncShape {
   readonly sync: (input: {
     readonly userId: UserId;
@@ -204,7 +211,21 @@ export const make = Effect.gen(function* () {
           })
       );
 
-      yield* store.markSynced({ connectionId, since: result.cursor });
+      // After a first pull, the next polls go back for closed Issues. Every
+      // open Issue left to read was updated after the cursor, so an earlier
+      // cursor skips none.
+      const closedFrom = DateTime.subtractDuration(now, CLOSED_WINDOW);
+
+      const cursor = Option.isSome(state.since)
+        ? result.cursor
+        : Option.some(
+            Option.match(result.cursor, {
+              onNone: () => closedFrom,
+              onSome: (at) => DateTime.min(at, closedFrom),
+            })
+          );
+
+      yield* store.markSynced({ connectionId, since: cursor });
 
       // An Issue on two pages, or both mentioned and assigned, tells once.
       const seen = new Set<string>();

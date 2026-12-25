@@ -106,6 +106,7 @@ import {
   toggleGroup,
   toggleSelected,
   valueLabel,
+  wantsClosed,
 } from "#domain/issue-view";
 import { providerNames } from "#domain/provider";
 import { viewToSave } from "#domain/saved-view";
@@ -478,38 +479,46 @@ const splitFilterValue = (
     : { field, value: value.slice(at + 1) };
 };
 
-/** What the Worker lists for a route. Today reads the Day Plan instead. */
-const listArgs = (route: FilteredRoute) => {
+const listQuery = (route: FilteredRoute): ListIssuesQuery => {
   switch (route._tag) {
     case "MyIssues": {
-      return { query: { view: "mine" } satisfies ListIssuesQuery };
+      return { view: "mine" };
     }
 
     case "Unassigned": {
-      return { query: { view: "unassigned" } satisfies ListIssuesQuery };
+      return { view: "unassigned" };
     }
 
     case "Snoozed": {
-      return { query: { view: "snoozed" } satisfies ListIssuesQuery };
+      return { view: "snoozed" };
     }
 
     case "NeedsReply": {
-      return { query: { view: "needsReply" } satisfies ListIssuesQuery };
+      return { view: "needsReply" };
     }
 
     case "Source": {
-      return {
-        query: {
-          view: "source",
-          source: route.params.id,
-        } satisfies ListIssuesQuery,
-      };
+      return { view: "source", source: route.params.id };
     }
 
     default: {
       return route satisfies never;
     }
   }
+};
+
+/**
+ * What the Worker lists for a route. Today reads the Day Plan instead. A
+ * filter on Done or Canceled asks for the closed Issues too.
+ */
+const listArgs = (route: FilteredRoute) => {
+  const query = listQuery(route);
+
+  return {
+    query: wantsClosed(filtersOf(route, ""))
+      ? ({ ...query, closed: "true" } satisfies ListIssuesQuery)
+      : query,
+  };
 };
 
 /** The Source a Source View shows, once Sources have loaded. */
@@ -1122,7 +1131,8 @@ const revealStep = (
     return {
       model: {
         reveal: null,
-        notice: "That Issue isn’t open in this Source anymore.",
+        // A Done or Canceled one may be older than the ones a View lists.
+        notice: "That Issue isn’t in this Source’s list anymore.",
       },
       commands: [],
       display: unchanged,
@@ -1233,10 +1243,19 @@ const ownedInView = (route: IssuesRoute, assignee: Assignee) => {
   }
 };
 
-/** Whether the Issue stays in the View after the change. */
-const staysInView = (route: IssuesRoute, change: Change) =>
+/**
+ * Whether the Issue stays in the View after the change. Done and Canceled
+ * stay while a filter shows them.
+ */
+const staysInView = (
+  route: IssuesRoute,
+  filters: IssueFilters,
+  change: Change
+) =>
   change._tag === "Status"
-    ? route._tag === "Today" || isOpenCategory(change.to.category)
+    ? route._tag === "Today" ||
+      isOpenCategory(change.to.category) ||
+      filters.values.category.includes(change.to.category)
     : ownedInView(route, change.to);
 
 /**
@@ -1254,7 +1273,9 @@ const startBatch = (options: {
 
   const leaving = new Set(
     changes
-      .filter((change) => !staysInView(options.route, change))
+      .filter(
+        (change) => !staysInView(options.route, options.data.filters, change)
+      )
       .map((change) => change.issueId)
   );
 
@@ -2731,18 +2752,17 @@ const headingFacts = <M>(
 ) => {
   const { data } = options;
 
+  // With Done or Canceled shown, "of" the open Issues would read wrong.
+  let count = String(options.openCount);
+
+  if (wantsClosed(data.filters)) {
+    count = String(data.total);
+  } else if (options.filtered) {
+    count = `${data.total} of ${options.openCount}`;
+  }
+
   if (options.route._tag !== "Today") {
-    return [
-      options.loaded
-        ? h.span
-            .class("view-count")
-            .children(
-              options.filtered
-                ? `${data.total} of ${options.openCount}`
-                : String(options.openCount)
-            )
-        : null,
-    ];
+    return [options.loaded ? h.span.class("view-count").children(count) : null];
   }
 
   const done = data.all.filter(
@@ -4513,7 +4533,9 @@ export const IssuesViewNoDeps = Html.component({
                     value: `${option.field}:${option.value}`,
                     label: option.label,
                     group: filterFieldLabels[option.field],
-                    hint: String(option.count),
+                    hint: Option.getOrUndefined(
+                      Option.map(option.count, String)
+                    ),
                     icon: filterIcon(option, data.all),
                   })),
                   selected: null,

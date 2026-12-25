@@ -29,6 +29,7 @@ import {
   toggleFilter,
   toggleGroup,
   toggleSelected,
+  wantsClosed,
 } from "./issue-view.ts";
 
 const work = ConnectionId.make("00000000-0000-4000-8000-000000000001");
@@ -296,9 +297,18 @@ describe(filterIssues, () => {
         .filter((option) => option.field === "read")
         .map((option) => [option.label, option.count])
     ).toStrictEqual([
-      ["Unread", 1],
-      ["Read", 1],
+      ["Unread", Option.some(1)],
+      ["Read", Option.some(1)],
     ]);
+  });
+
+  it("shows Done and Canceled when a Status Category filter asks for them", () => {
+    const done = toggleFilter(noFilters, "category", "done");
+
+    expect(keys(filterIssues(issues, done))).toBe("ENG-3");
+    expect(
+      keys(filterIssues(issues, toggleFilter(done, "category", "todo")))
+    ).toBe("ENG-1 ENG-3");
   });
 
   it("takes a value out when it is toggled again", () => {
@@ -325,9 +335,45 @@ describe(filterOptions, () => {
         .filter((option) => option.field === "category")
         .map((option) => [option.label, option.count])
     ).toStrictEqual([
-      ["Todo", 2],
-      ["Backlog", 0],
+      ["Todo", Option.some(2)],
+      ["Backlog", Option.some(0)],
+      ["Done", Option.none()],
+      ["Canceled", Option.none()],
     ]);
+  });
+
+  it("counts Done and Canceled once a filter has loaded them", () => {
+    const options = filterOptions(
+      [issue(1, work, "todo", 1), issue(2, work, "done", 4)],
+      toggleFilter(noFilters, "category", "done"),
+      context
+    );
+
+    expect(
+      options
+        .filter(
+          (option) => option.field === "category" || option.field === "status"
+        )
+        .map((option) => [option.field, option.label, option.count])
+    ).toStrictEqual([
+      ["category", "Todo", Option.some(1)],
+      ["category", "Done", Option.some(1)],
+      ["category", "Canceled", Option.some(0)],
+      ["status", "S1", Option.some(1)],
+      ["status", "S4", Option.some(1)],
+    ]);
+  });
+});
+
+describe(wantsClosed, () => {
+  it("asks for closed Issues only when Done or Canceled is filtered on", () => {
+    expect(wantsClosed(noFilters)).toBeFalsy();
+    expect(
+      wantsClosed(toggleFilter(noFilters, "category", "todo"))
+    ).toBeFalsy();
+    expect(
+      wantsClosed(toggleFilter(noFilters, "category", "canceled"))
+    ).toBeTruthy();
   });
 });
 

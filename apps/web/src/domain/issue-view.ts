@@ -193,14 +193,35 @@ const matchesText = (issue: Issue, text: string) => {
   return words.every((word) => haystack.includes(word));
 };
 
-/** The open Issues that pass every filter. Done and Canceled never show. */
+const isStatusCategory = Schema.is(StatusCategory);
+
+/**
+ * Whether a Status Category filter asks for Done or Canceled Issues, which
+ * the Worker lists only on request.
+ */
+export const wantsClosed = (filters: IssueFilters): boolean =>
+  filters.values.category.some(
+    (value) => isStatusCategory(value) && !isOpenCategory(value)
+  );
+
+/**
+ * Whether the Issue's Status Category shows: an open one when no Status
+ * Category is filtered on, else one of those filtered on. Done and Canceled
+ * show only when a filter asks for them.
+ */
+const categoryShows = (issue: Issue, filters: IssueFilters) =>
+  filters.values.category.length === 0
+    ? isOpenCategory(issue.status.category)
+    : filters.values.category.includes(issue.status.category);
+
+/** The Issues that pass every filter. Done and Canceled only on request. */
 export const filterIssues = (
   issues: readonly Issue[],
   filters: IssueFilters
 ): readonly Issue[] =>
   issues.filter(
     (issue) =>
-      isOpenCategory(issue.status.category) &&
+      categoryShows(issue, filters) &&
       matchesText(issue, filters.text) &&
       filterFields.every((field) => {
         const values = filters.values[field];
@@ -237,14 +258,21 @@ export const openCategories = [
   "backlog",
 ] as const satisfies readonly StatusCategory[];
 
+/** Done and Canceled, which a View shows only when a filter asks. */
+const closedCategories = [
+  "done",
+  "canceled",
+] as const satisfies readonly StatusCategory[];
+
 const categoryOrder = new Map<StatusCategory, number>(
-  openCategories.map((category, index) => [category, index])
+  [...openCategories, ...closedCategories].map((category, index) => [
+    category,
+    index,
+  ])
 );
 
 const categoryRank = (category: StatusCategory) =>
-  categoryOrder.get(category) ?? openCategories.length;
-
-const isStatusCategory = Schema.is(StatusCategory);
+  categoryOrder.get(category) ?? categoryOrder.size;
 
 export const connectionLabel = (connection: Connection): string =>
   `${connection.label} · ${providerNames[connection.provider]}`;
@@ -808,7 +836,8 @@ export interface FilterOption {
   readonly field: FilterField;
   readonly value: string;
   readonly label: string;
-  readonly count: number;
+  /** None for Done and Canceled before a filter asks the Worker for them. */
+  readonly count: Option.Option<number>;
 }
 
 const optionRank = (
@@ -865,24 +894,59 @@ const optionRank = (
   }
 };
 
-/** The values open Issues have, plus any value already filtered on. */
+/**
+ * The values of the open Issues, and of the Done or Canceled ones a filter
+ * asks for, plus any value already filtered on.
+ * Status Category also offers Done and Canceled, whose counts are known
+ * only once a filter on one of them has loaded them.
+ */
 export const filterOptions = (
   issues: readonly Issue[],
   filters: IssueFilters,
   context: ViewContext
 ): readonly FilterOption[] => {
-  const open = issues.filter((issue) => isOpenCategory(issue.status.category));
+  // Open Issues, plus the Done or Canceled ones a filter asks for.
+  const offered = issues.filter(
+    (issue) =>
+      isOpenCategory(issue.status.category) ||
+      filters.values.category.includes(issue.status.category)
+  );
+
+  const closedLoaded = wantsClosed(filters);
 
   return filterFields.flatMap((field) => {
-    const counts = new Map<string, number>();
+    const counts = new Map<string, Option.Option<number>>();
 
-    for (const issue of open) {
+    // Status Category counts every Issue loaded, filtered on or not. Done
+    // and Canceled count only once the Worker has listed them all.
+    const counted =
+      field === "category"
+        ? issues.filter(
+            (issue) => closedLoaded || isOpenCategory(issue.status.category)
+          )
+        : offered;
+
+    for (const issue of counted) {
       const value = fieldValue(issue, field);
-      counts.set(value, (counts.get(value) ?? 0) + 1);
+
+      const count = Option.getOrElse(
+        counts.get(value) ?? Option.none(),
+        () => 0
+      );
+
+      counts.set(value, Option.some(count + 1));
+    }
+
+    if (field === "category") {
+      for (const category of closedCategories) {
+        if (!counts.has(category)) {
+          counts.set(category, closedLoaded ? Option.some(0) : Option.none());
+        }
+      }
     }
 
     for (const value of filters.values[field]) {
-      counts.set(value, counts.get(value) ?? 0);
+      counts.set(value, counts.get(value) ?? Option.some(0));
     }
 
     return [...counts.entries()]
@@ -890,8 +954,8 @@ export const filterOptions = (
         field,
         value,
         count,
-        label: valueLabel(field, value, context, open),
-        rank: optionRank(field, value, context, open),
+        label: valueLabel(field, value, context, offered),
+        rank: optionRank(field, value, context, offered),
       }))
       .toSorted((x, y) => compareRanks(x.rank, y.rank))
       .map(({ rank: _rank, ...option }) => option);

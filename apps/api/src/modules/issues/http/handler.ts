@@ -22,6 +22,7 @@ export const layer = HttpApiBuilder.group(
           userId: user.id,
           view: query.view,
           sourceId: Option.fromUndefinedOr(query.source),
+          closed: query.closed === "true",
         });
       }),
       search: Effect.fn("api.issues.search")(function* ({ query }) {

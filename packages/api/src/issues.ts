@@ -58,7 +58,7 @@ export type CreateIssuePayload = typeof CreateIssuePayload.Type;
 
 /**
  * Which built-in View to list: My Issues, Unassigned, one Source (with
- * `source`), Snoozed, or Needs reply. Each lists open Issues only, and only
+ * `source`), Snoozed, or Needs reply. Each lists open Issues, and only
  * Snoozed lists snoozed ones.
  */
 export const IssueView = Schema.Literals([
@@ -71,9 +71,15 @@ export const IssueView = Schema.Literals([
 
 export type IssueView = typeof IssueView.Type;
 
+/**
+ * `closed=true` adds the View's Done and Canceled Issues after the open
+ * ones, the most recently updated first, which a Status Category filter on
+ * Done or Canceled asks for.
+ */
 export const ListIssuesQuery = Schema.Struct({
   view: IssueView,
   source: SourceId.pipe(Schema.optionalKey),
+  closed: Schema.Literal("true").pipe(Schema.optionalKey),
 });
 
 export type ListIssuesQuery = typeof ListIssuesQuery.Type;

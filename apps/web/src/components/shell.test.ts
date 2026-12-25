@@ -8,13 +8,13 @@ import {
 } from "@padukan/domain";
 import { DateTime, Effect, Option, Schema } from "effect";
 import type { Scope } from "effect";
-import { Component } from "effect/ui";
+import { Component, Router } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { OpenInNewTab, RestoreFocus, SkipLink } from "#domain/browser";
+import { RestoreFocus, SkipLink } from "#domain/browser";
 import { defaultDisplay } from "#domain/issue-view";
 import { AppRoute } from "#routes";
 
@@ -101,7 +101,7 @@ describe(Shell, () => {
     ).not.toThrow();
   });
 
-  it("opens a Done Issue found in the palette in its Provider", () => {
+  it("opens a Done Issue found in the palette in its Source View, filtered on Done", () => {
     const done: Issue = {
       id: IssueId.make("00000000-0000-4000-8000-000000000012"),
       connectionId: ConnectionId.make("00000000-0000-4000-8000-000000000101"),
@@ -139,10 +139,14 @@ describe(Shell, () => {
               CommandPaletteEvents.PickedIssue({ issue: done })
             )
             .expectHas(
-              OpenInNewTab.make({ url: "https://linear.app/x/issue/ENG-12" })
+              Router.Push.make({
+                route: AppRoute.Source({
+                  params: { id: done.sourceId },
+                  search: { issue: done.id, category: ["done"] },
+                }),
+              })
             )
-            .resolve(OpenInNewTab, Component.noop)
-            .resolve(RestoreFocus, Component.noop);
+            .resolve(Router.Push, "navigated");
         })
       )
     ).not.toThrow();
