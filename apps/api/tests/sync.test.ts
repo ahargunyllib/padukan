@@ -309,8 +309,8 @@ describe("syncing one Connection", () => {
 
   it("stops after three pages and leaves the rest for the next poll", async () => {
     const result = await run({
-      lastSyncedAt: Option.none(),
-      since: Option.none(),
+      lastSyncedAt: Option.some(minutesAgo(5)),
+      since: Option.some(DateTime.makeUnsafe(Date.UTC(2026, 11, 10, 9, 0))),
       pages: [1, 2, 3, 4].map((n) => [issueAt(n, n)]),
     });
 
@@ -321,5 +321,44 @@ describe("syncing one Connection", () => {
     expect(result.marked).toStrictEqual(
       Option.some("2026-12-10T09:03:00.000Z")
     );
+  });
+
+  it("goes back 90 days after a first pull, so the next polls read closed Issues", async () => {
+    const recent = {
+      ...issueAt(1, 0),
+      updatedAt: DateTime.subtractDuration(
+        DateTime.makeUnsafe(Date.now()),
+        Duration.days(3)
+      ),
+    };
+
+    const result = await run({
+      lastSyncedAt: Option.none(),
+      since: Option.none(),
+      pages: [[recent]],
+    });
+
+    const marked = Option.getOrThrow(result.marked);
+
+    const daysBack =
+      (Date.now() - DateTime.toEpochMillis(DateTime.makeUnsafe(marked))) /
+      Duration.toMillis(Duration.days(1));
+
+    expect(Math.round(daysBack)).toBe(90);
+  });
+
+  it("keeps a first pull's cursor that is older than 90 days", async () => {
+    const old = DateTime.subtractDuration(
+      DateTime.makeUnsafe(Date.now()),
+      Duration.days(200)
+    );
+
+    const result = await run({
+      lastSyncedAt: Option.none(),
+      since: Option.none(),
+      pages: [[{ ...issueAt(1, 0), updatedAt: old }]],
+    });
+
+    expect(result.marked).toStrictEqual(Option.some(DateTime.formatIso(old)));
   });
 });

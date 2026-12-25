@@ -194,6 +194,13 @@ export const ISSUE_COLUMNS = `i.id, i.connection_id, i.source_id, s.name AS sour
 /** Open means not Done and not Canceled. */
 export const OPEN = `i.status_category IN ('backlog', 'todo', 'in_progress')`;
 
+/** The Status Categories {@link OPEN} holds, for an Issue read from a Provider. */
+const OPEN_CATEGORIES: ReadonlySet<StatusCategory> = new Set([
+  "backlog",
+  "todo",
+  "in_progress",
+]);
+
 export interface StoreShape {
   /**
    * The open Issues of one View, across every Connection. `mine`: assigned to
@@ -201,12 +208,15 @@ export interface StoreShape {
    * `source`: in `sourceId`, whoever owns them. These three leave snoozed
    * Issues out, and `snoozed` lists only those, soonest back first.
    * `needsReply`: the unsnoozed Issues waiting on the User's Comment,
-   * newest Comment first.
+   * newest Comment first. With `closed`, the View's Done and Canceled
+   * Issues follow, the most recently updated first, at most
+   * {@link CLOSED_LIMIT}.
    */
   readonly list: (input: {
     readonly userId: UserId;
     readonly view: IssueView;
     readonly sourceId: Option.Option<SourceId>;
+    readonly closed?: boolean;
   }) => Effect.Effect<readonly Issue[], SourceNotFound>;
   /**
    * Issues across every Connection whose title or key holds every word of
@@ -344,6 +354,13 @@ export const searchPatterns = (text: string): readonly string[] =>
     .filter(Boolean)
     .slice(0, SEARCH_WORDS)
     .map((word) => `%${word.replaceAll(/[\\%_]/gu, (c) => `\\${c}`)}%`);
+
+/**
+ * How many Done and Canceled Issues one View lists. A busy Source closes
+ * Issues every day, and each one stays in D1, so the list keeps the most
+ * recent ones and the response stays small.
+ */
+export const CLOSED_LIMIT = 100;
 
 /** Kept under D1's 100 bound parameters per query. */
 export const TRACKED_LIMIT = 90;
@@ -637,7 +654,7 @@ export const make = Effect.gen(function* () {
   const encodeCursor = Schema.encodeSync(SyncCursor);
 
   return Store.of({
-    list: ({ userId, view, sourceId }) =>
+    list: ({ userId, view, sourceId, closed = false }) =>
       Effect.gen(function* () {
         let scope = d1`i.assigned_to_me = 1 AND NOT ${d1.literal(SNOOZED)}`;
         let order = d1`i.status_position, i.external_updated_at DESC`;
@@ -674,7 +691,18 @@ export const make = Effect.gen(function* () {
               AND ${d1.literal(OPEN)} AND ${scope}
             ORDER BY ${order}`.pipe(Effect.flatMap(decodeRows));
 
-        return yield* Effect.forEach(rows, toIssue);
+        const closedRows = closed
+          ? yield* d1`SELECT ${d1.literal(ISSUE_COLUMNS)}
+              FROM issue i
+              JOIN connection c ON c.id = i.connection_id
+              JOIN source s ON s.id = i.source_id
+              WHERE c.user_id = ${userId} AND i.removed = 0
+                AND NOT ${d1.literal(OPEN)} AND ${scope}
+              ORDER BY i.external_updated_at DESC
+              LIMIT ${CLOSED_LIMIT}`.pipe(Effect.flatMap(decodeRows))
+          : [];
+
+        return yield* Effect.forEach([...rows, ...closedRows], toIssue);
       }).pipe(
         Effect.catchTags({
           SqlError: persistenceDefect("issues.store.list"),
@@ -957,11 +985,19 @@ export const make = Effect.gen(function* () {
             continue;
           }
 
-          const changed = markUnread && changedByOthers(before, issue, next);
+          // An Issue that comes into scope already Done or Canceled is
+          // finished work, such as one sync reads back from the last 90
+          // days: it is stored read, and nobody is told.
+          const tells =
+            markUnread &&
+            (OPEN_CATEGORIES.has(issue.status.category) ||
+              (before !== undefined && before.removed === 0));
+
+          const changed = tells && changedByOthers(before, issue, next);
           const id = before?.id ?? IssueId.make(yield* random.uuidV4());
 
           const reasons =
-            markUnread && !scope.removed
+            tells && !scope.removed
               ? reasonsOf(before, next, {
                   identityExternalId,
                   assignedToMe,

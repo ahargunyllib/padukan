@@ -103,10 +103,11 @@ const ListSources = Tool.make("list_sources", {
 
 const ListIssues = Tool.make("list_issues", {
   description:
-    "Lists open Issues (not Done or Canceled) across every Connection. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'snoozed': the snoozed Issues, soonest back first; the other views leave them out. 'needsReply': Issues waiting on the User's Comment: someone else wrote the newest Comment on an Issue assigned to the User, or an Issue mentions the User and the User hasn't commented since; newest first. 'unread' means someone else changed its Status, assignee or Comments since the User last read it, or its Snooze date just passed. 'snooze' holds when a snoozed Issue comes back: 'until' is an instant, or null for when it changes. 'staleSince' is set on a Todo or In Progress Issue whose Status hasn't changed for 14 days, and holds when it last changed. 'changedByAgent' means an agent changed it through MCP since the User last read it.",
+    "Lists open Issues (not Done or Canceled) across every Connection. With closed: true, the view's Done and Canceled Issues follow the open ones, the 100 most recently updated, as far as Padukan has them: sync reads closed Issues back 90 days. view 'mine': assigned to the User. 'unassigned': in a Followed Source, assigned to nobody. 'source': every open Issue in one Source; give sourceId. 'snoozed': the snoozed Issues, soonest back first; the other views leave them out. 'needsReply': Issues waiting on the User's Comment: someone else wrote the newest Comment on an Issue assigned to the User, or an Issue mentions the User and the User hasn't commented since; newest first. 'unread' means someone else changed its Status, assignee or Comments since the User last read it, or its Snooze date just passed. 'snooze' holds when a snoozed Issue comes back: 'until' is an instant, or null for when it changes. 'staleSince' is set on a Todo or In Progress Issue whose Status hasn't changed for 14 days, and holds when it last changed. 'changedByAgent' means an agent changed it through MCP since the User last read it.",
   parameters: Schema.Struct({
     view: IssueView,
     sourceId: SourceId.pipe(Schema.optionalKey),
+    closed: Schema.Boolean.pipe(Schema.optionalKey),
   }),
   success: Schema.Struct({ issues: Schema.Array(Issue) }),
   failure: SourceNotFound,
@@ -380,7 +381,11 @@ export const handlers = PadukanToolkit.toLayer(
 
         return { sources: yield* issues.listSources({ userId }) };
       }),
-      list_issues: Effect.fn("mcp.listIssues")(function* ({ view, sourceId }) {
+      list_issues: Effect.fn("mcp.listIssues")(function* ({
+        view,
+        sourceId,
+        closed,
+      }) {
         const userId = yield* currentUserId;
 
         return {
@@ -388,6 +393,7 @@ export const handlers = PadukanToolkit.toLayer(
             userId,
             view,
             sourceId: Option.fromUndefinedOr(sourceId),
+            closed: closed === true,
           }),
         };
       }),

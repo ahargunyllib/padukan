@@ -1,5 +1,5 @@
 import { Issue, PlanDate, SavedView, SourceId, User } from "@padukan/domain";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import {
   Command,
   Component,
@@ -31,12 +31,7 @@ import { SavedViewsNav } from "#components/saved-views-nav";
 import { SourcesPage } from "#components/sources-page";
 import { SyncDriver } from "#components/sync-driver";
 import { UnreadCount } from "#components/unread-count";
-import {
-  OpenInNewTab,
-  RestoreFocus,
-  SaveDisplay,
-  SkipLink,
-} from "#domain/browser";
+import { RestoreFocus, SaveDisplay, SkipLink } from "#domain/browser";
 import { localPlanDate } from "#domain/day-plan";
 import {
   Display,
@@ -853,21 +848,18 @@ export const Shell = Html.component({
       }
     },
     // The View opens an Issue it holds in place; any other page goes to
-    // the Issue's Source View. Views list open Issues only, so a Done or
-    // Canceled one opens in its Provider.
+    // the Issue's Source View. A Done or Canceled one opens in its Source
+    // View filtered on its Status Category, which lists the closed Issues.
     PickedPaletteIssue: ($, { issue }) => {
       const closed = $.evolve({ overlay: "none" });
 
       if (!isOpenCategory(issue.status.category)) {
-        return Option.match(issue.url, {
-          onNone: () =>
-            closed
-              .evolve({
-                flash: `${issue.key} is ${issue.status.name}. It lives only in Padukan, so there’s no other page to open.`,
-              })
-              .run(restoreFocus),
-          onSome: (url) => closed.run(OpenInNewTab.make({ url }), restoreFocus),
-        });
+        return closed.run(
+          AppNavigation.Source.push({
+            params: { id: issue.sourceId },
+            search: { issue: issue.id, category: [issue.status.category] },
+          }).pipe(Command.asNoop)
+        );
       }
 
       if (isIssuesRoute($.props.route)) {

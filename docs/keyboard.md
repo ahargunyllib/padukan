@@ -116,7 +116,7 @@ Before anything is typed, the palette lists the Issues whose details you opened 
 
 Once two letters are typed, the palette also searches the Issues Padukan keeps, in every Connection, and lists them under **Issues**, after the commands: each shows its key, title, Status and Source. An Issue matches when every typed word is in its title or its key. Open Issues come first, then Done and Canceled ones. The search waits for typing to pause, and the Issues already shown narrow as you type.
 
-Pick an open Issue to open it: it is focused with its detail panel open. In an Issues View that holds it, it opens there, and any filter, search or collapsed group that hides it opens up. Anywhere else it opens in its Source's View. A link to a Source View with `?issue=<id>` opens that Issue the same way. Views list open Issues only, so a Done or Canceled Issue opens in its Provider, in a new tab. A Native one has no page outside Padukan, so the palette says so.
+Pick an open Issue to open it: it is focused with its detail panel open. In an Issues View that holds it, it opens there, and any filter, search or collapsed group that hides it opens up. Anywhere else it opens in its Source's View. A link to a Source View with `?issue=<id>` opens that Issue the same way. A Done or Canceled Issue opens in its Source's View, filtered on its Status Category, since a View lists finished Issues only when a filter asks for them.
 
 `/` still searches only the current View.
 
@@ -126,6 +126,6 @@ The command palette also holds every display choice: "Show as List", "Show as Bo
 
 In a grouped List, each group's title is a button: click it, or `Tab` to it and press `Enter`, to collapse the group or open it again. `-` collapses the focused Issue's group. A collapsed group still shows its count, and `j`/`k` pass over its Issues, so focus moves to the next group and the group's Issues leave the Selection. Collapsed groups are part of the Display. A Board keeps every column open.
 
-In the filter menu, `Enter` turns a value on or off and keeps the menu open, so several values can be picked in a row. `Esc` closes it.
+In the filter menu, `Enter` turns a value on or off and keeps the menu open, so several values can be picked in a row. `Esc` closes it. Status Category also offers Done and Canceled, which a View leaves out until one of them is on. They show no count until then.
 
 "Save View", beside "Clear filters", or "Save View…" in the palette, names the filtered or searched View and keeps it as a Saved View. The dialog opens on the name, which `Enter` saves. Saved Views show in the sidebar under "Saved Views", where × deletes one, and in the palette. My Issues, Unassigned and a Source's View can be saved, once they have a Filter or a search.
