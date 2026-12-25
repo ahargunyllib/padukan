@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as SQL from "@alchemy.run/cloudflare/D1/SQL";
+import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -23,11 +24,13 @@ import * as Notifications from "./modules/notifications/notifications";
 import * as SavedViews from "./modules/saved-views/saved-views";
 import { workerPaths } from "./worker-paths";
 
+// Protected: Alchemy refuses a deploy that would replace or delete it. On
+// 2026-12-11 another project's deploy, with the same stack name, replaced it.
 export const Database = Cloudflare.D1.Database("Database", {
   name: "padukan",
   primaryLocationHint: "apac",
   migrations: "./migrations",
-});
+}).pipe(RemovalPolicy.protect());
 
 export default Cloudflare.Worker(
   "Worker",
