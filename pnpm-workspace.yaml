@@ -16,7 +16,7 @@ catalog:
   "@padukan/api": workspace:*
   "@padukan/domain": workspace:*
   "@padukan/providers": workspace:*
-  "@types/node": ^24
+  "@types/node": ^26
   alchemy: 2.0.0-beta.88
   effect: 4.2.1
   effect-solutions: ^0.5.3
